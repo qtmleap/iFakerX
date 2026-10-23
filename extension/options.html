@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>iFakerX</title>
+  <link rel="stylesheet" href="options.css">
+  <script type="module" src="options.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <p class="eyebrow">iFakerX</p>
+      <h1 data-i18n="options_title">Site settings and excluded sites</h1>
+      <p data-i18n="options_intro">Puts fictional candidates into signup fields on sites you allowed in Safari. By default it starts when you tap a signup field and asks in Safari's dialog before filling. Password and invalid phone are filled only when chosen in the site settings.</p>
+    </header>
+
+    <p id="status" role="status" aria-live="polite" aria-atomic="true"></p>
+
+    <section id="readonly-section" aria-labelledby="readonly-heading" class="notice" hidden>
+      <h2 id="readonly-heading" data-i18n="options_readonly_heading">Managed in the iFakerX app</h2>
+      <p data-i18n="options_readonly_guidance">This page only shows the current settings. To change behavior, site settings or excluded sites, open the iFakerX app on this device.</p>
+      <p data-i18n="options_readonly_reload">After changing settings in the app, reload open Safari pages.</p>
+    </section>
+
+    <section id="access-section" aria-labelledby="access-heading" class="notice">
+      <h2 id="access-heading" data-i18n="options_access_heading">Safari access</h2>
+      <p data-i18n="options_access_1">iFakerX runs only on sites you allowed in Safari's extension settings. This page never grants or removes Safari access, and changing the excluded sites does not change it.</p>
+      <p data-i18n="options_access_2">The release version works on HTTPS sites only; the test version works on localhost, 127.0.0.1 or the specified LAN page only. Subdomains and other ports count as different sites.</p>
+      <p data-i18n="options_access_3">Names, candidates, passwords, filled values and history are not saved. Values you fill in can be read by the site's scripts even before you press submit.</p>
+    </section>
+
+    <p id="legacy-note" class="hint" hidden data-i18n="options_legacy_note">Settings from an older version remain but are not carried over. Set up the fill methods you need again below.</p>
+
+    <section aria-labelledby="exclude-heading">
+      <div class="section-heading"><h2 id="exclude-heading" data-i18n="options_exclude_heading">Excluded sites</h2><span id="exclude-count"></span></div>
+      <p class="hint" data-i18n="options_exclude_hint">Sites where nothing runs. Even if Safari allows them, assistance stays off. With an empty list it still works on allowed sites.</p>
+      <p id="empty-exclusions" data-i18n="options_exclude_empty">The excluded list is empty.</p>
+      <p id="exclusions-unavailable" hidden data-i18n="options_exclude_unavailable">The excluded list cannot be read, so every site is stopped.</p>
+      <ul id="exclude-list" data-i18n-aria-label="options_exclude_heading" aria-label="Excluded sites"></ul>
+      <form id="exclude-form" data-edit>
+        <fieldset id="exclude-fields">
+          <label for="exclude-origin" data-i18n="options_exclude_label">URL of a site to skip</label>
+          <input id="exclude-origin" type="url" required placeholder="https://example.com" autocomplete="off" spellcheck="false" aria-describedby="exclude-help">
+          <p id="exclude-help" class="hint" data-i18n="options_exclude_help">Paths, queries and fragments are not saved. User info, wildcards and trailing dots are not allowed. Up to 100. Adding or removing does not change per-site fill methods.</p>
+          <div class="actions"><button id="add-exclusion" type="submit" data-i18n="options_exclude_add">Add to excluded sites</button></div>
+        </fieldset>
+      </form>
+    </section>
+
+    <section aria-labelledby="sites-heading">
+      <div class="section-heading"><h2 id="sites-heading" data-i18n="options_sites_heading">Per-site fill methods (optional)</h2><span id="site-count"></span></div>
+      <p class="hint" data-i18n="options_sites_hint">Asks before filling when the page opens. Excluded sites never run.</p>
+      <p id="empty-sites" data-i18n="options_sites_empty">There are no per-site settings.</p>
+      <ul id="site-list" data-i18n-aria-label="options_sites_heading" aria-label="Per-site fill methods"></ul>
+    </section>
+
+    <section id="editor-section" aria-labelledby="editor-heading" data-edit>
+      <h2 id="editor-heading" data-i18n="options_editor_new">Set a fill method for a site</h2>
+      <form id="site-form">
+        <fieldset id="site-fields">
+          <label for="origin" data-i18n="options_origin_label">Site URL</label>
+          <input id="origin" type="url" required placeholder="https://example.com" autocomplete="off" spellcheck="false" aria-describedby="origin-help">
+          <p id="origin-help" class="hint" data-i18n="options_origin_help">Paths, queries and fragments are not saved. User info, wildcards and trailing dots are not allowed. Up to 100.</p>
+          <div class="form-grid">
+            <div><label for="trigger" data-i18n="options_trigger_label">When to start</label><select id="trigger"><option value="load" data-i18n="trigger_load">When the page loads</option><option value="focus" data-i18n="trigger_focus">When a signup field is tapped</option><option value="" disabled hidden data-i18n="trigger_required">Choose when to start</option></select></div>
+            <div><label for="mode" data-i18n="options_mode_label">How to fill</label><select id="mode"><option value="confirm" data-i18n="mode_confirm">Fill after OK</option><option value="auto" data-i18n="mode_auto">Fill automatically without asking</option></select></div>
+          </div>
+          <label for="name-style" data-i18n="popup_name_style_label">Name candidates</label>
+          <select id="name-style" aria-describedby="name-style-help"><option value="any" data-i18n="name_any">Any</option><option value="male" data-i18n="name_male">Male names</option><option value="female" data-i18n="name_female">Female names</option><option value="neutral" data-i18n="name_neutral">Neutral</option></select>
+          <p id="name-style-help" class="hint" data-i18n="options_name_style_help">Choose a pool of fictional names. This never infers real gender or fills a gender field.</p>
+          <label class="check"><input id="fill-password" type="checkbox"><span data-i18n="popup_fill_password">Also fill the password</span></label>
+          <label class="check"><input id="fill-tel" type="checkbox"><span data-i18n="options_fill_tel">Also fill an invalid test phone number</span></label>
+          <p class="hint" data-i18n="options_confirm_hint">The confirmation dialog does not show candidates or settings. Pressing OK fills the empty fields, including the items chosen here. If you cancel or no dialog appears, nothing is filled and it does not ask again until the page is reopened. The phone number cannot be used for SMS or identity checks.</p>
+          <div id="auto-consent" class="notice" hidden>
+            <label class="check"><input id="auto-approved" type="checkbox"><span data-i18n="options_auto_consent">Allow automatic fill without asking on this site. I agree that name, kana, username, address down to the town, and any password or invalid phone chosen separately will be passed to this site without confirmation.</span></label>
+            <p class="hint" data-i18n="options_auto_hint">Only empty fields are filled. Nothing is submitted and no credentials are saved. The risk remains that the site moves focus after a real user action.</p>
+          </div>
+          <div class="actions"><button id="save-site" type="submit" data-i18n="options_save_site">Save site settings</button><button id="cancel-edit" type="button" hidden data-i18n="options_cancel_edit">Cancel editing</button></div>
+        </fieldset>
+      </form>
+    </section>
+
+    <section aria-labelledby="reset-heading" data-edit>
+      <h2 id="reset-heading" data-i18n="options_reset_heading">Reset settings</h2>
+      <p data-i18n="options_reset_text">Clears the excluded sites and per-site settings and returns to the defaults. Safari access does not change. Also usable to recover from invalid settings or read errors.</p>
+      <button id="reset-settings" type="button" class="secondary" data-i18n="options_reset">Reset settings</button>
+    </section>
+  </main>
+</body>
+</html>

@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "provenance": {
+    "source": "user-supplied",
+    "declaredFictional": true,
+    "license": "not-supplied"
+  },
+  "sources": {
+    "given_names.csv": {
+      "sha256": "206f91707252ec5ef1438eca482361599296bc0d19a654ac7704c0f68b2c8434",
+      "bytes": 760592,
+      "rows": 21568
+    },
+    "surnames.csv": {
+      "sha256": "fbc924c57d3365abeec89c0e8aa751ac6e7cdbcb459665e3c8051d0ce70a7c3f",
+      "bytes": 532627,
+      "rows": 18057
+    },
+    "ifakerx_surnames.json": {
+      "sha256": "143cc65d1b20852d8e665abc254fcff879fa9e75d4fdac55cc201d0c0afc0533",
+      "bytes": 1377341,
+      "rows": 16501
+    }
+  },
+  "selection": {
+    "salt": "ifakerx-balanced-names-v1",
+    "countPerBalancedPool": 5000,
+    "neutralLimit": 1000,
+    "rule": "SHA256 order of normalized tuples; first tuple per writing; neutral uses up to 1000 eligible unisex only"
+  },
+  "normalization": "NFKC writing and katakana reading; all ASCII romanization derived from kana; source character_count ignored",
+  "counts": {
+    "family": 5000,
+    "male": 5000,
+    "female": 5000,
+    "neutral": 1000
+  },
+  "statistics": {
+    "ignoredGenderRows": 85,
+    "invalidGivenRows": 18,
+    "invalidFamilyRows": 0,
+    "normalizedFamilyRomanizations": 5,
+    "eligibleRows": {
+      "family": 16501,
+      "male": 8112,
+      "female": 12169,
+      "neutral": 1184
+    },
+    "uniqueWritings": {
+      "family": 16501,
+      "male": 7561,
+      "female": 11214,
+      "neutral": 1112
+    }
+  },
+  "output": {
+    "sha256": "17a2274b972f33c2c49b5221ca444921f3a5bd8cb1cadcac6256fffb30bf0c67",
+    "bytes": 621175
+  }
+}

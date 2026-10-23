@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "iFakerX",
+  "version": "1.0.0",
+  "description": "__MSG_extension_description__",
+  "default_locale": "en",
+  "permissions": ["scripting", "storage", "nativeMessaging"],
+  "host_permissions": ["https://*/*"],
+  "content_scripts": [{ "matches": ["https://*/*"], "js": ["inline.js"], "run_at": "document_start", "all_frames": false }],
+  "background": { "scripts": ["background-entry.js"], "persistent": false },
+  "action": { "default_title": "iFakerX", "default_popup": "popup.html" },
+  "options_ui": { "page": "options.html" },
+  "content_security_policy": { "extension_pages": "script-src 'self'; object-src 'none'" }
+}

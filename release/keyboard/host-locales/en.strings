@@ -1,0 +1,9 @@
+"keyboard-title" = "Keyboard";
+"keyboard-summary" = "Fill one field at a time in other apps.";
+"keyboard-step-settings" = "Open Settings → General → Keyboard → Keyboards.";
+"keyboard-step-add" = "Tap Add New Keyboard and select iFakerX.";
+"keyboard-step-use" = "In a text field, hold the globe key and select iFakerX.";
+"keyboard-full-access" = "Full Access is not required.";
+"keyboard-open-settings" = "Open Settings";
+"keyboard-limitations" = "Password fields and apps that block custom keyboards are not supported.";
+"keyboard-whitelist-note" = "The Safari whitelist does not apply to keyboard input.";

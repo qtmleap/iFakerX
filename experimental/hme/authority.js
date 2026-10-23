@@ -1,0 +1,49 @@
+import { normalizeSiteOrigin, PROFILE } from '../../release/location-profile.js';
+import { resolvePolicy } from '../../extension/site-settings.js';
+
+export function createHmeAuthority({ browserApi, readPreferences, readPolicy, profile = PROFILE }) {
+  const documents = new Map();
+  const urlOf = value => { const url = new URL(value); url.hash = ''; return url.href; };
+  function invalidateDocument(context) { if (context) { context.live = false; if (documents.get(context.tabId) === context) documents.delete(context.tabId); } }
+  function bindDocument(port) {
+    const sender = port?.sender;
+    if (port?.name !== 'ifakerx-hme-v1' || sender?.id !== browserApi.runtime.id || sender.frameId !== 0 || !Number.isInteger(sender.tab?.id) ||
+        sender.documentId !== undefined && (typeof sender.documentId !== 'string' || !sender.documentId || sender.documentId.length > 128)) return null;
+    try {
+      const origin = normalizeSiteOrigin(sender.url, profile);
+      const previous = documents.get(sender.tab.id);
+      invalidateDocument(previous);
+      const context = { port, tabId: sender.tab.id, origin, url: urlOf(sender.url), documentId: sender.documentId ?? null, documentEpoch: crypto.randomUUID(), live: true, profileId: null };
+      documents.set(context.tabId, context);
+      port.onDisconnect?.addListener(() => invalidateDocument(context));
+      return context;
+    } catch { return null; }
+  }
+  async function authorize(context, { active = false, revision, profileId } = {}) {
+    const denied = reason => ({ ok: false, reason });
+    const current = () => {
+      const sender = context?.port?.sender;
+      return context?.live && documents.get(context.tabId) === context && sender?.id === browserApi.runtime.id && sender.frameId === 0 &&
+        sender.tab?.id === context.tabId && urlOf(sender.url) === context.url && (sender.documentId ?? null) === context.documentId;
+    };
+    try {
+      if (!current()) return denied('invalid-document');
+      const tab = await browserApi.tabs.get(context.tabId);
+      if (!current() || tab?.id !== context.tabId || urlOf(tab.url) !== context.url || tab.incognito !== false || (active && tab.active !== true)) return denied('invalid-document');
+      const preferences = await readPreferences();
+      if (!current() || !preferences?.context?.profileId || preferences.preferences?.enabled !== true || (revision && revision !== preferences.preferences.revision)) return denied('hme-disabled');
+      if (profileId && profileId !== preferences.context.profileId || context.profileId && context.profileId !== preferences.context.profileId) return denied('profile-mismatch');
+      context.profileId = preferences.context.profileId;
+      const stored = await readPolicy();
+      if (!current() || stored?.state !== 'ok') return denied('settings-unavailable');
+      const policy = resolvePolicy(stored.settings, context.origin, profile);
+      if (!policy.enabled || policy.excluded) return denied('site-excluded');
+      if (await browserApi.permissions.contains({ origins: [new URL(context.origin).protocol + '//' + new URL(context.origin).hostname + '/*'] }) !== true || !current()) return denied('needs-permission');
+      const latest = await browserApi.tabs.get(context.tabId);
+      if (!current() || latest?.incognito !== false || urlOf(latest.url) !== context.url || (active && latest.active !== true)) return denied('invalid-document');
+      return { ok: true, profileId: context.profileId, preferences: preferences.preferences, policy, nativeRevision: stored.nativeRevision, documentEpoch: context.documentEpoch, tab: latest };
+    } catch { return denied('authorization-unavailable'); }
+  }
+  function tabChanged(tabId, change) { if (change?.url || change?.status === 'loading') invalidateDocument(documents.get(tabId)); }
+  return { bindDocument, authorize, invalidateDocument, tabChanged, tabRemoved: tabId => invalidateDocument(documents.get(tabId)) };
+}

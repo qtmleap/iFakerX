@@ -1,0 +1,604 @@
+{
+  "extension_description": {
+    "message": "Dummy data for allowed HTTPS signup forms. Skips excluded sites. Never saves candidates or passwords."
+  },
+  "extension_description_local_test": {
+    "message": "Disposable local test helper for signup forms. Only per-site settings are stored; candidates are not saved."
+  },
+  "confirm_fill": {
+    "message": "Fill with dummy data?"
+  },
+  "popup_badge": {
+    "message": "Beta"
+  },
+  "popup_note": {
+    "message": "Fills pages you have allowed in Safari. Sites on the excluded list are always skipped. Nothing is submitted."
+  },
+  "popup_open_settings": {
+    "message": "Site settings and excluded sites"
+  },
+  "popup_readonly_note": {
+    "message": "Name, password and phone choices follow the site settings in the iFakerX app and cannot be changed here."
+  },
+  "popup_step_generate": {
+    "message": "1. Generate"
+  },
+  "popup_name_style_label": {
+    "message": "Name candidates"
+  },
+  "name_any": {
+    "message": "Any"
+  },
+  "name_male": {
+    "message": "Male names"
+  },
+  "name_female": {
+    "message": "Female names"
+  },
+  "name_neutral": {
+    "message": "Neutral"
+  },
+  "popup_name_style_help": {
+    "message": "Choose a pool of fictional names. This never infers real gender or fills a gender field. The choice is not saved."
+  },
+  "popup_generate": {
+    "message": "Generate candidate"
+  },
+  "popup_dt_name": {
+    "message": "Name"
+  },
+  "popup_dt_kana": {
+    "message": "Kana"
+  },
+  "popup_dt_username": {
+    "message": "Username"
+  },
+  "popup_dt_postal": {
+    "message": "Postal code"
+  },
+  "popup_dt_address": {
+    "message": "Address"
+  },
+  "popup_dt_tel": {
+    "message": "Phone"
+  },
+  "popup_tel_hint": {
+    "message": "MIC unassigned block, no SMS, skipped when data expires"
+  },
+  "popup_dt_password": {
+    "message": "Password"
+  },
+  "popup_show": {
+    "message": "Show"
+  },
+  "popup_hide": {
+    "message": "Hide"
+  },
+  "popup_step_analyze": {
+    "message": "2. Analyze"
+  },
+  "popup_scan": {
+    "message": "Analyze this page"
+  },
+  "popup_step_fill": {
+    "message": "3. Fill preview"
+  },
+  "popup_preview_hint": {
+    "message": "Shows the candidate values. Formats are adjusted to each field, and mismatches are skipped with a reason in the result."
+  },
+  "popup_fill_password": {
+    "message": "Also fill the password"
+  },
+  "popup_fill_tel": {
+    "message": "Also fill the phone number"
+  },
+  "popup_fill": {
+    "message": "Fill"
+  },
+  "popup_notice": {
+    "message": "Addresses are real public areas (down to the town) without street numbers. They cannot be used for delivery, identity checks or payment."
+  },
+  "popup_none": {
+    "message": "(none)"
+  },
+  "popup_not_filled": {
+    "message": "(not filled)"
+  },
+  "popup_planned": {
+    "message": " / Candidate: $VALUE$",
+    "placeholders": {
+      "value": {
+        "content": "$1"
+      }
+    }
+  },
+  "popup_skipped_item": {
+    "message": "Skipped: $TARGET$ ($REASON$)",
+    "placeholders": {
+      "target": {
+        "content": "$1"
+      },
+      "reason": {
+        "content": "$2"
+      }
+    }
+  },
+  "popup_settings_open_failed": {
+    "message": "Could not open settings. Open them from Safari's extension settings."
+  },
+  "popup_generated": {
+    "message": "Candidate generated. Nothing is saved."
+  },
+  "popup_address_warning": {
+    "message": "Could not load address data. Only the name and password are available."
+  },
+  "popup_scan_failed": {
+    "message": "Cannot analyze this page"
+  },
+  "popup_scan_unavailable": {
+    "message": "Cannot run on this page (permission or page type)"
+  },
+  "popup_confirm_fill_prompt": {
+    "message": "Check the preview and press Fill."
+  },
+  "popup_generate_first": {
+    "message": "Generate a candidate first."
+  },
+  "popup_partial": {
+    "message": "The page changed after $COUNT$ fields were filled, so it stopped. Check what was filled.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "popup_filled": {
+    "message": "Filled $COUNT$ fields. Nothing was submitted.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "popup_fill_denied": {
+    "message": "Cannot fill"
+  },
+  "popup_fill_error": {
+    "message": "Filling failed"
+  },
+  "popup_skipped_summary": {
+    "message": "$SUMMARY$ $COUNT$ fields skipped ($DETAILS$)",
+    "placeholders": {
+      "summary": {
+        "content": "$1"
+      },
+      "count": {
+        "content": "$2"
+      },
+      "details": {
+        "content": "$3"
+      }
+    }
+  },
+  "reason_origin_not_allowed": {
+    "message": "This page is outside the supported scope."
+  },
+  "reason_site_not_allowed": {
+    "message": "This site is not allowed in Safari or the page is not supported. Allow it in Safari and reload the page."
+  },
+  "reason_site_excluded": {
+    "message": "Stopped: excluded site"
+  },
+  "reason_settings_unavailable": {
+    "message": "Stopped because the settings cannot be read. Check the iFakerX app."
+  },
+  "reason_stale_document": {
+    "message": "The page was updated. Reload it and try again."
+  },
+  "reason_tab_changed": {
+    "message": "The tab changed. Try again."
+  },
+  "reason_not_top_frame": {
+    "message": "Only the top frame is supported"
+  },
+  "reason_ambiguous_forms": {
+    "message": "Several signup forms were found and none can be chosen"
+  },
+  "reason_login_form": {
+    "message": "This is a login form, so nothing is filled"
+  },
+  "reason_no_signup_form": {
+    "message": "No signup form (new-password) was found"
+  },
+  "reason_nothing_to_fill": {
+    "message": "There are no empty fields to fill"
+  },
+  "reason_stale": {
+    "message": "The page changed. Analyze it again."
+  },
+  "reason_no_scan": {
+    "message": "Analyze the page first"
+  },
+  "reason_bad_action": {
+    "message": "Internal error"
+  },
+  "reason_native_timeout": {
+    "message": "Stopped: the iFakerX app did not answer in time. Reload the page and try again."
+  },
+  "reason_native_unavailable": {
+    "message": "Stopped: the iFakerX app settings are unavailable. Open the app and reload the page."
+  },
+  "reason_native_invalid_settings": {
+    "message": "Stopped: the iFakerX app settings are invalid. Check them in the app."
+  },
+  "reason_native_settings_absent": {
+    "message": "Stopped until the settings are created in the iFakerX app."
+  },
+  "reason_policy_changed": {
+    "message": "The settings changed. Reload the page and try again."
+  },
+  "role_family": {
+    "message": "Family name"
+  },
+  "role_given": {
+    "message": "Given name"
+  },
+  "role_fullName": {
+    "message": "Full name"
+  },
+  "role_familyKana": {
+    "message": "Family name (kana)"
+  },
+  "role_givenKana": {
+    "message": "Given name (kana)"
+  },
+  "role_fullKana": {
+    "message": "Full name (kana)"
+  },
+  "role_username": {
+    "message": "Username"
+  },
+  "role_newPassword": {
+    "message": "New password"
+  },
+  "role_confirmPassword": {
+    "message": "Confirm password"
+  },
+  "role_postal": {
+    "message": "Postal code"
+  },
+  "role_prefecture": {
+    "message": "Prefecture"
+  },
+  "role_city": {
+    "message": "City"
+  },
+  "role_town": {
+    "message": "Town"
+  },
+  "role_tel": {
+    "message": "Phone"
+  },
+  "skip_nonempty": {
+    "message": "Already filled"
+  },
+  "skip_hidden": {
+    "message": "Hidden"
+  },
+  "skip_disabled": {
+    "message": "Disabled"
+  },
+  "skip_readonly": {
+    "message": "Read-only"
+  },
+  "skip_inert": {
+    "message": "Not interactive"
+  },
+  "skip_ambiguous": {
+    "message": "Ambiguous"
+  },
+  "skip_duplicate": {
+    "message": "Duplicate"
+  },
+  "skip_redundant": {
+    "message": "Another field preferred"
+  },
+  "skip_incomplete": {
+    "message": "Part of the address or group cannot be filled"
+  },
+  "skip_unsupported": {
+    "message": "Unsupported"
+  },
+  "skip_no_value": {
+    "message": "No address data"
+  },
+  "skip_no_option": {
+    "message": "No matching option"
+  },
+  "skip_incompatible": {
+    "message": "Format does not match"
+  },
+  "options_title": {
+    "message": "Site settings and excluded sites"
+  },
+  "options_intro": {
+    "message": "Fills registration forms on Safari-allowed sites. Excluded sites never run. Passwords and phone numbers require opt-in."
+  },
+  "options_open_app": {
+    "message": "Open iFakerX"
+  },
+  "options_readonly_heading": {
+    "message": "Managed in the iFakerX app"
+  },
+  "options_readonly_guidance": {
+    "message": "This page only shows the current settings. To change behavior, site settings or excluded sites, open the iFakerX app on this device."
+  },
+  "options_readonly_reload": {
+    "message": "After changing settings in the app, reload open Safari pages."
+  },
+  "options_access_heading": {
+    "message": "Safari access"
+  },
+  "options_access_1": {
+    "message": "iFakerX runs only on sites you allowed in Safari's extension settings. This page never grants or removes Safari access, and changing the excluded sites does not change it."
+  },
+  "options_access_2": {
+    "message": "The release version works on HTTPS sites only; the test version works on localhost, 127.0.0.1 or the specified LAN page only. Subdomains and other ports count as different sites."
+  },
+  "options_access_3": {
+    "message": "Names, candidates, passwords, filled values and history are not saved. Values you fill in can be read by the site's scripts even before you press submit."
+  },
+  "options_legacy_note": {
+    "message": "Settings from an older version remain but are not carried over. Set up the fill methods you need again below."
+  },
+  "options_exclude_heading": {
+    "message": "Excluded sites"
+  },
+  "options_exclude_hint": {
+    "message": "Sites where nothing runs. Even if Safari allows them, assistance stays off. With an empty list it still works on allowed sites."
+  },
+  "options_exclude_empty": {
+    "message": "The excluded list is empty."
+  },
+  "options_exclude_unavailable": {
+    "message": "The excluded list cannot be read, so every site is stopped."
+  },
+  "options_exclude_label": {
+    "message": "URL of a site to skip"
+  },
+  "options_exclude_help": {
+    "message": "Paths, queries and fragments are not saved. User info, wildcards and trailing dots are not allowed. Up to 100. Adding or removing does not change per-site fill methods."
+  },
+  "options_exclude_add": {
+    "message": "Add to excluded sites"
+  },
+  "options_sites_heading": {
+    "message": "Per-site fill methods (optional)"
+  },
+  "options_sites_hint": {
+    "message": "Asks before filling when the page opens. Excluded sites never run."
+  },
+  "options_sites_empty": {
+    "message": "There are no per-site settings."
+  },
+  "options_editor_new": {
+    "message": "Set a fill method for a site"
+  },
+  "options_editor_edit": {
+    "message": "Edit a site's fill method"
+  },
+  "options_origin_label": {
+    "message": "Site URL"
+  },
+  "options_origin_help": {
+    "message": "Paths, queries and fragments are not saved. User info, wildcards and trailing dots are not allowed. Up to 100."
+  },
+  "options_trigger_label": {
+    "message": "When to start"
+  },
+  "trigger_focus": {
+    "message": "When a signup field is tapped"
+  },
+  "trigger_load": {
+    "message": "When the page loads"
+  },
+  "trigger_required": {
+    "message": "Choose when to start"
+  },
+  "options_mode_label": {
+    "message": "How to fill"
+  },
+  "mode_confirm": {
+    "message": "Fill after OK"
+  },
+  "mode_auto": {
+    "message": "Fill automatically without asking"
+  },
+  "options_name_style_help": {
+    "message": "Choose a pool of fictional names. This never infers real gender or fills a gender field."
+  },
+  "options_fill_tel": {
+    "message": "Also fill the phone number"
+  },
+  "options_confirm_hint": {
+    "message": "The confirmation dialog does not show candidates or settings. Pressing OK fills the empty fields, including the items chosen here. If you cancel or no dialog appears, nothing is filled and it does not ask again until the page is reopened. The phone number cannot be used for SMS or identity checks."
+  },
+  "options_auto_consent": {
+    "message": "Allow automatic fill without asking on this site. I agree that name, kana, username, address down to the town, and any password or phone chosen separately will be passed to this site without confirmation."
+  },
+  "options_auto_hint": {
+    "message": "Only empty fields are filled. Nothing is submitted and no credentials are saved. The risk remains that the site moves focus after a real user action."
+  },
+  "options_save_site": {
+    "message": "Save site settings"
+  },
+  "options_cancel_edit": {
+    "message": "Cancel editing"
+  },
+  "options_reset_heading": {
+    "message": "Reset settings"
+  },
+  "options_reset_text": {
+    "message": "Clears the excluded sites and per-site settings and returns to the defaults. Safari access does not change. Also usable to recover from invalid settings or read errors."
+  },
+  "options_reset": {
+    "message": "Reset settings"
+  },
+  "badge_excluded": {
+    "message": "Excluded · does not run"
+  },
+  "badge_override_excluded": {
+    "message": "Stopped by the excluded list (this setting does not run)"
+  },
+  "badge_out_of_scope": {
+    "message": "Not applicable in this test version"
+  },
+  "badge_applies": {
+    "message": "Applies if Safari allows the site"
+  },
+  "btn_delete": {
+    "message": "Delete"
+  },
+  "btn_edit": {
+    "message": "Edit"
+  },
+  "aria_delete_exclusion": {
+    "message": "Remove $ORIGIN$ from the excluded sites",
+    "placeholders": {
+      "origin": {
+        "content": "$1"
+      }
+    }
+  },
+  "aria_edit_site": {
+    "message": "Edit $ORIGIN$",
+    "placeholders": {
+      "origin": {
+        "content": "$1"
+      }
+    }
+  },
+  "aria_delete_site": {
+    "message": "Delete the settings for $ORIGIN$",
+    "placeholders": {
+      "origin": {
+        "content": "$1"
+      }
+    }
+  },
+  "summary_mode_auto": {
+    "message": "Fill automatically without asking"
+  },
+  "summary_mode_confirm": {
+    "message": "Fill after OK"
+  },
+  "state_on": {
+    "message": "on"
+  },
+  "state_off": {
+    "message": "off"
+  },
+  "summary_site": {
+    "message": "$TRIGGER$ · $MODE$ · Name candidates: $NAME$ · Password $PASSWORD$ · Phone $TEL$",
+    "placeholders": {
+      "trigger": {
+        "content": "$1"
+      },
+      "mode": {
+        "content": "$2"
+      },
+      "name": {
+        "content": "$3"
+      },
+      "password": {
+        "content": "$4"
+      },
+      "tel": {
+        "content": "$5"
+      }
+    }
+  },
+  "err_prefix": {
+    "message": "Cannot save. $REASON$",
+    "placeholders": {
+      "reason": {
+        "content": "$1"
+      }
+    }
+  },
+  "err_stale_settings": {
+    "message": "The settings were changed. Reload and check them."
+  },
+  "err_invalid_ui_sender": {
+    "message": "This page cannot make changes. Reopen the extension settings."
+  },
+  "err_invalid_change": {
+    "message": "The input cannot be accepted."
+  },
+  "err_settings_unavailable": {
+    "message": "The settings cannot be read, so they cannot be changed. Use Reset settings to recover."
+  },
+  "err_read_only": {
+    "message": "These settings are managed in the iFakerX app and cannot be changed here."
+  },
+  "err_cannot_save": {
+    "message": "The settings could not be saved. Reload and check them."
+  },
+  "err_verify_save": {
+    "message": "The saved settings could not be verified. Reload and check them."
+  },
+  "err_background": {
+    "message": "Cannot reach the background page. Reload the extension."
+  },
+  "err_background_response": {
+    "message": "The background page's settings reply is invalid."
+  },
+  "err_invalid_origin": {
+    "message": "Enter a valid site URL without user info or wildcards."
+  },
+  "err_invalid_input": {
+    "message": "The settings are not valid."
+  },
+  "err_auto_required": {
+    "message": "Automatic fill needs your explicit approval for this site."
+  },
+  "err_url_change": {
+    "message": "To change the URL, delete the entry and set it up again."
+  },
+  "err_duplicate_override": {
+    "message": "A setting for this origin already exists. Edit it instead."
+  },
+  "err_limit_override": {
+    "message": "You can set up to 100 sites."
+  },
+  "err_duplicate_exclusion": {
+    "message": "This origin is already on the excluded list."
+  },
+  "err_limit_exclusion": {
+    "message": "You can add up to 100 sites to the excluded list."
+  },
+  "saved_plain": {
+    "message": "Saved."
+  },
+  "saved_exclude_remove": {
+    "message": "Saved. Reload needed: open pages for the removed site will not run until they are reloaded."
+  },
+  "saved_stop_unknown": {
+    "message": "Saved. Reload needed: it could not be confirmed that open pages stopped."
+  },
+  "saved_stop_failed": {
+    "message": "Saved. Reload needed: some pages could not be confirmed as stopped."
+  },
+  "saved_stop_ack": {
+    "message": "Saved. Open pages were confirmed stopped."
+  },
+  "saved_reset": {
+    "message": "Saved. Settings were reset. Reload open pages."
+  },
+  "status_invalid_recover": {
+    "message": "The settings are invalid. Assistance is stopped. Use Reset settings to recover."
+  },
+  "status_unreadable_recover": {
+    "message": "The settings cannot be read. Assistance is stopped. Use Reset settings to recover."
+  }
+}

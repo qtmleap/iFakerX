@@ -1,0 +1,2018 @@
+{
+ "note": "Golden vectors produced from release/location-profile.js and extension/site-settings.js; tests/native-policy.test.js recomputes and compares them.",
+ "limits": {
+  "maxEntries": 100,
+  "maxDocumentBytes": 131072
+ },
+ "errorCodes": [
+  "native-settings-absent",
+  "native-unavailable",
+  "native-invalid-settings",
+  "native-unsupported",
+  "native-invalid-request",
+  "native-profile-unavailable",
+  "native-already-active",
+  "native-busy",
+  "migration-pending",
+  "migration-missing",
+  "migration-stale",
+  "stale-settings"
+ ],
+ "origins": [
+  {
+   "input": "https://EXAMPLE.org:443/path?q#f",
+   "expected": "https://example.org"
+  },
+  {
+   "input": "https://example.org",
+   "expected": "https://example.org"
+  },
+  {
+   "input": "https://example.org:8443",
+   "expected": "https://example.org:8443"
+  },
+  {
+   "input": "https://example.org:08443",
+   "expected": "https://example.org:8443"
+  },
+  {
+   "input": "https://example.org:00443",
+   "expected": "https://example.org"
+  },
+  {
+   "input": "https://example.org:0",
+   "expected": "https://example.org:0"
+  },
+  {
+   "input": "https://example.org:65535",
+   "expected": "https://example.org:65535"
+  },
+  {
+   "input": "https://example.org:65536",
+   "expected": null
+  },
+  {
+   "input": "https://example.org:-1",
+   "expected": null
+  },
+  {
+   "input": "https://example.org:+443",
+   "expected": null
+  },
+  {
+   "input": "https://example.org:abc",
+   "expected": null
+  },
+  {
+   "input": "https://example.org:",
+   "expected": "https://example.org"
+  },
+  {
+   "input": "HTTPS://Example.ORG",
+   "expected": "https://example.org"
+  },
+  {
+   "input": "  https://example.org  ",
+   "expected": "https://example.org"
+  },
+  {
+   "input": "\nhttps://example.org\t",
+   "expected": "https://example.org"
+  },
+  {
+   "input": "https://example.org　",
+   "expected": "https://example.org"
+  },
+  {
+   "input": "https://exa mple.org",
+   "expected": null
+  },
+  {
+   "input": "https://exa\tmple.org",
+   "expected": null
+  },
+  {
+   "input": "https://example.org\\x",
+   "expected": null
+  },
+  {
+   "input": "https://bücher.example",
+   "expected": "https://xn--bcher-kva.example"
+  },
+  {
+   "input": "https://BÜCHER.example:444",
+   "expected": "https://xn--bcher-kva.example:444"
+  },
+  {
+   "input": "https://xn--bcher-kva.example",
+   "expected": "https://xn--bcher-kva.example"
+  },
+  {
+   "input": "https://例え.jp",
+   "expected": "https://xn--r8jz45g.jp"
+  },
+  {
+   "input": "https://ex%61mple.org",
+   "expected": "https://example.org"
+  },
+  {
+   "input": "https://ｅxample.org",
+   "expected": "https://example.org"
+  },
+  {
+   "input": "https://example.org/%zz",
+   "expected": "https://example.org"
+  },
+  {
+   "input": "https://example.org?x",
+   "expected": "https://example.org"
+  },
+  {
+   "input": "https://example.org#x",
+   "expected": "https://example.org"
+  },
+  {
+   "input": "https://example.org:444/",
+   "expected": "https://example.org:444"
+  },
+  {
+   "input": "https://sub.example.org",
+   "expected": "https://sub.example.org"
+  },
+  {
+   "input": "https://a.b",
+   "expected": "https://a.b"
+  },
+  {
+   "input": "https://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+   "expected": "https://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example"
+  },
+  {
+   "input": "https://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+   "expected": "https://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example"
+  },
+  {
+   "input": "https://example.123",
+   "expected": null
+  },
+  {
+   "input": "https://1.2.3.4",
+   "expected": null
+  },
+  {
+   "input": "https://0x7f.1",
+   "expected": null
+  },
+  {
+   "input": "https://[::1]",
+   "expected": null
+  },
+  {
+   "input": "https://a_b.example",
+   "expected": null
+  },
+  {
+   "input": "https://-a.example",
+   "expected": null
+  },
+  {
+   "input": "https://a-.example",
+   "expected": null
+  },
+  {
+   "input": "https://example",
+   "expected": null
+  },
+  {
+   "input": "https://example.org.",
+   "expected": null
+  },
+  {
+   "input": "https://.example.org",
+   "expected": null
+  },
+  {
+   "input": "https://a..example.org",
+   "expected": null
+  },
+  {
+   "input": "https://u@example.org",
+   "expected": null
+  },
+  {
+   "input": "https://:p@example.org",
+   "expected": null
+  },
+  {
+   "input": "https://*.example.org",
+   "expected": null
+  },
+  {
+   "input": "https://example.org/*",
+   "expected": null
+  },
+  {
+   "input": "http://example.org",
+   "expected": null
+  },
+  {
+   "input": "ftp://example.org",
+   "expected": null
+  },
+  {
+   "input": "file:///tmp/x",
+   "expected": null
+  },
+  {
+   "input": "javascript:alert(1)",
+   "expected": null
+  },
+  {
+   "input": "//example.org",
+   "expected": null
+  },
+  {
+   "input": "example.org",
+   "expected": null
+  },
+  {
+   "input": "",
+   "expected": null
+  },
+  {
+   "input": "   ",
+   "expected": null
+  },
+  {
+   "input": "https://",
+   "expected": null
+  },
+  {
+   "input": "https:///x",
+   "expected": null
+  },
+  {
+   "input": "https://x.local",
+   "expected": null
+  },
+  {
+   "input": "https://x.internal",
+   "expected": null
+  },
+  {
+   "input": "https://x.home",
+   "expected": null
+  },
+  {
+   "input": "https://x.lan",
+   "expected": null
+  },
+  {
+   "input": "https://localhost",
+   "expected": null
+  },
+  {
+   "input": "https://a.localhost",
+   "expected": null
+  },
+  {
+   "input": "https://a.local.",
+   "expected": null
+  },
+  {
+   "input": "https://exa\u0000mple.org",
+   "expected": null
+  },
+  {
+   "input": "https://example.org:8443/a/b?c=d#e",
+   "expected": "https://example.org:8443"
+  },
+  {
+   "input": "https://EXAMPLE.org:8443",
+   "expected": "https://example.org:8443"
+  }
+ ],
+ "policies": [
+  {
+   "name": "defaults",
+   "json": "{\"version\":3,\"scopeConfirmed\":false,\"excludedOrigins\":[],\"siteOverrides\":[]}",
+   "expected": {
+    "version": 3,
+    "scopeConfirmed": false,
+    "excludedOrigins": [],
+    "siteOverrides": []
+   },
+   "decodeRejects": false
+  },
+  {
+   "name": "scope confirmed",
+   "json": "{\"version\":3,\"scopeConfirmed\":true,\"excludedOrigins\":[],\"siteOverrides\":[]}",
+   "expected": {
+    "version": 3,
+    "scopeConfirmed": true,
+    "excludedOrigins": [],
+    "siteOverrides": []
+   },
+   "decodeRejects": false
+  },
+  {
+   "name": "excluded origins are canonicalized and keep order",
+   "json": "{\"version\":3,\"scopeConfirmed\":false,\"excludedOrigins\":[\"https://B.EXAMPLE.org:443/x?y#z\",\"https://bücher.example:8443\",\"https://a.example.org\"],\"siteOverrides\":[]}",
+   "expected": {
+    "version": 3,
+    "scopeConfirmed": false,
+    "excludedOrigins": [
+     "https://b.example.org",
+     "https://xn--bcher-kva.example:8443",
+     "https://a.example.org"
+    ],
+    "siteOverrides": []
+   },
+   "decodeRejects": false
+  },
+  {
+   "name": "override with defaults",
+   "json": "{\"version\":3,\"scopeConfirmed\":false,\"excludedOrigins\":[],\"siteOverrides\":[{\"origin\":\"https://example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"}]}",
+   "expected": {
+    "version": 3,
+    "scopeConfirmed": false,
+    "excludedOrigins": [],
+    "siteOverrides": [
+     {
+      "origin": "https://example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     }
+    ]
+   },
+   "decodeRejects": false
+  },
+  {
+   "name": "override origin is canonicalized",
+   "json": "{\"version\":3,\"scopeConfirmed\":false,\"excludedOrigins\":[],\"siteOverrides\":[{\"origin\":\"HTTPS://Example.ORG:443/signup\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"}]}",
+   "expected": {
+    "version": 3,
+    "scopeConfirmed": false,
+    "excludedOrigins": [],
+    "siteOverrides": [
+     {
+      "origin": "https://example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     }
+    ]
+   },
+   "decodeRejects": false
+  },
+  {
+   "name": "approved auto on load",
+   "json": "{\"version\":3,\"scopeConfirmed\":true,\"excludedOrigins\":[],\"siteOverrides\":[{\"origin\":\"https://example.org\",\"trigger\":\"load\",\"mode\":\"auto\",\"autoApproved\":true,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"}]}",
+   "expected": {
+    "version": 3,
+    "scopeConfirmed": true,
+    "excludedOrigins": [],
+    "siteOverrides": [
+     {
+      "origin": "https://example.org",
+      "trigger": "load",
+      "mode": "auto",
+      "autoApproved": true,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     }
+    ]
+   },
+   "decodeRejects": false
+  },
+  {
+   "name": "approved auto on focus",
+   "json": "{\"version\":3,\"scopeConfirmed\":false,\"excludedOrigins\":[],\"siteOverrides\":[{\"origin\":\"https://example.org\",\"trigger\":\"focus\",\"mode\":\"auto\",\"autoApproved\":true,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"}]}",
+   "expected": {
+    "version": 3,
+    "scopeConfirmed": false,
+    "excludedOrigins": [],
+    "siteOverrides": [
+     {
+      "origin": "https://example.org",
+      "trigger": "focus",
+      "mode": "auto",
+      "autoApproved": true,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     }
+    ]
+   },
+   "decodeRejects": false
+  },
+  {
+   "name": "manual trigger forces confirm even when auto approved",
+   "json": "{\"version\":3,\"scopeConfirmed\":false,\"excludedOrigins\":[],\"siteOverrides\":[{\"origin\":\"https://example.org\",\"trigger\":\"manual\",\"mode\":\"auto\",\"autoApproved\":true,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"}]}",
+   "expected": {
+    "version": 3,
+    "scopeConfirmed": false,
+    "excludedOrigins": [],
+    "siteOverrides": [
+     {
+      "origin": "https://example.org",
+      "trigger": "manual",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     }
+    ]
+   },
+   "decodeRejects": false
+  },
+  {
+   "name": "manual trigger with unapproved auto is coerced to confirm",
+   "json": "{\"version\":3,\"scopeConfirmed\":false,\"excludedOrigins\":[],\"siteOverrides\":[{\"origin\":\"https://example.org\",\"trigger\":\"manual\",\"mode\":\"auto\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"}]}",
+   "expected": {
+    "version": 3,
+    "scopeConfirmed": false,
+    "excludedOrigins": [],
+    "siteOverrides": [
+     {
+      "origin": "https://example.org",
+      "trigger": "manual",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     }
+    ]
+   },
+   "decodeRejects": false
+  },
+  {
+   "name": "confirm mode with autoApproved true is canonicalized to false",
+   "json": "{\"version\":3,\"scopeConfirmed\":false,\"excludedOrigins\":[],\"siteOverrides\":[{\"origin\":\"https://example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":true,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"}]}",
+   "expected": {
+    "version": 3,
+    "scopeConfirmed": false,
+    "excludedOrigins": [],
+    "siteOverrides": [
+     {
+      "origin": "https://example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     }
+    ]
+   },
+   "decodeRejects": false
+  },
+  {
+   "name": "password and tel opt-ins",
+   "json": "{\"version\":3,\"scopeConfirmed\":false,\"excludedOrigins\":[],\"siteOverrides\":[{\"origin\":\"https://example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":true,\"fillTel\":true,\"nameStyle\":\"any\"}]}",
+   "expected": {
+    "version": 3,
+    "scopeConfirmed": false,
+    "excludedOrigins": [],
+    "siteOverrides": [
+     {
+      "origin": "https://example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": true,
+      "fillTel": true,
+      "nameStyle": "any"
+     }
+    ]
+   },
+   "decodeRejects": false
+  },
+  {
+   "name": "name style male",
+   "json": "{\"version\":3,\"scopeConfirmed\":false,\"excludedOrigins\":[],\"siteOverrides\":[{\"origin\":\"https://example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"male\"}]}",
+   "expected": {
+    "version": 3,
+    "scopeConfirmed": false,
+    "excludedOrigins": [],
+    "siteOverrides": [
+     {
+      "origin": "https://example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "male"
+     }
+    ]
+   },
+   "decodeRejects": false
+  },
+  {
+   "name": "name style female",
+   "json": "{\"version\":3,\"scopeConfirmed\":false,\"excludedOrigins\":[],\"siteOverrides\":[{\"origin\":\"https://example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"female\"}]}",
+   "expected": {
+    "version": 3,
+    "scopeConfirmed": false,
+    "excludedOrigins": [],
+    "siteOverrides": [
+     {
+      "origin": "https://example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "female"
+     }
+    ]
+   },
+   "decodeRejects": false
+  },
+  {
+   "name": "name style neutral",
+   "json": "{\"version\":3,\"scopeConfirmed\":false,\"excludedOrigins\":[],\"siteOverrides\":[{\"origin\":\"https://example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"neutral\"}]}",
+   "expected": {
+    "version": 3,
+    "scopeConfirmed": false,
+    "excludedOrigins": [],
+    "siteOverrides": [
+     {
+      "origin": "https://example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "neutral"
+     }
+    ]
+   },
+   "decodeRejects": false
+  },
+  {
+   "name": "same origin may be excluded and overridden",
+   "json": "{\"version\":3,\"scopeConfirmed\":false,\"excludedOrigins\":[\"https://example.org\"],\"siteOverrides\":[{\"origin\":\"https://example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"}]}",
+   "expected": {
+    "version": 3,
+    "scopeConfirmed": false,
+    "excludedOrigins": [
+     "https://example.org"
+    ],
+    "siteOverrides": [
+     {
+      "origin": "https://example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     }
+    ]
+   },
+   "decodeRejects": false
+  },
+  {
+   "name": "exactly 100 excluded origins",
+   "json": "{\"version\":3,\"scopeConfirmed\":false,\"excludedOrigins\":[\"https://site0.example.org\",\"https://site1.example.org\",\"https://site2.example.org\",\"https://site3.example.org\",\"https://site4.example.org\",\"https://site5.example.org\",\"https://site6.example.org\",\"https://site7.example.org\",\"https://site8.example.org\",\"https://site9.example.org\",\"https://site10.example.org\",\"https://site11.example.org\",\"https://site12.example.org\",\"https://site13.example.org\",\"https://site14.example.org\",\"https://site15.example.org\",\"https://site16.example.org\",\"https://site17.example.org\",\"https://site18.example.org\",\"https://site19.example.org\",\"https://site20.example.org\",\"https://site21.example.org\",\"https://site22.example.org\",\"https://site23.example.org\",\"https://site24.example.org\",\"https://site25.example.org\",\"https://site26.example.org\",\"https://site27.example.org\",\"https://site28.example.org\",\"https://site29.example.org\",\"https://site30.example.org\",\"https://site31.example.org\",\"https://site32.example.org\",\"https://site33.example.org\",\"https://site34.example.org\",\"https://site35.example.org\",\"https://site36.example.org\",\"https://site37.example.org\",\"https://site38.example.org\",\"https://site39.example.org\",\"https://site40.example.org\",\"https://site41.example.org\",\"https://site42.example.org\",\"https://site43.example.org\",\"https://site44.example.org\",\"https://site45.example.org\",\"https://site46.example.org\",\"https://site47.example.org\",\"https://site48.example.org\",\"https://site49.example.org\",\"https://site50.example.org\",\"https://site51.example.org\",\"https://site52.example.org\",\"https://site53.example.org\",\"https://site54.example.org\",\"https://site55.example.org\",\"https://site56.example.org\",\"https://site57.example.org\",\"https://site58.example.org\",\"https://site59.example.org\",\"https://site60.example.org\",\"https://site61.example.org\",\"https://site62.example.org\",\"https://site63.example.org\",\"https://site64.example.org\",\"https://site65.example.org\",\"https://site66.example.org\",\"https://site67.example.org\",\"https://site68.example.org\",\"https://site69.example.org\",\"https://site70.example.org\",\"https://site71.example.org\",\"https://site72.example.org\",\"https://site73.example.org\",\"https://site74.example.org\",\"https://site75.example.org\",\"https://site76.example.org\",\"https://site77.example.org\",\"https://site78.example.org\",\"https://site79.example.org\",\"https://site80.example.org\",\"https://site81.example.org\",\"https://site82.example.org\",\"https://site83.example.org\",\"https://site84.example.org\",\"https://site85.example.org\",\"https://site86.example.org\",\"https://site87.example.org\",\"https://site88.example.org\",\"https://site89.example.org\",\"https://site90.example.org\",\"https://site91.example.org\",\"https://site92.example.org\",\"https://site93.example.org\",\"https://site94.example.org\",\"https://site95.example.org\",\"https://site96.example.org\",\"https://site97.example.org\",\"https://site98.example.org\",\"https://site99.example.org\"],\"siteOverrides\":[]}",
+   "expected": {
+    "version": 3,
+    "scopeConfirmed": false,
+    "excludedOrigins": [
+     "https://site0.example.org",
+     "https://site1.example.org",
+     "https://site2.example.org",
+     "https://site3.example.org",
+     "https://site4.example.org",
+     "https://site5.example.org",
+     "https://site6.example.org",
+     "https://site7.example.org",
+     "https://site8.example.org",
+     "https://site9.example.org",
+     "https://site10.example.org",
+     "https://site11.example.org",
+     "https://site12.example.org",
+     "https://site13.example.org",
+     "https://site14.example.org",
+     "https://site15.example.org",
+     "https://site16.example.org",
+     "https://site17.example.org",
+     "https://site18.example.org",
+     "https://site19.example.org",
+     "https://site20.example.org",
+     "https://site21.example.org",
+     "https://site22.example.org",
+     "https://site23.example.org",
+     "https://site24.example.org",
+     "https://site25.example.org",
+     "https://site26.example.org",
+     "https://site27.example.org",
+     "https://site28.example.org",
+     "https://site29.example.org",
+     "https://site30.example.org",
+     "https://site31.example.org",
+     "https://site32.example.org",
+     "https://site33.example.org",
+     "https://site34.example.org",
+     "https://site35.example.org",
+     "https://site36.example.org",
+     "https://site37.example.org",
+     "https://site38.example.org",
+     "https://site39.example.org",
+     "https://site40.example.org",
+     "https://site41.example.org",
+     "https://site42.example.org",
+     "https://site43.example.org",
+     "https://site44.example.org",
+     "https://site45.example.org",
+     "https://site46.example.org",
+     "https://site47.example.org",
+     "https://site48.example.org",
+     "https://site49.example.org",
+     "https://site50.example.org",
+     "https://site51.example.org",
+     "https://site52.example.org",
+     "https://site53.example.org",
+     "https://site54.example.org",
+     "https://site55.example.org",
+     "https://site56.example.org",
+     "https://site57.example.org",
+     "https://site58.example.org",
+     "https://site59.example.org",
+     "https://site60.example.org",
+     "https://site61.example.org",
+     "https://site62.example.org",
+     "https://site63.example.org",
+     "https://site64.example.org",
+     "https://site65.example.org",
+     "https://site66.example.org",
+     "https://site67.example.org",
+     "https://site68.example.org",
+     "https://site69.example.org",
+     "https://site70.example.org",
+     "https://site71.example.org",
+     "https://site72.example.org",
+     "https://site73.example.org",
+     "https://site74.example.org",
+     "https://site75.example.org",
+     "https://site76.example.org",
+     "https://site77.example.org",
+     "https://site78.example.org",
+     "https://site79.example.org",
+     "https://site80.example.org",
+     "https://site81.example.org",
+     "https://site82.example.org",
+     "https://site83.example.org",
+     "https://site84.example.org",
+     "https://site85.example.org",
+     "https://site86.example.org",
+     "https://site87.example.org",
+     "https://site88.example.org",
+     "https://site89.example.org",
+     "https://site90.example.org",
+     "https://site91.example.org",
+     "https://site92.example.org",
+     "https://site93.example.org",
+     "https://site94.example.org",
+     "https://site95.example.org",
+     "https://site96.example.org",
+     "https://site97.example.org",
+     "https://site98.example.org",
+     "https://site99.example.org"
+    ],
+    "siteOverrides": []
+   },
+   "decodeRejects": false
+  },
+  {
+   "name": "exactly 100 site overrides",
+   "json": "{\"version\":3,\"scopeConfirmed\":false,\"excludedOrigins\":[],\"siteOverrides\":[{\"origin\":\"https://site0.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site1.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site2.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site3.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site4.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site5.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site6.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site7.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site8.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site9.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site10.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site11.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site12.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site13.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site14.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site15.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site16.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site17.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site18.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site19.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site20.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site21.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site22.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site23.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site24.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site25.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site26.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site27.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site28.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site29.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site30.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site31.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site32.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site33.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site34.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site35.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site36.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site37.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site38.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site39.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site40.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site41.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site42.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site43.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site44.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site45.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site46.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site47.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site48.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site49.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site50.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site51.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site52.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site53.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site54.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site55.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site56.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site57.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site58.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site59.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site60.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site61.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site62.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site63.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site64.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site65.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site66.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site67.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site68.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site69.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site70.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site71.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site72.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site73.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site74.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site75.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site76.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site77.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site78.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site79.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site80.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site81.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site82.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site83.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site84.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site85.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site86.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site87.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site88.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site89.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site90.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site91.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site92.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site93.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site94.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site95.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site96.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site97.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site98.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site99.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"}]}",
+   "expected": {
+    "version": 3,
+    "scopeConfirmed": false,
+    "excludedOrigins": [],
+    "siteOverrides": [
+     {
+      "origin": "https://site0.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site1.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site2.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site3.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site4.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site5.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site6.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site7.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site8.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site9.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site10.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site11.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site12.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site13.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site14.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site15.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site16.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site17.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site18.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site19.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site20.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site21.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site22.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site23.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site24.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site25.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site26.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site27.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site28.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site29.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site30.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site31.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site32.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site33.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site34.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site35.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site36.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site37.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site38.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site39.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site40.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site41.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site42.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site43.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site44.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site45.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site46.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site47.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site48.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site49.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site50.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site51.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site52.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site53.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site54.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site55.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site56.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site57.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site58.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site59.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site60.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site61.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site62.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site63.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site64.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site65.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site66.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site67.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site68.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site69.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site70.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site71.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site72.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site73.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site74.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site75.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site76.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site77.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site78.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site79.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site80.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site81.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site82.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site83.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site84.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site85.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site86.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site87.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site88.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site89.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site90.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site91.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site92.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site93.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site94.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site95.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site96.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site97.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site98.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     },
+     {
+      "origin": "https://site99.example.org",
+      "trigger": "focus",
+      "mode": "confirm",
+      "autoApproved": false,
+      "fillPassword": false,
+      "fillTel": false,
+      "nameStyle": "any"
+     }
+    ]
+   },
+   "decodeRejects": false
+  },
+  {
+   "name": "101 excluded origins",
+   "json": "{\"version\":3,\"scopeConfirmed\":false,\"excludedOrigins\":[\"https://site0.example.org\",\"https://site1.example.org\",\"https://site2.example.org\",\"https://site3.example.org\",\"https://site4.example.org\",\"https://site5.example.org\",\"https://site6.example.org\",\"https://site7.example.org\",\"https://site8.example.org\",\"https://site9.example.org\",\"https://site10.example.org\",\"https://site11.example.org\",\"https://site12.example.org\",\"https://site13.example.org\",\"https://site14.example.org\",\"https://site15.example.org\",\"https://site16.example.org\",\"https://site17.example.org\",\"https://site18.example.org\",\"https://site19.example.org\",\"https://site20.example.org\",\"https://site21.example.org\",\"https://site22.example.org\",\"https://site23.example.org\",\"https://site24.example.org\",\"https://site25.example.org\",\"https://site26.example.org\",\"https://site27.example.org\",\"https://site28.example.org\",\"https://site29.example.org\",\"https://site30.example.org\",\"https://site31.example.org\",\"https://site32.example.org\",\"https://site33.example.org\",\"https://site34.example.org\",\"https://site35.example.org\",\"https://site36.example.org\",\"https://site37.example.org\",\"https://site38.example.org\",\"https://site39.example.org\",\"https://site40.example.org\",\"https://site41.example.org\",\"https://site42.example.org\",\"https://site43.example.org\",\"https://site44.example.org\",\"https://site45.example.org\",\"https://site46.example.org\",\"https://site47.example.org\",\"https://site48.example.org\",\"https://site49.example.org\",\"https://site50.example.org\",\"https://site51.example.org\",\"https://site52.example.org\",\"https://site53.example.org\",\"https://site54.example.org\",\"https://site55.example.org\",\"https://site56.example.org\",\"https://site57.example.org\",\"https://site58.example.org\",\"https://site59.example.org\",\"https://site60.example.org\",\"https://site61.example.org\",\"https://site62.example.org\",\"https://site63.example.org\",\"https://site64.example.org\",\"https://site65.example.org\",\"https://site66.example.org\",\"https://site67.example.org\",\"https://site68.example.org\",\"https://site69.example.org\",\"https://site70.example.org\",\"https://site71.example.org\",\"https://site72.example.org\",\"https://site73.example.org\",\"https://site74.example.org\",\"https://site75.example.org\",\"https://site76.example.org\",\"https://site77.example.org\",\"https://site78.example.org\",\"https://site79.example.org\",\"https://site80.example.org\",\"https://site81.example.org\",\"https://site82.example.org\",\"https://site83.example.org\",\"https://site84.example.org\",\"https://site85.example.org\",\"https://site86.example.org\",\"https://site87.example.org\",\"https://site88.example.org\",\"https://site89.example.org\",\"https://site90.example.org\",\"https://site91.example.org\",\"https://site92.example.org\",\"https://site93.example.org\",\"https://site94.example.org\",\"https://site95.example.org\",\"https://site96.example.org\",\"https://site97.example.org\",\"https://site98.example.org\",\"https://site99.example.org\",\"https://site100.example.org\"],\"siteOverrides\":[]}",
+   "expected": null,
+   "decodeRejects": false
+  },
+  {
+   "name": "101 site overrides",
+   "json": "{\"version\":3,\"scopeConfirmed\":false,\"excludedOrigins\":[],\"siteOverrides\":[{\"origin\":\"https://site0.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site1.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site2.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site3.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site4.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site5.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site6.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site7.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site8.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site9.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site10.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site11.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site12.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site13.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site14.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site15.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site16.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site17.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site18.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site19.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site20.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site21.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site22.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site23.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site24.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site25.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site26.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site27.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site28.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site29.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site30.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site31.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site32.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site33.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site34.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site35.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site36.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site37.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site38.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site39.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site40.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site41.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site42.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site43.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site44.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site45.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site46.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site47.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site48.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site49.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site50.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site51.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site52.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site53.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site54.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site55.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site56.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site57.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site58.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site59.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site60.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site61.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site62.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site63.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site64.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site65.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site66.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site67.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site68.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site69.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site70.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site71.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site72.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site73.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site74.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site75.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site76.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site77.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site78.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site79.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site80.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site81.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site82.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site83.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site84.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site85.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site86.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site87.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site88.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site89.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site90.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site91.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site92.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site93.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site94.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site95.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site96.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site97.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site98.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site99.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://site100.example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"}]}",
+   "expected": null,
+   "decodeRejects": false
+  },
+  {
+   "name": "version 2",
+   "json": "{\"version\":2,\"scopeConfirmed\":false,\"excludedOrigins\":[],\"siteOverrides\":[]}",
+   "expected": null,
+   "decodeRejects": false
+  },
+  {
+   "name": "version 4",
+   "json": "{\"version\":4,\"scopeConfirmed\":false,\"excludedOrigins\":[],\"siteOverrides\":[]}",
+   "expected": null,
+   "decodeRejects": false
+  },
+  {
+   "name": "version string",
+   "json": "{\"version\":\"3\",\"scopeConfirmed\":false,\"excludedOrigins\":[],\"siteOverrides\":[]}",
+   "expected": null,
+   "decodeRejects": true
+  },
+  {
+   "name": "version boolean",
+   "json": "{\"version\":true,\"scopeConfirmed\":false,\"excludedOrigins\":[],\"siteOverrides\":[]}",
+   "expected": null,
+   "decodeRejects": true
+  },
+  {
+   "name": "version fractional",
+   "json": "{\"version\":3.5,\"scopeConfirmed\":false,\"excludedOrigins\":[],\"siteOverrides\":[]}",
+   "expected": null,
+   "decodeRejects": true
+  },
+  {
+   "name": "version null",
+   "json": "{\"version\":null,\"scopeConfirmed\":false,\"excludedOrigins\":[],\"siteOverrides\":[]}",
+   "expected": null,
+   "decodeRejects": true
+  },
+  {
+   "name": "scopeConfirmed number 1",
+   "json": "{\"version\":3,\"scopeConfirmed\":1,\"excludedOrigins\":[],\"siteOverrides\":[]}",
+   "expected": null,
+   "decodeRejects": true
+  },
+  {
+   "name": "scopeConfirmed number 0",
+   "json": "{\"version\":3,\"scopeConfirmed\":0,\"excludedOrigins\":[],\"siteOverrides\":[]}",
+   "expected": null,
+   "decodeRejects": true
+  },
+  {
+   "name": "scopeConfirmed string",
+   "json": "{\"version\":3,\"scopeConfirmed\":\"true\",\"excludedOrigins\":[],\"siteOverrides\":[]}",
+   "expected": null,
+   "decodeRejects": true
+  },
+  {
+   "name": "scopeConfirmed null",
+   "json": "{\"version\":3,\"scopeConfirmed\":null,\"excludedOrigins\":[],\"siteOverrides\":[]}",
+   "expected": null,
+   "decodeRejects": true
+  },
+  {
+   "name": "excludedOrigins not an array",
+   "json": "{\"version\":3,\"scopeConfirmed\":false,\"excludedOrigins\":\"https://example.org\",\"siteOverrides\":[]}",
+   "expected": null,
+   "decodeRejects": true
+  },
+  {
+   "name": "excludedOrigins null",
+   "json": "{\"version\":3,\"scopeConfirmed\":false,\"excludedOrigins\":null,\"siteOverrides\":[]}",
+   "expected": null,
+   "decodeRejects": true
+  },
+  {
+   "name": "excluded entry not a string",
+   "json": "{\"version\":3,\"scopeConfirmed\":false,\"excludedOrigins\":[1],\"siteOverrides\":[]}",
+   "expected": null,
+   "decodeRejects": true
+  },
+  {
+   "name": "excluded entry http",
+   "json": "{\"version\":3,\"scopeConfirmed\":false,\"excludedOrigins\":[\"http://example.org\"],\"siteOverrides\":[]}",
+   "expected": null,
+   "decodeRejects": false
+  },
+  {
+   "name": "excluded entry localhost",
+   "json": "{\"version\":3,\"scopeConfirmed\":false,\"excludedOrigins\":[\"https://localhost\"],\"siteOverrides\":[]}",
+   "expected": null,
+   "decodeRejects": false
+  },
+  {
+   "name": "excluded entry with userinfo",
+   "json": "{\"version\":3,\"scopeConfirmed\":false,\"excludedOrigins\":[\"https://u@example.org\"],\"siteOverrides\":[]}",
+   "expected": null,
+   "decodeRejects": false
+  },
+  {
+   "name": "excluded entry wildcard",
+   "json": "{\"version\":3,\"scopeConfirmed\":false,\"excludedOrigins\":[\"https://*.example.org\"],\"siteOverrides\":[]}",
+   "expected": null,
+   "decodeRejects": false
+  },
+  {
+   "name": "excluded duplicates after normalization",
+   "json": "{\"version\":3,\"scopeConfirmed\":false,\"excludedOrigins\":[\"https://example.org\",\"https://EXAMPLE.org:443/x\"],\"siteOverrides\":[]}",
+   "expected": null,
+   "decodeRejects": false
+  },
+  {
+   "name": "override duplicates after normalization",
+   "json": "{\"version\":3,\"scopeConfirmed\":false,\"excludedOrigins\":[],\"siteOverrides\":[{\"origin\":\"https://example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"},{\"origin\":\"https://EXAMPLE.org:443/y\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"}]}",
+   "expected": null,
+   "decodeRejects": false
+  },
+  {
+   "name": "siteOverrides not an array",
+   "json": "{\"version\":3,\"scopeConfirmed\":false,\"excludedOrigins\":[],\"siteOverrides\":{}}",
+   "expected": null,
+   "decodeRejects": true
+  },
+  {
+   "name": "override not an object",
+   "json": "{\"version\":3,\"scopeConfirmed\":false,\"excludedOrigins\":[],\"siteOverrides\":[\"https://example.org\"]}",
+   "expected": null,
+   "decodeRejects": true
+  },
+  {
+   "name": "override unknown key",
+   "json": "{\"version\":3,\"scopeConfirmed\":false,\"excludedOrigins\":[],\"siteOverrides\":[{\"origin\":\"https://example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\",\"extra\":true}]}",
+   "expected": null,
+   "decodeRejects": true
+  },
+  {
+   "name": "override missing key",
+   "json": "{\"version\":3,\"scopeConfirmed\":false,\"excludedOrigins\":[],\"siteOverrides\":[{\"origin\":\"https://example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false}]}",
+   "expected": null,
+   "decodeRejects": true
+  },
+  {
+   "name": "override auto without approval",
+   "json": "{\"version\":3,\"scopeConfirmed\":false,\"excludedOrigins\":[],\"siteOverrides\":[{\"origin\":\"https://example.org\",\"trigger\":\"focus\",\"mode\":\"auto\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"}]}",
+   "expected": null,
+   "decodeRejects": false
+  },
+  {
+   "name": "override autoApproved number",
+   "json": "{\"version\":3,\"scopeConfirmed\":false,\"excludedOrigins\":[],\"siteOverrides\":[{\"origin\":\"https://example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":1,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"}]}",
+   "expected": null,
+   "decodeRejects": true
+  },
+  {
+   "name": "override fillPassword number",
+   "json": "{\"version\":3,\"scopeConfirmed\":false,\"excludedOrigins\":[],\"siteOverrides\":[{\"origin\":\"https://example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":1,\"fillTel\":false,\"nameStyle\":\"any\"}]}",
+   "expected": null,
+   "decodeRejects": true
+  },
+  {
+   "name": "override fillTel string",
+   "json": "{\"version\":3,\"scopeConfirmed\":false,\"excludedOrigins\":[],\"siteOverrides\":[{\"origin\":\"https://example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":\"false\",\"nameStyle\":\"any\"}]}",
+   "expected": null,
+   "decodeRejects": true
+  },
+  {
+   "name": "override unknown trigger",
+   "json": "{\"version\":3,\"scopeConfirmed\":false,\"excludedOrigins\":[],\"siteOverrides\":[{\"origin\":\"https://example.org\",\"trigger\":\"always\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"}]}",
+   "expected": null,
+   "decodeRejects": false
+  },
+  {
+   "name": "override unknown mode",
+   "json": "{\"version\":3,\"scopeConfirmed\":false,\"excludedOrigins\":[],\"siteOverrides\":[{\"origin\":\"https://example.org\",\"trigger\":\"focus\",\"mode\":\"manual\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"}]}",
+   "expected": null,
+   "decodeRejects": false
+  },
+  {
+   "name": "override unknown nameStyle",
+   "json": "{\"version\":3,\"scopeConfirmed\":false,\"excludedOrigins\":[],\"siteOverrides\":[{\"origin\":\"https://example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"other\"}]}",
+   "expected": null,
+   "decodeRejects": false
+  },
+  {
+   "name": "override nameStyle null",
+   "json": "{\"version\":3,\"scopeConfirmed\":false,\"excludedOrigins\":[],\"siteOverrides\":[{\"origin\":\"https://example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":null}]}",
+   "expected": null,
+   "decodeRejects": true
+  },
+  {
+   "name": "override origin http",
+   "json": "{\"version\":3,\"scopeConfirmed\":false,\"excludedOrigins\":[],\"siteOverrides\":[{\"origin\":\"http://example.org\",\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"}]}",
+   "expected": null,
+   "decodeRejects": false
+  },
+  {
+   "name": "override origin not a string",
+   "json": "{\"version\":3,\"scopeConfirmed\":false,\"excludedOrigins\":[],\"siteOverrides\":[{\"origin\":5,\"trigger\":\"focus\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"}]}",
+   "expected": null,
+   "decodeRejects": true
+  },
+  {
+   "name": "top-level unknown key",
+   "json": "{\"version\":3,\"scopeConfirmed\":false,\"excludedOrigins\":[],\"siteOverrides\":[],\"extra\":1}",
+   "expected": null,
+   "decodeRejects": true
+  },
+  {
+   "name": "top-level missing key",
+   "json": "{\"version\":3,\"scopeConfirmed\":false,\"excludedOrigins\":[]}",
+   "expected": null,
+   "decodeRejects": true
+  },
+  {
+   "name": "root array",
+   "json": "[]",
+   "expected": null,
+   "decodeRejects": true
+  },
+  {
+   "name": "root null",
+   "json": "null",
+   "expected": null,
+   "decodeRejects": true
+  },
+  {
+   "name": "root string",
+   "json": "\"x\"",
+   "expected": null,
+   "decodeRejects": true
+  },
+  {
+   "name": "defaultBehavior absent stays absent",
+   "json": "{\"version\":3,\"scopeConfirmed\":true,\"excludedOrigins\":[],\"siteOverrides\":[]}",
+   "expected": {
+    "version": 3,
+    "scopeConfirmed": true,
+    "excludedOrigins": [],
+    "siteOverrides": []
+   },
+   "decodeRejects": false
+  },
+  {
+   "name": "defaultBehavior explicit built-in stays present",
+   "json": "{\"version\":3,\"scopeConfirmed\":true,\"excludedOrigins\":[],\"siteOverrides\":[],\"defaultBehavior\":{\"trigger\":\"load\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"}}",
+   "expected": {
+    "version": 3,
+    "scopeConfirmed": true,
+    "excludedOrigins": [],
+    "siteOverrides": [],
+    "defaultBehavior": {
+     "trigger": "load",
+     "mode": "confirm",
+     "autoApproved": false,
+     "fillPassword": false,
+     "fillTel": false,
+     "nameStyle": "any"
+    }
+   },
+   "decodeRejects": false
+  },
+  {
+   "name": "defaultBehavior explicit focus auto with opt-ins",
+   "json": "{\"version\":3,\"scopeConfirmed\":true,\"excludedOrigins\":[],\"siteOverrides\":[],\"defaultBehavior\":{\"trigger\":\"focus\",\"mode\":\"auto\",\"autoApproved\":true,\"fillPassword\":true,\"fillTel\":true,\"nameStyle\":\"female\"}}",
+   "expected": {
+    "version": 3,
+    "scopeConfirmed": true,
+    "excludedOrigins": [],
+    "siteOverrides": [],
+    "defaultBehavior": {
+     "trigger": "focus",
+     "mode": "auto",
+     "autoApproved": true,
+     "fillPassword": true,
+     "fillTel": true,
+     "nameStyle": "female"
+    }
+   },
+   "decodeRejects": false
+  },
+  {
+   "name": "defaultBehavior unconfirmed keeps stored values",
+   "json": "{\"version\":3,\"scopeConfirmed\":false,\"excludedOrigins\":[],\"siteOverrides\":[],\"defaultBehavior\":{\"trigger\":\"load\",\"mode\":\"auto\",\"autoApproved\":true,\"fillPassword\":false,\"fillTel\":true,\"nameStyle\":\"any\"}}",
+   "expected": {
+    "version": 3,
+    "scopeConfirmed": false,
+    "excludedOrigins": [],
+    "siteOverrides": [],
+    "defaultBehavior": {
+     "trigger": "load",
+     "mode": "auto",
+     "autoApproved": true,
+     "fillPassword": false,
+     "fillTel": true,
+     "nameStyle": "any"
+    }
+   },
+   "decodeRejects": false
+  },
+  {
+   "name": "defaultBehavior auto without approval",
+   "json": "{\"version\":3,\"scopeConfirmed\":true,\"excludedOrigins\":[],\"siteOverrides\":[],\"defaultBehavior\":{\"trigger\":\"load\",\"mode\":\"auto\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"}}",
+   "expected": null,
+   "decodeRejects": false
+  },
+  {
+   "name": "defaultBehavior manual trigger",
+   "json": "{\"version\":3,\"scopeConfirmed\":true,\"excludedOrigins\":[],\"siteOverrides\":[],\"defaultBehavior\":{\"trigger\":\"manual\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"}}",
+   "expected": null,
+   "decodeRejects": false
+  },
+  {
+   "name": "defaultBehavior unknown trigger",
+   "json": "{\"version\":3,\"scopeConfirmed\":true,\"excludedOrigins\":[],\"siteOverrides\":[],\"defaultBehavior\":{\"trigger\":\"click\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"}}",
+   "expected": null,
+   "decodeRejects": false
+  },
+  {
+   "name": "defaultBehavior unknown name style",
+   "json": "{\"version\":3,\"scopeConfirmed\":true,\"excludedOrigins\":[],\"siteOverrides\":[],\"defaultBehavior\":{\"trigger\":\"load\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"robot\"}}",
+   "expected": null,
+   "decodeRejects": false
+  },
+  {
+   "name": "defaultBehavior null",
+   "json": "{\"version\":3,\"scopeConfirmed\":true,\"excludedOrigins\":[],\"siteOverrides\":[],\"defaultBehavior\":null}",
+   "expected": null,
+   "decodeRejects": true
+  },
+  {
+   "name": "defaultBehavior array",
+   "json": "{\"version\":3,\"scopeConfirmed\":true,\"excludedOrigins\":[],\"siteOverrides\":[],\"defaultBehavior\":[]}",
+   "expected": null,
+   "decodeRejects": true
+  },
+  {
+   "name": "defaultBehavior empty object",
+   "json": "{\"version\":3,\"scopeConfirmed\":true,\"excludedOrigins\":[],\"siteOverrides\":[],\"defaultBehavior\":{}}",
+   "expected": null,
+   "decodeRejects": true
+  },
+  {
+   "name": "defaultBehavior unknown field",
+   "json": "{\"version\":3,\"scopeConfirmed\":true,\"excludedOrigins\":[],\"siteOverrides\":[],\"defaultBehavior\":{\"trigger\":\"load\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\",\"extra\":true}}",
+   "expected": null,
+   "decodeRejects": true
+  },
+  {
+   "name": "defaultBehavior missing field",
+   "json": "{\"version\":3,\"scopeConfirmed\":true,\"excludedOrigins\":[],\"siteOverrides\":[],\"defaultBehavior\":{\"trigger\":\"load\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false}}",
+   "expected": null,
+   "decodeRejects": true
+  },
+  {
+   "name": "defaultBehavior flag number",
+   "json": "{\"version\":3,\"scopeConfirmed\":true,\"excludedOrigins\":[],\"siteOverrides\":[],\"defaultBehavior\":{\"trigger\":\"load\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":1,\"nameStyle\":\"any\"}}",
+   "expected": null,
+   "decodeRejects": true
+  },
+  {
+   "name": "defaultBehavior flag string",
+   "json": "{\"version\":3,\"scopeConfirmed\":true,\"excludedOrigins\":[],\"siteOverrides\":[],\"defaultBehavior\":{\"trigger\":\"load\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":\"false\",\"fillTel\":false,\"nameStyle\":\"any\"}}",
+   "expected": null,
+   "decodeRejects": true
+  },
+  {
+   "name": "defaultBehavior trigger number",
+   "json": "{\"version\":3,\"scopeConfirmed\":true,\"excludedOrigins\":[],\"siteOverrides\":[],\"defaultBehavior\":{\"trigger\":1,\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"}}",
+   "expected": null,
+   "decodeRejects": true
+  }
+ ],
+ "hashes": [
+  {
+   "sourceProfile": "default",
+   "policy": "{\"version\":3,\"scopeConfirmed\":false,\"excludedOrigins\":[],\"siteOverrides\":[]}",
+   "canonical": "{\"policy\":{\"excludedOrigins\":[],\"scopeConfirmed\":false,\"siteOverrides\":[],\"version\":3},\"schemaVersion\":1,\"sourceProfile\":\"default\"}",
+   "sha256": "d9f7ef933805e51637704f05b58a061b7251af4aa15a33b8ca9426469db3b58e"
+  },
+  {
+   "sourceProfile": "0F1E2D3C-4B5A-6978-8796-A5B4C3D2E1F0",
+   "policy": "{\"version\":3,\"scopeConfirmed\":true,\"excludedOrigins\":[\"https://B.example.org:443/x\",\"https://bücher.example\"],\"siteOverrides\":[{\"origin\":\"https://shop.example.org:8443\",\"trigger\":\"load\",\"mode\":\"auto\",\"autoApproved\":true,\"fillPassword\":true,\"fillTel\":false,\"nameStyle\":\"female\"}]}",
+   "canonical": "{\"policy\":{\"excludedOrigins\":[\"https://b.example.org\",\"https://xn--bcher-kva.example\"],\"scopeConfirmed\":true,\"siteOverrides\":[{\"autoApproved\":true,\"fillPassword\":true,\"fillTel\":false,\"mode\":\"auto\",\"nameStyle\":\"female\",\"origin\":\"https://shop.example.org:8443\",\"trigger\":\"load\"}],\"version\":3},\"schemaVersion\":1,\"sourceProfile\":\"0F1E2D3C-4B5A-6978-8796-A5B4C3D2E1F0\"}",
+   "sha256": "97b90b81f608a1d83c2bd4f67482f937a6e853662b1b8ffe644ef6370774a97a"
+  },
+  {
+   "sourceProfile": "default",
+   "policy": "{\"version\":3,\"scopeConfirmed\":true,\"excludedOrigins\":[],\"siteOverrides\":[],\"defaultBehavior\":{\"trigger\":\"load\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\"}}",
+   "canonical": "{\"policy\":{\"defaultBehavior\":{\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"mode\":\"confirm\",\"nameStyle\":\"any\",\"trigger\":\"load\"},\"excludedOrigins\":[],\"scopeConfirmed\":true,\"siteOverrides\":[],\"version\":3},\"schemaVersion\":1,\"sourceProfile\":\"default\"}",
+   "sha256": "7a4b4a877639da9aec57764d883ca0266c155209cefd38cea64f4f4098732838"
+  },
+  {
+   "sourceProfile": "default",
+   "policy": "{\"version\":3,\"scopeConfirmed\":true,\"excludedOrigins\":[],\"siteOverrides\":[],\"defaultBehavior\":{\"trigger\":\"focus\",\"mode\":\"auto\",\"autoApproved\":true,\"fillPassword\":true,\"fillTel\":false,\"nameStyle\":\"neutral\"}}",
+   "canonical": "{\"policy\":{\"defaultBehavior\":{\"autoApproved\":true,\"fillPassword\":true,\"fillTel\":false,\"mode\":\"auto\",\"nameStyle\":\"neutral\",\"trigger\":\"focus\"},\"excludedOrigins\":[],\"scopeConfirmed\":true,\"siteOverrides\":[],\"version\":3},\"schemaVersion\":1,\"sourceProfile\":\"default\"}",
+   "sha256": "d8426206f3789fc59d7531e7fd797083bd47bf14ca3c8c344fc0dc453d6b1041"
+  }
+ ]
+}

@@ -1,0 +1,11 @@
+{
+  "appName": "iFakerXBeta",
+  "displayName": "iFakerX",
+  "bundleId": "jp.qleap.ifakerx",
+  "teamId": "5Q94QJ7G98",
+  "version": "1.0.0",
+  "build": "12",
+  "minimumOS": "16.4",
+  "scope": "permission-scoped-https",
+  "usesNonExemptEncryption": false
+}

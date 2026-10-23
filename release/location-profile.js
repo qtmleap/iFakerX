@@ -1,0 +1,20 @@
+export const PROFILE = Object.freeze({ kind: 'permission-scoped-https' });
+
+export function normalizeSiteOrigin(input, profile = PROFILE) {
+  if (profile?.kind !== 'permission-scoped-https' || typeof input !== 'string') throw new Error('公開HTTPSサイトの URL を入力してください。');
+  const value = input.trim();
+  const authority = /^https:\/\/([^/?#]+)/i.exec(value)?.[1];
+  if (!authority || /[\s\\*]/.test(value) || authority.includes('@')) throw new Error('ユーザー情報やワイルドカードのないHTTPS URLを入力してください。');
+  const location = new URL(value);
+  if (location.protocol !== 'https:' || location.username || location.password || location.hostname.endsWith('.') ||
+      !/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/i.test(location.hostname) ||
+      /^[\d.]+$/.test(location.hostname) || /(?:^|\.)(?:localhost|local|internal|home|lan)$/.test(location.hostname)) {
+    throw new Error('公開HTTPSサイトの URL を入力してください。');
+  }
+  return location.origin;
+}
+
+export function isProfileLocation(location, profile = PROFILE) {
+  try { return normalizeSiteOrigin(location?.href, profile) === location.origin; }
+  catch { return false; }
+}

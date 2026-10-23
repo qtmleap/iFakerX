@@ -1,0 +1,32 @@
+name: MinimalAutoFillUITests
+options:
+  deploymentTarget:
+    iOS: '18.0'
+settings:
+  base:
+    SWIFT_VERSION: '5.0'
+    TARGETED_DEVICE_FAMILY: '1,2'
+    DEVELOPMENT_TEAM: 5Q94QJ7G98
+    GENERATE_INFOPLIST_FILE: YES
+targets:
+  MinimalAutoFillUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [Tests]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: jp.qleap.ifakerx.NativeProbeUITests
+        TEST_TARGET_NAME: ''
+        TEST_HOST: ''
+        BUNDLE_LOADER: ''
+        ENABLE_TESTING_SEARCH_PATHS: YES
+schemes:
+  MinimalAutoFillUITests:
+    build:
+      targets:
+        MinimalAutoFillUITests: [test]
+    test:
+      config: Debug
+      targets:
+        - name: MinimalAutoFillUITests
+          parallelizable: false

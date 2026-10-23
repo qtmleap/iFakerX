@@ -1,0 +1,39 @@
+:root{--ivory:#f7f2e7;--paper:#fffdf7;--green:#1f3d2e;--green2:#2f5a43;--ink:#22291f;--muted:#6a705f;--line:#d9d1bb;--gold:#b08d4a}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--ivory);color:var(--ink);font:16px/1.6 "Hiragino Mincho ProN","Yu Mincho","Hiragino Sans","Noto Serif JP",serif;overflow-x:hidden}
+.site-header{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 16px;background:var(--green);color:var(--ivory)}
+.wordmark{color:inherit;text-decoration:none;font-size:22px;letter-spacing:.08em;font-weight:600}
+.wordmark span{font-size:11px;margin-left:8px;color:#d8c9a0;letter-spacing:.2em}
+.badge{font:600 12px/1 "Hiragino Sans",sans-serif;padding:6px 10px;border:1px solid var(--gold);border-radius:99px;color:#f0e2b8;white-space:nowrap}
+.layout{max-width:960px;margin:0 auto;padding:14px 14px 28px}
+.card{background:var(--paper);border:1px solid var(--line);border-radius:6px;padding:18px 16px 16px;box-shadow:0 6px 18px rgba(31,61,46,.07)}
+h1{margin:0;font-size:24px;line-height:1.3;color:var(--green);letter-spacing:.06em}
+.lead{margin:2px 0 14px;color:#86672f;font-size:15px;letter-spacing:.1em}
+.field{margin-bottom:11px;min-width:0}
+label{display:block;font:600 14px/1.4 "Hiragino Sans",sans-serif;color:var(--green);margin-bottom:3px}
+input,select{width:100%;min-height:46px;font:16px "Hiragino Sans",sans-serif;color:var(--ink);background-color:#fff;border:1px solid #bdb59d;border-radius:5px;padding:8px 10px;-webkit-appearance:none;appearance:none}
+select{background-image:linear-gradient(45deg,transparent 50%,var(--green) 50%),linear-gradient(135deg,var(--green) 50%,transparent 50%);background-position:calc(100% - 17px) 20px,calc(100% - 12px) 20px;background-size:5px 5px;background-repeat:no-repeat;padding-right:28px}
+input:focus,select:focus,button:focus-visible{outline:3px solid rgba(47,90,67,.35);border-color:var(--green2)}
+small{display:block;color:var(--muted);font:12px/1.4 "Hiragino Sans",sans-serif;margin-top:2px}
+.row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:10px}
+button{min-height:46px;font:600 16px "Hiragino Sans",sans-serif;border-radius:5px;cursor:pointer}
+.primary{width:100%;margin-top:4px;background:var(--green);color:var(--ivory);border:0;letter-spacing:.15em}
+.primary:active{background:var(--green2)}
+.status{margin:8px 0 0;font:13px/1.5 "Hiragino Sans",sans-serif;color:var(--green2)}
+.status:empty{margin:0}
+.aux{margin-top:8px;text-align:center}
+.ghost{background:transparent;border:0;color:var(--muted);text-decoration:underline;padding:0 16px}
+.fine{margin:6px 0 0;padding-top:10px;border-top:1px dashed var(--line);font:12px/1.6 "Hiragino Sans",sans-serif;color:var(--muted)}
+.aside{display:none}
+@media (min-width:820px){
+  .site-header{padding:14px 32px}
+  .layout{display:grid;grid-template-columns:minmax(0,460px) 1fr;gap:48px;padding:40px 32px;align-items:start}
+  .card{padding:28px 28px 22px}
+  .aside{display:block;padding-top:24px;color:var(--green);font-size:15px}
+  .book{width:220px;aspect-ratio:3/4;background:var(--green);color:var(--ivory);border-radius:3px 8px 8px 3px;box-shadow:inset 6px 0 0 #163024,0 12px 28px rgba(31,61,46,.25);padding:28px 24px;display:flex;flex-direction:column;justify-content:space-between}
+  .book span{font-size:12px;letter-spacing:.3em;color:#d8c9a0}
+  .book strong{font-size:44px;font-weight:600;letter-spacing:.2em}
+  .book em{font-size:13px;letter-spacing:.2em}
+  .aside p{max-width:260px;margin-top:20px}
+}

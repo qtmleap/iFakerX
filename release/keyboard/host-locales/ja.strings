@@ -1,0 +1,9 @@
+"keyboard-title" = "キーボード";
+"keyboard-summary" = "ほかのアプリでも、1項目ずつ入力できます。";
+"keyboard-step-settings" = "設定 → 一般 → キーボード → キーボードを開きます。";
+"keyboard-step-add" = "「新しいキーボードを追加」でiFakerXを選びます。";
+"keyboard-step-use" = "入力欄で地球儀キーを長押しし、iFakerXを選びます。";
+"keyboard-full-access" = "フルアクセスは不要です。";
+"keyboard-open-settings" = "設定を開く";
+"keyboard-limitations" = "パスワード欄や、カスタムキーボードを禁止するアプリでは使えません。";
+"keyboard-whitelist-note" = "Safariのホワイトリストは、キーボードでの入力には適用されません。";

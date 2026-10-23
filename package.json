@@ -1,0 +1,21 @@
+{
+  "name": "ifakerx-probe",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "Disposable local Safari autofill feasibility probe",
+  "scripts": {
+    "test": "node --test --test-timeout=20000 tests/*.test.js scripts/*.test.mjs",
+    "test:hme": "node scripts/test-hme.mjs",
+    "test:data": "python3 -m unittest discover -s scripts -p 'test_postal_data.py' && node --test tests/address-source.test.mjs && npm run test:names",
+    "test:names": "python3 -m unittest discover -s scripts -p 'test_name_data.py' && python3 scripts/prepare-name-data.py --check && node --test tests/generator.test.js tests/name-data.test.js",
+    "build:names": "python3 scripts/prepare-name-data.py",
+    "update:phones": "python3 scripts/prepare-phone-data.py --refresh",
+    "test:phones": "python3 -m unittest discover -s scripts -p 'test_phone_data.py' && python3 scripts/prepare-phone-data.py --check && node --test tests/phone.test.js",
+    "build": "node extension/build.js",
+    "serve": "node probe/server.js"
+  },
+  "devDependencies": {
+    "jsdom": "^26.0.0"
+  }
+}

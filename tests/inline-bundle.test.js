@@ -1,0 +1,104 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { JSDOM } from 'jsdom';
+import * as analyzer from '../extension/analyzer.js';
+import * as builder from '../extension/build.js';
+
+test('pure inline inspection returns target references without consuming popup scan', () => {
+  assert.equal(typeof analyzer.inspectDocument, 'function');
+  const dom = new JSDOM('<form><input autocomplete=username><input type=password autocomplete=new-password></form>', { url: 'http://localhost:8769/' });
+  try {
+    assert.equal(analyzer.scanDocument(dom.window.document).ok, true);
+    const inspected = analyzer.inspectDocument(dom.window.document);
+    assert.equal(inspected.form, dom.window.document.forms[0]);
+    assert.equal(inspected.entries[0].el, dom.window.document.querySelector('input'));
+    assert.equal(analyzer.fillScanned(dom.window.document, { username: 'still-valid' }).ok, true);
+    assert.equal(dom.window.document.querySelector('input').value, 'still-valid');
+  } finally { dom.window.close(); }
+});
+
+test('inline bundle is generated in sync, private and idempotent, rejects synthetic intent', async () => {
+  assert.equal(typeof builder.buildInlineScript, 'function');
+  const script = builder.buildInlineScript();
+  assert.equal(fs.readFileSync(new URL('../extension/inline.js', import.meta.url), 'utf8'), script);
+  assert.doesNotMatch(script, /^\s*(import|export)\s/m);
+  const dom = new JSDOM('<form><input autocomplete=username><input type=password autocomplete=new-password></form>', {
+    url: 'http://localhost:8769/', runScripts: 'outside-only', pretendToBeVisual: true,
+  });
+  let reads = 0;
+  dom.window.browser = { runtime: { connect({ name }) { assert.equal(name, 'ifakerx-page-v4'); reads += 1; throw new Error('denied'); } } };
+  try {
+    const keys = new Set(Object.keys(dom.window));
+    dom.window.eval(script);
+    dom.window.eval(script);
+    await new Promise(resolve => setTimeout(resolve, 10));
+    assert.equal(reads, 1);
+    assert.deepEqual(Object.keys(dom.window).filter(key => !keys.has(key)), ['__iFakerXInlineStarted']);
+    assert.equal(dom.window.__iFakerXAnalyzer, undefined);
+    const input = dom.window.document.querySelector('input');
+    input.dispatchEvent(new dom.window.MouseEvent('pointerdown', { bubbles: true }));
+    input.focus();
+    await new Promise(resolve => setTimeout(resolve, 10));
+    assert.equal(input.value, '');
+    assert.equal(dom.window.document.querySelector('ifakerx-suggestion'), null);
+  } finally { dom.window.close(); }
+});
+
+test('inline bundle gates unapproved hosts before even reading settings', () => {
+  assert.equal(typeof builder.buildInlineScript, 'function');
+  const script = builder.buildInlineScript();
+  for (const url of ['https://example.com/signup', 'http://localhost.evil/signup', 'http://user:pass@localhost:8769/signup']) {
+    const dom = new JSDOM('<form></form>', { url, runScripts: 'outside-only', pretendToBeVisual: true });
+    try {
+      dom.window.browser = { storage: { local: { get() { assert.fail('rejected page read settings'); } } } };
+      dom.window.eval(script);
+      assert.equal(dom.window.__iFakerXInlineStarted, undefined);
+    } finally { dom.window.close(); }
+  }
+});
+
+for (const acceptance of [false, true, 'invalidated']) test(`bundled native confirmation ${acceptance} uses the private session without a panel`, async () => {
+  const dom = new JSDOM('<form><input autocomplete=username><input type=password autocomplete=new-password></form>', {
+    url: 'http://localhost:8769/', runScripts: 'outside-only', pretendToBeVisual: true,
+  });
+  const messages = new Set();
+  const disconnects = new Set();
+  let disconnected = 0;
+  let acknowledgements = 0;
+  let confirmations = 0;
+  for (const control of dom.window.document.querySelectorAll('input')) {
+    control.getBoundingClientRect = () => ({ left: 10, top: 10, right: 180, bottom: 38, width: 170, height: 28 });
+  }
+  const policy = { origin: 'http://localhost:8769', enabled: true, trigger: 'load', mode: 'confirm',
+    autoApproved: false, fillPassword: false, fillTel: false, nameStyle: 'female' };
+  const port = {
+    onMessage: { addListener: listener => messages.add(listener), removeListener: listener => messages.delete(listener) },
+    onDisconnect: { addListener: listener => disconnects.add(listener), removeListener: listener => disconnects.delete(listener) },
+    disconnect() { disconnected += 1; },
+    postMessage(message) {
+      if (message.type === 'stop-ack') { acknowledgements += 1; return; }
+      const response = message.type === 'address' ? { ok: false } : { ok: true, revision: 'epoch:1', origin: policy.origin, documentEpoch: 'epoch-1', policy };
+      queueMicrotask(() => { for (const listener of messages) listener({ protocol: 4, type: 'response', requestId: message.requestId, ...response }); });
+    },
+  };
+  dom.window.confirm = message => {
+    confirmations++;
+    assert.equal(message, 'ダミーデータを入力しますか？');
+    assert.equal(dom.window.document.querySelector('input').value, '');
+    if (acceptance === 'invalidated') for (const listener of [...messages]) listener({ protocol: 4, type: 'stop', stopId: 'epoch:stop:1' });
+    return acceptance === true || acceptance === 'invalidated';
+  };
+  dom.window.browser = { i18n: { getUILanguage: () => 'ja-JP' }, runtime: { id: 'bundle', getURL: name => 'safari-web-extension://bundle/' + name, connect: () => port, onMessage: { addListener() {}, removeListener() {} } } };
+  try {
+    dom.window.eval(builder.buildInlineScript());
+    await new Promise(resolve => setTimeout(resolve, 40));
+    assert.equal(confirmations, 1);
+    assert.equal(dom.window.document.querySelector('ifakerx-suggestion'), null);
+    assert.equal(dom.window.document.querySelector('input').value !== '', acceptance === true);
+    assert.equal(acknowledgements, acceptance === 'invalidated' ? 1 : 0);
+    if (acceptance !== 'invalidated') for (const listener of [...messages]) listener({ protocol: 4, type: 'stop', stopId: 'epoch:stop:2' });
+    assert.equal(acknowledgements, 1);
+    assert.equal(disconnected, 0);
+  } finally { dom.window.close(); }
+});
