@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self'; style-src 'self'; script-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<title>iFakerX iPad レイアウト案(モック)</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="viewer">
+  <h1>iFakerX iPad レイアウト案 <span class="badge">モック</span></h1>
+  <p class="notice">iPad用Webモック。実際の設定は変わりません。</p>
+  <div class="controls">
+    <div role="group" aria-label="向き">
+      <button type="button" data-orientation="portrait" aria-pressed="true">縦 1024×1366</button>
+      <button type="button" data-orientation="landscape" aria-pressed="false">横 1366×1024</button>
+    </div>
+    <div role="group" aria-label="表示する版">
+      <button type="button" data-version="current" aria-pressed="false">実装前</button>
+      <button type="button" data-version="proposed" aria-pressed="true">修正案</button>
+    </div>
+    <label>画面
+      <select id="screenSelect">
+        <option value="intro">1 紹介</option>
+        <option value="setup">2 機能拡張の設定</option>
+        <option value="permission">3 すべてのサイトで有効</option>
+        <option value="home" selected>ホーム</option>
+        <option value="whitelist">ホワイトリスト</option>
+      </select>
+    </label>
+    <label>Safariの状態
+      <select id="safariState">
+        <option value="disabled" selected>無効</option>
+        <option value="enabled">有効</option>
+        <option value="checking">確認中</option>
+        <option value="unknown">不明</option>
+        <option value="failed">取得エラー</option>
+      </select>
+    </label>
+    <button type="button" id="fitToggle" aria-pressed="true">画面に合わせる</button>
+  </div>
+  <p id="versionLabel" class="version" role="status"></p>
+</header>
+
+<main id="stage">
+  <div id="frame">
+    <div id="device" data-orientation="portrait">
+      <img id="referenceImage" alt="" hidden>
+      <div id="prototype" data-presentation="screen">
+        <section id="panel" aria-label="iFakerX 改訂案">
+          <div class="topbar">
+            <button type="button" id="backAction" class="icon-btn" aria-label="戻る">‹</button>
+            <span id="barTitle" class="bar-title">iFakerX</span>
+            <button type="button" id="guideAction" class="text-btn">使い方</button>
+            <button type="button" id="closeAction" class="icon-btn" aria-label="案内を閉じる" hidden>×</button>
+            <button type="button" id="addExcludedAction" class="text-btn" hidden>追加</button>
+          </div>
+          <div id="content" class="content">
+            <div id="visual" class="visual" aria-hidden="true">
+              <img id="logo" src="assets/logo.png" alt="">
+              <span id="glyph" class="glyph"></span>
+            </div>
+            <div class="copy">
+              <div id="dots" class="dots" aria-hidden="true"><i></i><i></i><i></i></div>
+              <h2 id="title" tabindex="-1"></h2>
+              <p id="lead" class="lead"></p>
+              <ol id="steps" class="steps"></ol>
+              <p id="note" class="note"></p>
+              <p id="note2" class="note"></p>
+            </div>
+          </div>
+          <span id="homeStatus" class="glyph" aria-hidden="true" hidden></span>
+          <p id="status" class="status" hidden></p>
+          <p id="homePrivacyStatus" hidden></p>
+          <div id="whitelistContent" class="whitelist-content" hidden>
+            <ul id="excludedList" class="excluded-list" aria-label="ホワイトリスト"></ul>
+            <p id="excludedFooter" class="list-footer">これらのサイトではiFakerXは動作しません。</p>
+          </div>
+          <div class="actions">
+            <button type="button" id="primaryAction" class="primary-action"></button>
+            <button type="button" id="secondaryAction" class="text-btn secondary-action"></button>
+          </div>
+        </section>
+        <div id="scrim" hidden></div>
+        <dialog id="excludedDialog" aria-labelledby="excludedDialogTitle">
+          <h3 id="excludedDialogTitle">サイトを追加</h3>
+          <label for="excludedOrigin">HTTPSのURL</label>
+          <input id="excludedOrigin" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false">
+          <div class="dialog-actions">
+            <button type="button" id="excludedCancel" class="dialog-btn">キャンセル</button>
+            <button type="button" id="excludedSave" class="dialog-btn dialog-main" disabled>保存</button>
+          </div>
+        </dialog>
+        <dialog id="settingsDialog" aria-labelledby="settingsTitle" aria-describedby="settingsBody">
+          <h3 id="settingsTitle">モックの操作です</h3>
+          <p id="settingsBody">設定アプリは開きません。設定・許可も変更しません。</p>
+          <div class="dialog-actions">
+            <button type="button" id="settingsClose" class="dialog-btn dialog-main">閉じる</button>
+          </div>
+        </dialog>
+      </div>
+    </div>
+  </div>
+</main>
+<script src="mock.js"></script>
+</body>
+</html>

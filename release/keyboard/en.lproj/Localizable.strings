@@ -1,0 +1,10 @@
+"keyboard.name" = "Name";
+"keyboard.address" = "Address";
+"keyboard.email" = "Anonymous email";
+"keyboard.unavailable" = "Unavailable";
+"keyboard.next" = "Next keyboard";
+"keyboard.reload" = "Reload";
+"keyboard.status.ready" = "Tap one item at a time. No network access.";
+"keyboard.status.noEmail" = "Email is unavailable. Turn it on and select an address in iFakerX, then reload.";
+"keyboard.status.changed" = "The selection changed. Reload to continue.";
+"keyboard.status.noData" = "Name and address data could not be loaded.";

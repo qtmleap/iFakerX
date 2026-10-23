@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="ja" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta name="color-scheme" content="light dark">
+<title>iFakerX</title>
+<link rel="stylesheet" href="style.css">
+<script src="mock.js" defer></script>
+</head>
+<body>
+<div class="app">
+<span class="badge" role="note" aria-label="モック画面。実際の設定は変わりません">MOCK</span>
+
+<section id="view-intro" class="view" aria-label="はじめに">
+<header class="topbar">
+<button id="introBack" class="icon-btn" type="button" aria-label="戻る"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M15 5l-7 7 7 7"/></svg></button>
+<button id="introClose" class="icon-btn" type="button" aria-label="閉じる"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+</header>
+<div class="content">
+<svg class="fig" data-step="0" viewBox="0 0 240 140" aria-hidden="true" focusable="false">
+<rect class="f-card" x="50" y="12" width="140" height="116" rx="16"/>
+<rect class="f-line" x="70" y="32" width="100" height="18" rx="6"/>
+<rect class="f-line" x="70" y="60" width="100" height="18" rx="6"/>
+<rect class="f-acc" x="70" y="60" width="48" height="18" rx="6"/>
+<rect class="f-line" x="70" y="88" width="60" height="18" rx="6"/>
+<circle class="f-acc" cx="176" cy="110" r="18"/>
+<path class="f-check" d="M168 110l6 6 11-12"/>
+</svg>
+<svg class="fig" data-step="1" viewBox="0 0 240 140" aria-hidden="true" focusable="false" hidden>
+<rect class="f-card" x="70" y="14" width="100" height="100" rx="24"/>
+<circle class="f-stroke" cx="120" cy="62" r="22" stroke-dasharray="7 5.6"/>
+<circle class="f-out" cx="120" cy="62" r="12"/>
+<rect class="f-acc" x="148" y="98" width="48" height="26" rx="13"/>
+<circle class="f-dark" cx="183" cy="111" r="9"/>
+</svg>
+<svg class="fig" data-step="2" viewBox="0 0 240 140" aria-hidden="true" focusable="false" hidden>
+<rect class="f-out" x="24" y="54" width="64" height="32" rx="16"/>
+<rect class="f-out" x="60" y="54" width="64" height="32" rx="16"/>
+<path class="f-card" d="M180 18l34 12v36c0 24-14 40-34 48-20-8-34-24-34-48V30z"/>
+<path class="f-out" d="M166 70l10 10 18-20"/>
+</svg>
+<nav class="dots" aria-label="進行状況">
+<button class="dot" type="button" data-go="0"><span class="sr">1 はじめに</span></button>
+<button class="dot" type="button" data-go="1"><span class="sr">2 Safari</span></button>
+<button class="dot" type="button" data-go="2"><span class="sr">3 許可</span></button>
+</nav>
+<div class="copy" data-step="0">
+<h1 tabindex="-1">必要のない情報を、<br>渡さない。</h1>
+<p class="lead">名前や住所を、ダミーで入力。</p>
+</div>
+<div class="copy" data-step="1" hidden>
+<h1 tabindex="-1">機能拡張をオン</h1>
+<ol class="steps"><li>設定を開く</li><li>アプリ → Safari → 機能拡張</li><li>iFakerXをオン</li></ol>
+<details><summary>古いOSの場合</summary><p>設定 → Safari → 拡張機能</p></details>
+<label class="check"><input id="selfReport" type="checkbox"><span>手順を確認した</span><small>自己確認</small></label>
+</div>
+<div class="copy" data-step="2" hidden>
+<h1 tabindex="-1">Safariの許可</h1>
+<ul class="rows">
+<li class="row"><div class="grow"><b>Safariの許可</b><small>模擬</small></div><span id="permState" class="state" tabindex="-1">未許可</span><button id="permBtn" class="btn small" type="button">許可を試す</button><button id="revokeBtn" class="btn ghost small" type="button" hidden>取り消す</button></li>
+</ul>
+<p id="permNote" class="note" role="status"></p>
+</div>
+</div>
+<div class="actionbar"><button id="nextBtn" class="btn" type="button">はじめる</button></div>
+</section>
+
+<section id="view-home" class="view" aria-label="ホーム" hidden>
+<header class="topbar">
+<div class="brand"><img src="../../release/assets/icon-128.png" alt="" width="36" height="36"><span>iFakerX</span></div>
+</header>
+<div class="content">
+<div class="hero">
+<div><h1 id="homeTitle" tabindex="-1">未設定</h1><p class="sub">デモ上の状態</p></div>
+<button id="masterToggle" class="switch" type="button" role="switch" aria-checked="false" aria-label="入力補助"></button>
+</div>
+<p id="homePrivacyStatus" class="sub" hidden></p>
+<p id="homeStatus" class="note" role="status"></p>
+<ul id="reqList" class="rows">
+<li class="row" data-req="selfReport"><span class="grow">手順を確認</span><span class="mark">未</span></li>
+<li class="row" data-req="perm"><span class="grow">Safariを許可</span><span class="mark">未</span></li>
+</ul>
+</div>
+<div id="homeActionbar" class="actionbar">
+<button id="setupBtn" class="btn" type="button">設定を開く</button>
+</div>
+</section>
+
+<section id="view-sites" class="view" aria-label="サイト" hidden>
+<header class="topbar"><div class="spacer"></div></header>
+<div class="content">
+<h1 tabindex="-1">ホワイトリスト</h1>
+<p class="sub">実行しないサイト</p>
+<ul class="rows">
+<li class="row"><div class="grow"><b>デモサイト</b><small>https://demo.example</small></div><span id="siteState" class="state" tabindex="-1">実行可</span><button id="addExclBtn" class="btn small" type="button">追加</button><button id="removeExclBtn" class="btn ghost small" type="button" hidden>削除</button></li>
+</ul>
+<p id="siteNote" class="note" role="status"></p>
+</div>
+</section>
+
+<section id="view-settings" class="view" aria-label="設定" hidden>
+<header class="topbar"><div class="spacer"></div></header>
+<div class="content">
+<h1 tabindex="-1">設定</h1>
+<button id="behaviorBtn" class="row-btn" type="button"><span>動作設定</span><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 5l7 7-7 7"/></svg></button>
+<button id="hmeBtn" class="row-btn" type="button"><span>匿名メール</span><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 5l7 7-7 7"/></svg></button>
+<button id="themeBtn" class="row-btn" type="button" aria-pressed="true"><span>ダークモード</span><span class="pill" aria-hidden="true"></span></button>
+<button id="guideBtn" class="row-btn" type="button"><span>使い方</span></button>
+<button id="aboutBtn" class="row-btn" type="button"><span>iFakerXについて</span><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 5l7 7-7 7"/></svg></button>
+<button id="resetBtn" class="row-btn danger" type="button"><span>リセット</span></button>
+</div>
+</section>
+
+<section id="view-behavior" class="view" aria-label="動作設定" hidden>
+<header class="topbar"><button id="behaviorBack" class="icon-btn" type="button" aria-label="設定へ戻る"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M15 5l-7 7 7 7"/></svg></button></header>
+<div class="content">
+<h1 tabindex="-1">動作設定</h1>
+<button id="defaultsBtn" class="row-btn" type="button"><span>既定の設定</span><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 5l7 7-7 7"/></svg></button>
+<p class="sub form-footer">サイト別設定がないサイトで使用します。</p>
+<h2 class="section-title">サイト別設定</h2>
+<ul class="rows"><li class="row"><span class="sub">登録されたサイトはありません。</span></li></ul>
+<p class="sub">ホワイトリストでは動作しません。</p>
+</div>
+</section>
+
+<section id="view-defaults" class="view" aria-label="既定の設定" hidden>
+<header class="topbar"><button id="defaultsBack" class="icon-btn" type="button" aria-label="動作設定へ戻る"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M15 5l-7 7 7 7"/></svg></button></header>
+<div class="content">
+<h1 tabindex="-1">既定の設定</h1>
+<div class="rows behavior-form">
+<label class="row"><span class="grow">タイミング</span><select id="defaultTrigger"><option value="load">ページを開いた時</option><option value="focus">登録欄に触れた時</option></select></label>
+<label class="row"><span class="grow">入力方法</span><select id="defaultMode"><option value="confirm">確認して入力</option><option value="auto">自動入力</option></select></label>
+<label class="row"><span class="grow">名前</span><select id="defaultName"><option value="any">指定なし</option><option value="male">男性名</option><option value="female">女性名</option><option value="neutral">男女共通名</option></select></label>
+<label class="row"><span class="grow">パスワードを入力</span><input id="defaultPassword" type="checkbox"></label>
+<label class="row"><span class="grow">電話番号を入力</span><input id="defaultPhone" type="checkbox"></label>
+</div>
+<p class="sub">未指定番号帯を使用。SMS認証はできません。</p>
+<h2 class="section-title">パスワード</h2>
+<div class="rows behavior-form">
+<label class="row"><span class="grow">数字</span><input id="defaultDigits" type="checkbox" checked></label>
+<label class="row"><span class="grow">小文字</span><input id="defaultLowercase" type="checkbox" checked></label>
+<label class="row"><span class="grow">大文字</span><input id="defaultUppercase" type="checkbox" checked></label>
+<label class="row"><span class="grow">記号</span><input id="defaultSymbols" type="checkbox" checked></label>
+<label class="row"><span class="grow">文字数</span><input id="defaultLength" type="number" min="8" max="128" step="1" value="32"></label>
+</div>
+<p class="sub">8〜128文字。合わない欄は空欄になります。</p>
+</div>
+</section>
+
+<section id="view-anonymous-email" class="view" aria-label="匿名メール" hidden>
+<header class="topbar"><button id="hmeBack" class="icon-btn" type="button" aria-label="設定へ戻る"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M15 5l-7 7 7 7"/></svg></button></header>
+<div class="content">
+<h1 tabindex="-1">匿名メール</h1>
+<button id="hmeToggle" class="row-btn" type="button" role="switch" aria-checked="false"><span>匿名メールアドレスを利用する</span><span class="pill" aria-hidden="true"></span></button>
+<p class="note">iCloud+が必要です。</p>
+</div>
+</section>
+
+<section id="view-about" class="view" aria-label="iFakerXについて" hidden>
+<header class="topbar">
+<button id="aboutBack" class="icon-btn" type="button" aria-label="設定へ戻る"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M15 5l-7 7 7 7"/></svg></button>
+</header>
+<div class="content about">
+<img src="../../release/assets/icon-128.png" alt="" width="96" height="96">
+<h1 tabindex="-1">iFakerX</h1>
+<p class="sub">0.1.0 Beta</p>
+<p class="lead">不必要な個人情報は、提供しない。</p>
+<p class="about-description">必要のない情報まで集められ、管理の不備で漏洩することがあります。iFakerXは、ランダムなダミー情報の入力で、「個人情報は集めるほど価値になる」という前提を変えることを目指します。</p>
+<button id="privacyBtn" class="btn ghost small" type="button">プライバシー</button>
+</div>
+</section>
+
+<nav id="tabs" class="tabs" aria-label="メイン" hidden>
+<button class="tab" type="button" data-route="home"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 11l8-7 8 7v9H4zM10 20v-6h4v6"/></svg><span>ホーム</span></button>
+<button class="tab" type="button" data-route="sites"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8"/><ellipse cx="12" cy="12" rx="4" ry="8"/><path d="M4 12h16"/></svg><span>ホワイトリスト</span></button>
+<button class="tab" type="button" data-route="settings"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 8h10M18 8h2M4 16h2M10 16h10"/><circle cx="16" cy="8" r="2"/><circle cx="8" cy="16" r="2"/></svg><span>設定</span></button>
+</nav>
+
+<dialog id="permDialog" aria-labelledby="permTitle">
+<h2 id="permTitle">demo.exampleを許可しますか?</h2>
+<div class="acts"><button id="permCancel" class="btn ghost" type="button" data-close="cancel">許可しない</button><button id="permOk" class="btn" type="button" data-close="ok">許可</button></div>
+</dialog>
+<dialog id="privacyDialog" aria-labelledby="privacyTitle">
+<h2 id="privacyTitle">プライバシー</h2>
+<ul class="lines"><li>このモックは通信・保存しません。</li><li>実アプリのサイト設定は端末内に保存。</li><li>入力先のサイトは入力値を読み取れます。</li></ul>
+<div class="acts"><button id="privacyClose" class="btn" type="button" data-close="cancel">閉じる</button></div>
+</dialog>
+<dialog id="autoDialog" aria-labelledby="autoTitle">
+<h2 id="autoTitle">自動入力を有効にしますか？</h2>
+<p class="sub">Safariで許可した登録ページに、確認なしで入力します。ホワイトリストとサイト別設定が優先されます。</p>
+<div class="acts"><button id="autoCancel" class="btn ghost" type="button" data-close="cancel">キャンセル</button><button id="autoOk" class="btn" type="button" data-close="ok">有効にする</button></div>
+</dialog>
+</div>
+</body>
+</html>
+

@@ -1,0 +1,5 @@
+require File.expand_path('release_support.rb')
+
+config = IfakerxRelease.config
+app_identifier(config.fetch('bundleId'))
+team_id(config.fetch('teamId'))

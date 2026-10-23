@@ -1,0 +1,34 @@
+import Foundation
+
+struct NativeHmeBridge {
+    let store: NativeHmeStore
+    func response(to message: [String: Any], sourceProfile: String?) -> [String: Any] {
+        let requestId = (message["requestId"] as? String).flatMap { hmeIsUUID($0) ? $0 : nil } ?? ""
+        let base: [String: Any] = ["protocol": 1, "requestId": requestId]
+        func failure(_ reason: String) -> [String: Any] { base.merging(["ok": false, "reason": reason]) { _, next in next } }
+        let common: Set<String> = ["channel", "protocol", "requestId", "operation"]
+        let pinned: Set<String> = ["catalogRevision", "preferencesRevision"]
+        let keys = Set(message.keys)
+        guard message["channel"] as? String == "ifakerx-hme", hmeIsOne(message["protocol"]), !requestId.isEmpty,
+              let operation = message["operation"] as? String, ["get-preferences", "get-selected"].contains(operation),
+              keys == common || operation == "get-selected" && keys == common.union(pinned),
+              keys == common || pinned.allSatisfy({ (message[$0] as? String).map(hmeIsUUID) == true }),
+              let data = try? JSONSerialization.data(withJSONObject: message), data.count <= 4096 else { return failure("invalid-request") }
+        guard let sourceProfile, hmeIsProfile(sourceProfile) else { return failure("unsupported-profile") }
+        var result = base.merging(["ok": true, "context": ["profileId": sourceProfile.lowercased()]]) { _, next in next }
+        do {
+            if operation == "get-preferences" {
+                result["preferences"] = try store.readPreferences().dictionary
+            } else {
+                let (preferences, catalog) = try store.readSelection(catalogRevision: message["catalogRevision"] as? String,
+                    preferencesRevision: message["preferencesRevision"] as? String)
+                let alias: Any = preferences.enabled ? (catalog.selectedAddress.map { $0 as Any } ?? NSNull()) : NSNull()
+                result["selection"] = ["revision": catalog.revision, "preferences": preferences.dictionary, "alias": alias]
+            }
+            return result
+        } catch let error as HmeError {
+            let known: Set<String> = ["catalog-unavailable", "settings-changed", "settings-unavailable", "invalid-request"]
+            return failure(known.contains(error.code) ? error.code : "settings-unavailable")
+        } catch { return failure("settings-unavailable") }
+    }
+}

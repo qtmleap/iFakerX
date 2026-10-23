@@ -1,0 +1,217 @@
+import { createPageSession } from './page-session.js';
+import { createGestureIntentRecorder } from './gesture-intent.js';
+
+const PROTOCOL = 4;
+const ACTION_KEYS = ['protocol', 'type', 'action', 'args', 'documentEpoch'];
+const ARGUMENT_KEYS = ['nameStyle', 'fillPassword', 'fillTel'];
+const DENIAL_REASONS = ['site-excluded', 'settings-unavailable', 'stale-document', 'native-timeout', 'native-unavailable',
+  'native-invalid-settings', 'native-settings-absent', 'policy-changed'];
+
+const hasExactKeys = (message, keys) => !!message && typeof message === 'object' && !Array.isArray(message) &&
+  Object.keys(message).length === keys.length && keys.every(key => Object.hasOwn(message, key));
+const denial = (reason) => ({ ok: false, reason: DENIAL_REASONS.includes(reason) ? reason : 'site-not-allowed' });
+
+export async function installPage({ document, browserApi, isAllowedLocation, createSession = createPageSession, loadFeatures, isTrusted }) {
+  const window = document.defaultView;
+  if (typeof isAllowedLocation !== 'function' || typeof loadFeatures !== 'function' || !window || window.top !== window ||
+    !isAllowedLocation(new URL(document.location.href))) return;
+  let live = true;
+  let features = null;
+  let manualAnalyzer = null;
+  let controller = null;
+  let session = null;
+  let epoch = null;
+  let manualCandidate = null;
+  let candidateRevision = null;
+  let candidateHref = null;
+  let candidateEvidenceKey = null;
+  let scanRevision = null;
+  let scanHref = null;
+  let busy = false;
+  let workRevision = 0;
+  let startupRevision = 0;
+  let resolveStartup;
+  const startup = new Promise(resolve => { resolveStartup = resolve; });
+  const gestureRecorder = createGestureIntentRecorder({ document, isTrusted });
+  const listeners = new Set();
+  const manualRequests = new Set();
+  const startupRequests = new Set();
+
+  function cancelStartup() {
+    for (const cancellation of startupRequests) cancellation.abort();
+    startupRequests.clear();
+  }
+
+  async function authorizeOwned(operation, requests) {
+    const cancellation = new window.AbortController();
+    requests.add(cancellation);
+    try { return await authorize(operation, { signal: cancellation.signal }); }
+    finally { requests.delete(cancellation); }
+  }
+
+  function clearManual() {
+    workRevision += 1;
+    for (const cancellation of manualRequests) cancellation.abort();
+    manualRequests.clear();
+    manualCandidate = null;
+    candidateRevision = null;
+    candidateEvidenceKey = null;
+    scanRevision = null;
+  }
+
+  function stop() {
+    if (!live) return;
+    live = false;
+    cancelStartup();
+    clearManual();
+    controller?.destroy();
+    gestureRecorder.destroy();
+    session?.close();
+    window.removeEventListener('pagehide', stop);
+    document.removeEventListener('visibilitychange', visibility);
+    browserApi?.runtime?.onMessage?.removeListener(manualAction);
+    for (const listener of listeners) listener();
+    listeners.clear();
+    resolveStartup();
+  }
+
+  function visibility() {
+    if (document.visibilityState !== 'visible') { cancelStartup(); clearManual(); }
+    else if (epoch === null && live) void initialize();
+  }
+
+  function current() {
+    return live && document.visibilityState === 'visible' && window.top === window &&
+      isAllowedLocation(new URL(document.location.href));
+  }
+
+  async function authorize(operation, { signal } = {}) {
+    if (signal?.aborted || !current()) return denial('inactive-document');
+    const captured = workRevision;
+    const response = await session.authorize(operation, { signal });
+    if (signal?.aborted || (!signal && captured !== workRevision)) return denial('stale-document');
+    if (!current()) return denial('inactive-document');
+    if (response?.ok !== true) return denial(response?.reason);
+    if (response.origin !== document.location.origin || typeof response.documentEpoch !== 'string' || response.documentEpoch === '' ||
+      (epoch !== null && response.documentEpoch !== epoch)) {
+      stop();
+      return denial('stale-document');
+    }
+    return response;
+  }
+
+  function evidenceCurrent(expected) {
+    if (expected === null) return true;
+    const inspected = manualAnalyzer.inspectDocument(document);
+    return inspected.ok && inspected.formEvidenceKey === expected;
+  }
+
+  async function manualAction(message, sender) {
+    if (message?.protocol !== PROTOCOL || message.type !== 'page-action' || sender?.id !== browserApi.runtime.id ||
+      sender.url?.split(/[?#]/)[0] !== browserApi.runtime.getURL('popup.html') || !hasExactKeys(message, ACTION_KEYS)) {
+      return { ok: false, reason: 'invalid-request' };
+    }
+    if (!live || epoch === null || message.documentEpoch !== epoch) return { ok: false, reason: 'stale-document' };
+    if (busy || !['generate', 'scan', 'fill', 'state'].includes(message.action)) return { ok: false, reason: 'busy' };
+    if (!message.args || typeof message.args !== 'object' || Array.isArray(message.args) ||
+      Object.keys(message.args).some(key => !ARGUMENT_KEYS.includes(key))) return { ok: false, reason: 'invalid-request' };
+    busy = true;
+    const captured = workRevision;
+    try {
+      const action = message.action;
+      const approved = await authorizeOwned(action === 'state' ? 'scan' : action, manualRequests);
+      if (!approved.ok) return approved;
+      if (captured !== workRevision) return denial('stale-document');
+      if (action === 'state') return { ok: true, policy: approved.policy };
+      if (action === 'generate') {
+        clearManual();
+        const generation = workRevision;
+        const nameStyle = message.args.nameStyle ?? approved.policy.nameStyle;
+        if (!features.NAME_STYLES.includes(nameStyle)) return { ok: false, reason: 'invalid-request' };
+        const inspected = manualAnalyzer.inspectDocument(document);
+        const evidenceKey = inspected.ok && typeof inspected.formEvidenceKey === 'string' ? inspected.formEvidenceKey : null;
+        const candidate = features.generateCandidate({ nameStyle, ...(inspected.ok ? inspected.generationOptions : {}),
+          ...(approved.policy.passwordPolicy ? { passwordPolicy: { ...approved.policy.passwordPolicy } } : {}) });
+        let addressWarning = false;
+        const cancellation = new window.AbortController();
+        manualRequests.add(cancellation);
+        try { Object.assign(candidate, await session.requestAddress({ signal: cancellation.signal })); }
+        catch { addressWarning = true; }
+        finally { manualRequests.delete(cancellation); }
+        if (generation !== workRevision) return { ok: false, reason: 'stale' };
+        const fresh = await authorizeOwned('generate', manualRequests);
+        if (!fresh.ok || fresh.revision !== approved.revision || generation !== workRevision || !evidenceCurrent(evidenceKey)) return { ok: false, reason: 'stale' };
+        manualCandidate = candidate;
+        candidateRevision = fresh.revision;
+        candidateHref = document.location.href;
+        candidateEvidenceKey = evidenceKey;
+        return { ok: true, candidate: { ...candidate }, policy: fresh.policy, addressWarning };
+      }
+      if (action === 'scan') {
+        if (!evidenceCurrent(candidateEvidenceKey)) { scanRevision = null; return { ok: false, reason: 'stale' }; }
+        const result = manualAnalyzer.scanDocument(document);
+        scanRevision = result.ok ? approved.revision : null;
+        scanHref = document.location.href;
+        return result;
+      }
+      if (!manualCandidate || scanRevision !== approved.revision || candidateRevision !== approved.revision ||
+        scanHref !== document.location.href || candidateHref !== document.location.href ||
+        !evidenceCurrent(candidateEvidenceKey)) return { ok: false, reason: 'stale' };
+      const fillPassword = message.args.fillPassword === true && approved.policy.fillPassword === true;
+      const fillTel = message.args.fillTel === true && approved.policy.fillTel === true;
+      const values = {};
+      for (const key of ['family', 'given', 'fullName', 'familyKana', 'givenKana', 'fullKana', 'username', 'postalCode', 'prefecture', 'city', 'town']) {
+        if (typeof manualCandidate[key] === 'string') values[key] = manualCandidate[key];
+      }
+      if (fillPassword) values.password = manualCandidate.password;
+      if (fillTel) {
+        let phone = null;
+        try { phone = await features.generatePhoneCandidate(); } catch {}
+        const latest = await authorizeOwned('fill', manualRequests);
+        if (!latest.ok) return latest;
+        if (captured !== workRevision || latest.revision !== approved.revision || !evidenceCurrent(candidateEvidenceKey) ||
+          scanHref !== document.location.href || candidateHref !== document.location.href) return { ok: false, reason: 'stale' };
+        if (phone) values.tel = phone;
+      }
+      clearManual();
+      return manualAnalyzer.fillScanned(document, values, { fillPassword, fillTel });
+    } catch { return { ok: false, reason: 'operation-unavailable' }; }
+    finally { busy = false; }
+  }
+
+  window.addEventListener('pagehide', stop);
+  document.addEventListener('visibilitychange', visibility);
+  session = createSession({ browserApi, location: new URL(document.location.href), onInvalidate: stop });
+
+  async function initialize() {
+    const captured = ++startupRevision;
+    cancelStartup();
+    const capturedWork = workRevision;
+    let initial;
+    try { initial = await authorizeOwned('scan', startupRequests); }
+    catch { if (live && captured === startupRevision && capturedWork === workRevision) stop(); return; }
+    if (!live || captured !== startupRevision || capturedWork !== workRevision) return;
+    if (!initial.ok) { stop(); return; }
+    epoch = initial.documentEpoch;
+    try {
+      features = loadFeatures();
+      manualAnalyzer = typeof features.analyzer.createAnalyzerSession === 'function' ? features.analyzer.createAnalyzerSession() : features.analyzer;
+      if (typeof features.createController !== 'function' || typeof features.generateCandidate !== 'function' || !Array.isArray(features.NAME_STYLES)) throw new Error('features-invalid');
+      if (!live) return;
+      browserApi.runtime.onMessage.addListener(manualAction);
+      controller = features.createController({ document, analyzer: features.analyzer, generateCandidate: features.generateCandidate, gestureRecorder,
+        loadAddressCandidate: options => session.requestAddress(options),
+        language: (() => { try { return browserApi.i18n?.getUILanguage?.() ?? window.navigator?.language; } catch { return undefined; } })(),
+        readPolicy: async options => {
+          const result = await authorize('fill', options);
+          return result.ok ? { ...result.policy, authorityRevision: result.revision, pageHref: document.location.href } : null;
+        },
+        subscribeSettings: listener => { listeners.add(listener); return () => listeners.delete(listener); } });
+      await controller.start();
+      resolveStartup(live ? { destroy: stop } : undefined);
+    } catch { stop(); }
+  }
+
+  void initialize();
+  return startup;
+}

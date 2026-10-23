@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "source": "総務省 電気通信番号指定状況・音声伝送携帯電話番号(070)",
+  "asOf": "2026-10-01",
+  "expiresAt": "2026-10-31T15:00:00.000Z",
+  "tableAsOf": "2026-09-01",
+  "counts": {
+    "unassignedPrefixes": 32,
+    "checkedPrefixes": 900,
+    "numbersPerPrefix": 100000
+  },
+  "output": {
+    "sha256": "1e0f4c8274f3bb57818f55ffae21a39e87bc1a9e722c21c63f47f0d512028c48",
+    "bytes": 903
+  },
+  "sources": [
+    {
+      "url": "https://www.soumu.go.jp/main_sosiki/joho_tsusin/top/tel_number/number_shitei.html",
+      "sha256": "d0e78486de3209ec97a16e8524b1bde59e75837a6150df56c082a2e02e5ef871"
+    },
+    {
+      "url": "https://www.soumu.go.jp/main_content/001090878.xlsx",
+      "sha256": "e26049bd8acbbffedce4087d42a516bcf3d301ef864ecfa369581b052c3ddc96"
+    }
+  ],
+  "processing": "Complete 900-cell grid; only explicitly present blank allocation cells. Missing cells, formulas and merged cells are rejected. Index date covers unchanged workbook dates per MIC notice. Compiled by iFakerX.",
+  "limitations": [
+    "Unassigned at the official reference date, not permanently reserved fictional numbers.",
+    "No SMS, calls or allocation checks against subscribers. Data expires 31 days after the index reference date."
+  ]
+}

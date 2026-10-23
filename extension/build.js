@@ -1,0 +1,103 @@
+import fs from 'node:fs';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { PROFILE } from './location-profile.js';
+
+const dir = new URL('./', import.meta.url);
+
+function moduleBundle(filename, exports, dependencies = {}, transform = source => source) {
+  const source = transform(fs.readFileSync(new URL(filename, dir), 'utf8'))
+    .replace(/^import\s+[^;]+;\s*$/gm, '')
+    .replace(/^export\s+(?=(?:async\s+)?function|const|let|class)/gm, '');
+  if (/^\s*(import|export)\b/m.test(source)) throw new Error(`Unsupported module syntax: ${filename}`);
+  const names = Object.keys(dependencies);
+  return `((${names.join(', ')}) => {\n${source}\nreturn Object.freeze({${exports.join(', ')}});\n})(${Object.values(dependencies).join(', ')})`;
+}
+
+function from(moduleName, names) {
+  return Object.fromEntries(names.map(name => [name, `${moduleName}.${name}`]));
+}
+
+function locationBundle(profile) {
+  if (!['debug-local', 'debug-lan', 'permission-scoped-https'].includes(profile?.kind)) throw new Error('Unknown build profile');
+  if (profile.kind === 'permission-scoped-https') return moduleBundle('../release/location-profile.js', ['PROFILE', 'normalizeSiteOrigin', 'isProfileLocation']);
+  return moduleBundle('location-profile.js', ['PROFILE', 'normalizeSiteOrigin', 'isProfileLocation'], {}, source =>
+    source.replace(/export const PROFILE = Object\.freeze\([^\n]+\);/, `export const PROFILE = Object.freeze(${JSON.stringify(profile)});`));
+}
+
+export function buildInlineScript({ profile = PROFILE } = {}) {
+  return `(() => {
+'use strict';
+const locationProfile = ${locationBundle(profile)};
+const isAllowedLocation = location => locationProfile.isProfileLocation(location);
+if (!document.defaultView || document.defaultView.top !== document.defaultView || !isAllowedLocation(new URL(document.location.href))) return;
+if (globalThis.__iFakerXInlineStarted) return;
+globalThis.__iFakerXInlineStarted = true;
+const session = ${moduleBundle('page-session.js', ['createPageSession'])};
+const gesture = ${moduleBundle('gesture-intent.js', ['createGestureIntentRecorder'])};
+const loadFeatures = () => {
+const generatorCore = ${moduleBundle('generator-core.js', ['randomInt', 'NAME_STYLES', 'DEFAULT_PASSWORD_POLICY', 'normalizePasswordPolicy', 'PASSWORD_LENGTH_RANGE'])};
+const passwordCharacters = ${moduleBundle('password-characters.js', ['PASSWORD_CHARACTERS', 'PRINTABLE_ASCII', 'uniqueCharacters', 'intersectCharacters', 'characterKind', 'characterToken', 'patternCharacterClass'])};
+const passwordPattern = ${moduleBundle('password-pattern.js', ['parsePasswordPattern'], from('passwordCharacters', ['PRINTABLE_ASCII', 'patternCharacterClass']))};
+const passwordRules = ${moduleBundle('password-rules.js', ['parsePasswordRules'], from('passwordCharacters', ['PRINTABLE_ASCII', 'characterKind', 'uniqueCharacters']))};
+const passwordForm = ${moduleBundle('password-form.js', ['passwordConstraintsFor', 'matchesPasswordConstraints', 'fitsDeclaredPasswordRules', 'generateFormPassword'], {
+    ...from('generatorCore', ['normalizePasswordPolicy', 'randomInt', 'PASSWORD_LENGTH_RANGE']),
+    ...from('passwordCharacters', ['PASSWORD_CHARACTERS', 'PRINTABLE_ASCII', 'characterKind', 'intersectCharacters', 'uniqueCharacters']),
+    parsePasswordPattern: 'passwordPattern.parsePasswordPattern', parsePasswordRules: 'passwordRules.parsePasswordRules' })};
+const phoneData = ${moduleBundle('phone-data.js', ['PHONE_DATA'])};
+const phone = ${moduleBundle('phone.js', ['validatePhoneData', 'generatePhoneCandidate', 'isPhoneCandidate'], { PHONE_DATA: 'phoneData.PHONE_DATA', randomInt: 'generatorCore.randomInt' })};
+const analyzerRoles = ${moduleBundle('analyzer-roles.js', ['ADDRESS_ROLES', 'ADDRESS_VALUE_KEYS', 'KANA_ROLES', 'ROLE_ORDER', 'textKey', 'autocompleteTokens', 'autocompleteContext', 'labelTexts', 'resolveRole', 'hiddenReason', 'ineligibleReason', 'describe'])};
+const analyzerValues = ${moduleBundle('analyzer-values.js', ['hintConstraint', 'fitsHint', 'controlFits', 'isEmptyControl', 'findPrefectureOption', 'fitsConstraints', 'buildPlan', 'holdsValue'],
+    { isPhoneCandidate: 'phone.isPhoneCandidate', fitsDeclaredPasswordRules: 'passwordForm.fitsDeclaredPasswordRules',
+      ...from('analyzerRoles', ['ADDRESS_ROLES', 'ADDRESS_VALUE_KEYS', 'KANA_ROLES', 'describe']) })};
+const analyzerSignup = ${moduleBundle('analyzer-signup.js', ['passwordSignals', 'signupContext'],
+    { ...from('analyzerRoles', ['autocompleteTokens', 'hiddenReason', 'ineligibleReason', 'labelTexts', 'resolveRole', 'textKey']), ...from('analyzerValues', ['controlFits', 'hintConstraint']) })};
+const analyzer = ${moduleBundle('analyzer.js', ['isAllowedLocation', 'inspectDocument', 'scanDocument', 'fillScanned', 'createAnalyzerSession'],
+    { isProfileLocation: 'locationProfile.isProfileLocation', isPhoneCandidate: 'phone.isPhoneCandidate', passwordConstraintsFor: 'passwordForm.passwordConstraintsFor',
+      ...from('analyzerRoles', ['ADDRESS_ROLES', 'ROLE_ORDER', 'autocompleteContext', 'autocompleteTokens', 'describe', 'ineligibleReason', 'resolveRole']),
+      ...from('analyzerValues', ['buildPlan', 'controlFits', 'findPrefectureOption', 'fitsConstraints', 'fitsHint', 'holdsValue', 'isEmptyControl']),
+      ...from('analyzerSignup', ['passwordSignals', 'signupContext']) })};
+const nameData = ${moduleBundle('name-data.js', ['NAME_DATA'])};
+const generator = ${moduleBundle('generator.js', ['randomInt', 'generateCandidate', 'NAME_STYLES'], {
+    NAME_DATA: 'nameData.NAME_DATA', nameStyles: 'generatorCore.NAME_STYLES', secureRandomInt: 'generatorCore.randomInt',
+    normalizePolicy: 'generatorCore.normalizePasswordPolicy', defaultPolicy: 'generatorCore.DEFAULT_PASSWORD_POLICY', generateFormPassword: 'passwordForm.generateFormPassword' })};
+const inlineSupport = ${moduleBundle('inline-support.js', ['INLINE_ADDRESS_ROLES', 'INLINE_VALUE_KEYS', 'INLINE_CANDIDATE_KEYS', 'inlineDescription', 'inlinePolicyKey', 'validPasswordPolicy'],
+    { normalizePasswordPolicy: 'generatorCore.normalizePasswordPolicy' })};
+const controllerModule = ${moduleBundle('inline-controller.js', ['createInlineController', 'confirmMessageFor'], { createGestureIntentRecorder: 'gesture.createGestureIntentRecorder', generatePhoneCandidate: 'phone.generatePhoneCandidate',
+    ...from('inlineSupport', ['INLINE_ADDRESS_ROLES', 'INLINE_VALUE_KEYS', 'INLINE_CANDIDATE_KEYS', 'inlineDescription', 'inlinePolicyKey', 'validPasswordPolicy']) })};
+return Object.freeze({ analyzer, generateCandidate: generator.generateCandidate, generatePhoneCandidate: phone.generatePhoneCandidate, NAME_STYLES: generator.NAME_STYLES,
+  createController: controllerModule.createInlineController });
+};
+const page = ${moduleBundle('page-controller.js', ['installPage'], { createPageSession: 'session.createPageSession', createGestureIntentRecorder: 'gesture.createGestureIntentRecorder' })};
+Promise.resolve(page.installPage({ document, browserApi: globalThis.browser, isAllowedLocation, createSession: session.createPageSession,
+  loadFeatures })).catch(() => {});
+})();
+`;
+}
+
+export function buildContentScript() {
+  return "(() => { 'use strict'; })();\n";
+}
+
+export function buildBackgroundScript({ profile = PROFILE } = {}) {
+  return `(() => {
+'use strict';
+const locationProfile = ${locationBundle(profile)};
+const generator = ${moduleBundle('generator-core.js', ['randomInt', 'NAME_STYLES', 'DEFAULT_PASSWORD_POLICY', 'normalizePasswordPolicy'])};
+const settings = ${moduleBundle('site-settings.js', ['defaultSettings', 'normalizeOrigin', 'readSettings', 'resolvePolicy', 'saveSettings', 'validateSettings', 'canonicalJson'], {
+    NAME_STYLES: 'generator.NAME_STYLES', normalizePasswordPolicy: 'generator.normalizePasswordPolicy', DEFAULT_PASSWORD_POLICY: 'generator.DEFAULT_PASSWORD_POLICY', normalizeSiteOrigin: 'locationProfile.normalizeSiteOrigin', PROFILE: 'locationProfile.PROFILE' })};
+const nativeSettings = ${moduleBundle('native-settings.js', ['createNativeSettings'], { validateSettings: 'settings.validateSettings', canonicalJson: 'settings.canonicalJson' })};
+const addresses = ${moduleBundle('address-data.js', ['loadAddressCandidate'], { randomInt: 'generator.randomInt' })};
+const permissionChanges = ${moduleBundle('site-permission-changes.js', ['COMMAND_KEYS', 'nextSettings'], { defaultSettings: 'settings.defaultSettings', validateSettings: 'settings.validateSettings' })};
+const permissions = ${moduleBundle('site-permissions.js', ['createSiteAuthority'], { PROFILE: 'locationProfile.PROFILE', isProfileLocation: 'locationProfile.isProfileLocation',
+    COMMAND_KEYS: 'permissionChanges.COMMAND_KEYS', nextSettings: 'permissionChanges.nextSettings', normalizeOrigin: 'settings.normalizeOrigin', readSettings: 'settings.readSettings', resolvePolicy: 'settings.resolvePolicy',
+    saveSettings: 'settings.saveSettings', validateSettings: 'settings.validateSettings', createNativeSettings: 'nativeSettings.createNativeSettings' })};
+const background = ${moduleBundle('background.js', ['installBackground'], { PROFILE: 'locationProfile.PROFILE', createSiteAuthority: 'permissions.createSiteAuthority', loadAddressCandidate: 'addresses.loadAddressCandidate' })};
+background.installBackground();
+})();\n`;
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  fs.writeFileSync(fileURLToPath(new URL('content.js', dir)), buildContentScript());
+  fs.writeFileSync(fileURLToPath(new URL('inline.js', dir)), buildInlineScript());
+  fs.writeFileSync(fileURLToPath(new URL('background-entry.js', dir)), buildBackgroundScript());
+}

@@ -1,0 +1,66 @@
+{
+  "observedAt": "2026-10-16",
+  "timeZone": "Asia/Tokyo",
+  "semanticFollowupObservedAt": "2026-10-18",
+  "semanticFollowup": "Read-only rendered heading/title/action/placeholder/hint observations are reproduced separately in registration-semantic-corpus.js. The original field-only cases remain unchanged; neither corpus is a claim of live-site execution.",
+  "method": "Codex CUA in-app browser: public rendered DOM, read-only; no values, tokens, registration, consent, CAPTCHA or form submission",
+  "limits": "These are observations, not Safari-extension compatibility results. Only the currently public step is observed. Synthesized local fixtures must not copy site scripts, branding, tokens or unseen steps.",
+  "sources": [
+    {
+      "id": "qiita",
+      "url": "https://qiita.com/signup",
+      "level": "rendered-dom",
+      "facts": ["Username, email and a single password; separate consent checkboxes, reCAPTCHA and SSO", "Username is text, email is email, password is password; none of those three has autocomplete", "Visible password guidance says 8–32 characters"],
+      "policy": "The original field-only reproduction is refused. The semantic reproduction additionally requires scoped signup heading, registration action and identity fields; a password label alone is insufficient."
+    },
+    {
+      "id": "hatena",
+      "url": "https://accounts.hatena.ne.jp/register",
+      "level": "rendered-dom",
+      "facts": ["Old www.hatena.ne.jp/register redirects here", "Username is text with autocomplete=username webauthn", "Single password has autocomplete=new-password", "Email is text with autocomplete=email; country select initially selects Japan and the announcement checkbox is initially checked"],
+      "policy": "Local reproduction can fill username and opted-in password; email, country and consent/announcement state stay untouched."
+    },
+    {
+      "id": "yodobashi",
+      "url": "https://order.yodobashi.com/yc/member/register/index.html",
+      "level": "rendered-dom",
+      "facts": ["First stage has text email, split surname/given name, split katakana, postal code split 3+4, telephone split into three inputs, birth date and gender", "Password is deferred to the confirmation step, not present in the observed first stage", "Postal input maxlength values are 3 and 4; address input is disabled until address lookup", "Observed text inputs use autocomplete=off; address lookup was not triggered"],
+      "policy": "The semantic reproduction uses the registration title, scoped next link and observed surname/given/kana placeholders. Fill only those four names. Split postal/telephone, email, birth date and agreement stay untouched; no later step was inspected."
+    },
+    {
+      "id": "muji",
+      "url": "https://www.muji.com/jp/ja/store/accounts/registration/mailaddress/edit",
+      "level": "rendered-dom",
+      "facts": ["Current registration begins with one visible text input with autocomplete=email", "Send verification code is a separate button; no name/password/address visible at this step", "Reached through the official member-registration guide without entering or sending anything"],
+      "policy": "Email-first stage stays untouched. Later customer-information fields are unobserved; do not invent their DOM."
+    },
+    {
+      "id": "utme",
+      "url": "https://utme.uniqlo.com/jp/front/member/sign_up?locale=ja",
+      "level": "rendered-dom",
+      "facts": ["Email, email confirmation, username, password, password confirmation and a password-visibility checkbox", "Email inputs are type=email; password inputs are type=password with autocomplete=off", "Visible guidance restricts username to letters/digits/underscore and password to 8–20 alphanumeric characters, excluding symbols", "Both confirmation fields have a no-paste instruction; no paste or input was attempted"],
+      "policy": "The semantic reproduction requires signup pathname, registration action, paired emails, username and a clear password pair. Explicit adjacent hints select underscore username and a 20-character alphanumeric password before preview. Email confirmation remains untouched."
+    },
+    {
+      "id": "connpass",
+      "url": "https://connpass.com/signup/",
+      "level": "rendered-dom",
+      "facts": ["Progress shows information, connection, completion; only information step observed", "Username text has autocomplete=username; email type=email has autocomplete=email", "Two password fields both have autocomplete=new-password", "Terms checkbox has an initial checked state; it was not changed or submitted"],
+      "policy": "Local reproduction can fill username and opted-in equal password pair; email and terms checkbox stay exactly unchanged."
+    },
+    {
+      "id": "suzuri",
+      "url": "https://suzuri.jp/signup",
+      "level": "rendered-dom",
+      "facts": ["Visible username text, email text, password; optional birth date uses type=tel and optional gender uses select", "Those visible account fields lack autocomplete", "Login username/email and login password also exist in DOM but were not visible", "SSO and Turnstile are present; neither was operated"],
+      "policy": "Only the semantic reproduction with scoped Sign Up heading and registration action is eligible. Type=tel alone never implies telephone; birth date, gender and hidden login fields remain untouched."
+    },
+    {
+      "id": "uniqlo",
+      "url": "https://www.uniqlo.com/jp/ja/account/registry?required_type=ec",
+      "level": "rendered-dom",
+      "facts": ["Email is type=email; password, postal code, birth date, gender radio group, newsletter and advertising-consent settings", "Gender initially selects Other; both observed newsletter boxes are checked and both advertising-consent boxes are unchecked", "Postal input is type=tel with maxlength=7; birth date is type=tel with maxlength=10", "Email/password/postal inputs lack autocomplete; password input maxlength=64 despite visible guidance of 8–20 characters", "Visible guidance allows listed symbols and requires letters and digits"],
+      "policy": "The semantic reproduction requires the registration title plus scoped register action. Visible guidance and HTML maxlength remain separate evidence. Type=tel birth date is not a phone field; consent settings are never modified."
+    }
+  ]
+}

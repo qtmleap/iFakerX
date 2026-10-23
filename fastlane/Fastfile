@@ -1,0 +1,50 @@
+require File.expand_path('release_support.rb')
+
+opt_out_usage
+default_platform(:ios)
+
+platform :ios do
+  desc 'Dry-run signing preparation by default; apply=true requires a fresh journal path and install directory'
+  lane :provision do |options|
+    require File.join(IfakerxRelease::ROOT, 'fastlane/provisioning_spaceship.rb')
+    allowed = [:apply, :journal, :install]
+    raise ArgumentError, 'Unknown provisioning option' unless (options.keys.map(&:to_sym) - allowed).empty?
+    result = IfakerxProvisioning.run(IfakerxProvisioning::SpaceshipClient.authenticate!,
+      apply: options[:apply] == true, journal_path: options[:journal], install_directory: options[:install])
+    UI.success(JSON.generate(result))
+  end
+
+  desc 'Validate the current local release resources without contacting Apple'
+  lane :check do
+    IfakerxRelease.without_credentials do
+      sh(*IfakerxRelease.command('preflight'))
+    end
+  end
+
+  desc 'Check credential metadata and key permissions locally without reading the key'
+  lane :credentials do
+    IfakerxRelease.validate_credentials!
+    UI.success('Credential metadata and file permissions are valid. API authentication was not run.')
+  end
+
+  desc 'Prepare a fresh local Xcode project; requires output'
+  lane :prepare do |options|
+    IfakerxRelease.without_credentials do
+      sh(*IfakerxRelease.command('prepare', options))
+    end
+  end
+
+  desc 'Archive an existing prepared project with existing local signing; requires prepared and output'
+  lane :archive do |options|
+    IfakerxRelease.without_credentials do
+      sh(*IfakerxRelease.command('archive', options))
+    end
+  end
+
+  desc 'Export and validate a distribution IPA using existing profiles; requires archive and output'
+  lane :export do |options|
+    IfakerxRelease.without_credentials do
+      sh(*IfakerxRelease.command('export', options))
+    end
+  end
+end

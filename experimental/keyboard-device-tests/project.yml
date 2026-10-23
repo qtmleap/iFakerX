@@ -1,0 +1,37 @@
+name: MainKeyboardUITests
+options:
+  deploymentTarget:
+    iOS: '18.0'
+settings:
+  base:
+    SWIFT_VERSION: '5.0'
+    TARGETED_DEVICE_FAMILY: '1,2'
+    DEVELOPMENT_TEAM: 5Q94QJ7G98
+    CODE_SIGN_STYLE: Manual
+    CODE_SIGN_IDENTITY: E610317B894DB8584E669D703ED8A9FAB395C693
+    PROVISIONING_PROFILE_SPECIFIER: 3d872dab-3e26-4622-ba57-286b7c219cd6
+    GENERATE_INFOPLIST_FILE: YES
+targets:
+  MainKeyboardUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [Tests]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: jp.qleap.ifakerx.NativeProbeUITests
+        TEST_TARGET_NAME: ''
+        TEST_HOST: ''
+        BUNDLE_LOADER: ''
+        ENABLE_TESTING_SEARCH_PATHS: YES
+schemes:
+  MainKeyboardUITests:
+    build:
+      targets:
+        MainKeyboardUITests: [test]
+    test:
+      config: Debug
+      gatherCoverageData: false
+      targets:
+        - name: MainKeyboardUITests
+          parallelizable: false
+          randomExecutionOrder: false

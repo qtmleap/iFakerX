@@ -1,0 +1,10 @@
+"keyboard.name" = "氏名";
+"keyboard.address" = "住所";
+"keyboard.email" = "匿名メール";
+"keyboard.unavailable" = "利用できません";
+"keyboard.next" = "次のキーボード";
+"keyboard.reload" = "再読み込み";
+"keyboard.status.ready" = "1項目ずつ入力します。通信は行いません。";
+"keyboard.status.noEmail" = "メールを利用できません。iFakerXで機能をオンにして選択し、再読み込みしてください。";
+"keyboard.status.changed" = "選択が変わりました。再読み込みしてください。";
+"keyboard.status.noData" = "氏名・住所データを読み込めませんでした。";

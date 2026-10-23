@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "iFakerX Probe",
+  "version": "0.0.1",
+  "description": "__MSG_extension_description_local_test__",
+  "default_locale": "en",
+  "permissions": ["activeTab", "scripting", "storage"],
+  "host_permissions": ["http://localhost/*", "http://127.0.0.1/*"],
+  "content_scripts": [{ "matches": ["http://localhost/*", "http://127.0.0.1/*"], "js": ["inline.js"], "run_at": "document_start", "all_frames": false }],
+  "action": { "default_title": "iFakerX Probe", "default_popup": "popup.html" },
+  "options_ui": { "page": "options.html" },
+  "background": { "scripts": ["background-entry.js"], "persistent": false },
+  "content_security_policy": { "extension_pages": "script-src 'self'; object-src 'none'" }
+}

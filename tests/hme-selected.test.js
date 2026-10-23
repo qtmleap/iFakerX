@@ -1,0 +1,139 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { JSDOM } from 'jsdom';
+import { defaultSettings } from '../extension/site-settings.js';
+import { buildHmeScripts } from '../experimental/hme/build.mjs';
+
+const event = () => {
+  const listeners = [];
+  return { addListener: listener => listeners.push(listener), emit: async value => { for (const listener of listeners) await listener(value); } };
+};
+const revision = '11111111-1111-4111-8111-111111111111';
+const policyRevision = '22222222-2222-4222-8222-222222222222';
+const catalogRevision = '33333333-3333-4333-8333-333333333333';
+const alias = 'fixture.alias@icloud.com';
+const profile = { kind: 'permission-scoped-https' };
+
+async function harness(options = {}) {
+  const { installHmeBackground } = await import('../experimental/hme/selected-background.js');
+  const settings = defaultSettings();
+  const preferences = { schemaVersion: 1, revision, enabled: true };
+  const tabs = new Map([[1, { id: 1, url: 'https://one.example.org/register', active: true, incognito: false }],
+    [2, { id: 2, url: 'https://two.example.org/register', active: true, incognito: false }]]);
+  const browserApi = { runtime: { id: 'ours', onConnect: event() }, tabs: { get: async id => tabs.get(id), onUpdated: event(), onRemoved: event(),
+    create: () => { throw new Error('Web broker prohibited'); }, remove: () => { throw new Error('Web broker prohibited'); } },
+  permissions: { contains: async () => options.permission !== false }, scripting: new Proxy({}, { get: () => { throw new Error('Web broker prohibited'); } }) };
+  let reads = 0, preferenceReads = 0, currentCatalog = catalogRevision;
+  const context = { profileId: 'default' };
+  const nativeClient = { readPreferences: async () => {
+    preferenceReads++;
+    if (options.finalAuthorizationChange && preferenceReads === 6) currentCatalog = crypto.randomUUID();
+    return { context, preferences: { ...preferences } };
+  }, readSelected: async () => {
+    reads++;
+    options.onRead?.({ reads, tabs, settings, preferences });
+    if (options.nativeError) throw new Error('native-unavailable');
+    return { context, selection: { preferences: { ...preferences }, revision: options.changedCatalog && reads > 2 ? crypto.randomUUID() : currentCatalog, alias: options.noAlias ? null : alias } };
+  } };
+  installHmeBackground({ browserApi, profile, nativeClient, nativeSettings: { read: async () => ({ state: 'ok', settings, nativeRevision: options.policyRevision?.() || policyRevision }) } });
+  async function open(id = 1, senderFields = {}) {
+    const replies = [];
+    const port = { name: 'ifakerx-hme-v1', sender: { id: 'ours', frameId: 0, tab: { id }, url: tabs.get(id).url, ...senderFields },
+      onMessage: event(), onDisconnect: event(), postMessage: value => replies.push(value), disconnect: () => { port.disconnected = true; void port.onDisconnect.emit(); } };
+    await browserApi.runtime.onConnect.emit(port);
+    let requestId = 0;
+    return { port, request: async type => { await port.onMessage.emit({ protocol: 1, type, requestId: ++requestId }); return replies.at(-1); } };
+  }
+  return { open, settings, tabs, preferences };
+}
+
+test('selected alias works across two origins without any web broker', async () => {
+  const unit = await harness();
+  for (const id of [1, 2]) {
+    const current = await unit.open(id);
+    const eligible = await current.request('eligibility');
+    assert.equal(eligible.ok, true);
+    assert.equal(JSON.stringify(eligible).includes(alias), false);
+    assert.equal((await current.request('selected-fill')).alias, alias);
+  }
+});
+
+for (const scenario of ['disabled', 'excluded', 'private', 'inactive', 'permission', 'noAlias', 'nativeError', 'changedCatalog', 'changedPolicy', 'changedPreferences', 'finalAuthorizationChange', 'foreign', 'frame']) {
+  test(`selected alias fails closed: ${scenario}`, async () => {
+    let policy = policyRevision;
+    const options = { [scenario]: true, policyRevision: () => policy };
+    if (scenario === 'permission') options.permission = false;
+    const unit = await harness(options);
+    const current = await unit.open(1, scenario === 'foreign' ? { id: 'foreign' } : scenario === 'frame' ? { frameId: 1 } : {});
+    await current.request('eligibility');
+    if (scenario === 'disabled') unit.preferences.enabled = false;
+    if (scenario === 'excluded') unit.settings.excludedOrigins.push('https://one.example.org');
+    if (scenario === 'private') unit.tabs.get(1).incognito = true;
+    if (scenario === 'inactive') unit.tabs.get(1).active = false;
+    if (scenario === 'changedPolicy') policy = crypto.randomUUID();
+    if (scenario === 'changedPreferences') unit.preferences.revision = crypto.randomUUID();
+    const reply = await current.request('selected-fill');
+    assert.equal(reply?.alias, undefined);
+    assert.notEqual(reply?.ok, true);
+  });
+}
+
+test('selected native client rejects forged replies and never calls web APIs', async () => {
+  const { createHmeSelectedClient } = await import('../experimental/hme/selected-client.js');
+  let bad = false;
+  const client = createHmeSelectedClient({ browserApi: { runtime: { sendNativeMessage: async (application, message) => ({ protocol: 1, requestId: message.requestId, ok: true,
+    context: { profileId: 'default' }, selection: { revision: catalogRevision, preferences: { schemaVersion: 1, revision, enabled: true }, alias: bad ? 'private@privaterelay.appleid.com' : alias } }) } } });
+  assert.equal((await client.readSelected()).selection.alias, alias);
+  bad = true;
+  await assert.rejects(client.readSelected(), /invalid-reply/);
+});
+
+test('built HME runtime cannot create iCloud tabs or call private Web APIs', () => {
+  const bundles = buildHmeScripts({ profile });
+  for (const script of Object.values(bundles)) assert.doesNotMatch(script, /https:\/\/www\.icloud\.com|maildomainws|startIcloudJob|function icloudJob|approve-create|needs-creation/);
+});
+
+for (const scenario of ['stable', 'dom-change', 'user-email', 'hidden', 'pagehide']) {
+test(`selected page startup and asynchronous guard: ${scenario}`, async () => {
+  const { installHmePage } = await import('../experimental/hme/selected-page.js');
+  const dom = new JSDOM('<form><input type=email><input autocomplete=name></form>', { url: 'https://one.example.org/register', pretendToBeVisual: true });
+  const { window } = dom;
+  window.HTMLElement.prototype.getClientRects = () => [{ width: 100, height: 20 }];
+  window.confirm = () => { throw new Error('extra confirmation prohibited'); };
+  const requests = [];
+  const port = { onMessage: event(), onDisconnect: event(), disconnect: () => {}, postMessage: message => { requests.push(message); } };
+  const controller = installHmePage({ document: window.document, browserApi: { runtime: { connect: () => port } },
+    inspectRegistration: () => ({ ok: true, form: window.document.querySelector('form'), formEvidenceKey: 'stable' }) });
+  const captured = controller.captureRegistration();
+  window.document.querySelector('[autocomplete=name]').value = 'Test';
+  controller.notifyStandardFill(captured, { ok: true, filled: ['name'] });
+  await port.onMessage.emit({ protocol: 1, type: 'response', requestId: requests[0].requestId, ok: true, documentEpoch: 'epoch', revision, policyRevision, catalogRevision });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(requests.at(-1).type, 'selected-fill');
+  if (scenario === 'dom-change') window.document.querySelector('form').append(window.document.createElement('input'));
+  if (scenario === 'user-email') {
+    window.document.querySelector('[type=email]').value = 'user@example.org';
+    window.document.querySelector('[type=email]').dispatchEvent(new window.Event('input', { bubbles: true }));
+  }
+  if (scenario === 'hidden') {
+    Object.defineProperty(window.document, 'visibilityState', { configurable: true, value: 'hidden' });
+    window.document.dispatchEvent(new window.Event('visibilitychange'));
+  }
+  if (scenario === 'pagehide') window.dispatchEvent(new window.Event('pagehide'));
+  await port.onMessage.emit({ protocol: 1, type: 'response', requestId: requests.at(-1).requestId, ok: true, documentEpoch: 'epoch', revision, policyRevision, catalogRevision, alias });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(window.document.querySelector('[type=email]').value, scenario === 'stable' ? alias : scenario === 'user-email' ? 'user@example.org' : '');
+  controller.destroy();
+  window.close();
+});
+}
+
+test('legacy issuance commands are rejected by the selected-only runtime', async () => {
+  const unit = await harness();
+  for (const type of ['begin', 'poll', 'approve-create', 'fresh-fill']) {
+    const current = await unit.open();
+    await current.request('eligibility');
+    await current.request(type);
+    assert.equal(current.port.disconnected, true);
+  }
+});

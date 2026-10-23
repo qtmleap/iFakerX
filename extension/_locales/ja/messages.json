@@ -1,0 +1,604 @@
+{
+  "extension_description": {
+    "message": "Safariで許可したHTTPSサイトの入力補助。ホワイトリストでは実行せず、生成候補やパスワードは保存しません。"
+  },
+  "extension_description_local_test": {
+    "message": "ローカル検証用の使い捨てフォーム入力補助。サイト別設定のみ保存、入力候補は保存しません。"
+  },
+  "confirm_fill": {
+    "message": "ダミーデータを入力しますか？"
+  },
+  "popup_badge": {
+    "message": "ベータ"
+  },
+  "popup_note": {
+    "message": "Safariで許可したページに入力します。ホワイトリストに登録したサイトでは停止します。送信はしません。"
+  },
+  "popup_open_settings": {
+    "message": "サイト設定・ホワイトリスト"
+  },
+  "popup_readonly_note": {
+    "message": "名前・パスワード・電話の選択は、iFakerXアプリのサイト設定に従います。ここでは変更できません。"
+  },
+  "popup_step_generate": {
+    "message": "1. 生成"
+  },
+  "popup_name_style_label": {
+    "message": "名前の候補"
+  },
+  "name_any": {
+    "message": "指定なし"
+  },
+  "name_male": {
+    "message": "男性名"
+  },
+  "name_female": {
+    "message": "女性名"
+  },
+  "name_neutral": {
+    "message": "中性的"
+  },
+  "popup_name_style_help": {
+    "message": "架空の名前の候補を選びます。実際の性別を推定したり、性別欄に入力したりしません。この選択は保存されません。"
+  },
+  "popup_generate": {
+    "message": "候補を生成"
+  },
+  "popup_dt_name": {
+    "message": "氏名"
+  },
+  "popup_dt_kana": {
+    "message": "カナ"
+  },
+  "popup_dt_username": {
+    "message": "ユーザー名"
+  },
+  "popup_dt_postal": {
+    "message": "郵便番号"
+  },
+  "popup_dt_address": {
+    "message": "住所"
+  },
+  "popup_dt_tel": {
+    "message": "電話"
+  },
+  "popup_tel_hint": {
+    "message": "総務省の未指定番号帯・SMS不可・期限切れでは入力しません"
+  },
+  "popup_dt_password": {
+    "message": "パスワード"
+  },
+  "popup_show": {
+    "message": "表示"
+  },
+  "popup_hide": {
+    "message": "隠す"
+  },
+  "popup_step_analyze": {
+    "message": "2. 解析"
+  },
+  "popup_scan": {
+    "message": "このページを解析"
+  },
+  "popup_step_fill": {
+    "message": "3. 入力先プレビュー"
+  },
+  "popup_preview_hint": {
+    "message": "入力候補を表示します。入力欄の形式に合わせて表記を調整し、形式が合わない項目は入力せず、理由を結果に表示します。"
+  },
+  "popup_fill_password": {
+    "message": "パスワードも入力する"
+  },
+  "popup_fill_tel": {
+    "message": "電話番号も入力する"
+  },
+  "popup_fill": {
+    "message": "入力する"
+  },
+  "popup_notice": {
+    "message": "住所は実在の公開地域(町域まで)のみで、番地は含みません。配送・本人確認・決済には使えません。"
+  },
+  "popup_none": {
+    "message": "(なし)"
+  },
+  "popup_not_filled": {
+    "message": "(入力しない)"
+  },
+  "popup_planned": {
+    "message": " / 候補: $VALUE$",
+    "placeholders": {
+      "value": {
+        "content": "$1"
+      }
+    }
+  },
+  "popup_skipped_item": {
+    "message": "対象外: $TARGET$ ($REASON$)",
+    "placeholders": {
+      "target": {
+        "content": "$1"
+      },
+      "reason": {
+        "content": "$2"
+      }
+    }
+  },
+  "popup_settings_open_failed": {
+    "message": "設定を開けませんでした。Safari の拡張機能設定から開いてください。"
+  },
+  "popup_generated": {
+    "message": "候補を生成しました。保存はされません。"
+  },
+  "popup_address_warning": {
+    "message": "住所データを読み込めませんでした。氏名・パスワードのみ利用できます。"
+  },
+  "popup_scan_failed": {
+    "message": "解析できません"
+  },
+  "popup_scan_unavailable": {
+    "message": "このページでは実行できません (権限またはページ種別)"
+  },
+  "popup_confirm_fill_prompt": {
+    "message": "内容を確認して「入力する」を押してください。"
+  },
+  "popup_generate_first": {
+    "message": "先に候補を生成してください。"
+  },
+  "popup_partial": {
+    "message": "$COUNT$ 項目入力後にページが変化したため中止しました。入力内容を確認してください。",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "popup_filled": {
+    "message": "$COUNT$ 項目を入力しました。送信はしていません。",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "popup_fill_denied": {
+    "message": "入力できません"
+  },
+  "popup_fill_error": {
+    "message": "入力に失敗しました"
+  },
+  "popup_skipped_summary": {
+    "message": "$SUMMARY$ $COUNT$ 項目スキップ ($DETAILS$)",
+    "placeholders": {
+      "summary": {
+        "content": "$1"
+      },
+      "count": {
+        "content": "$2"
+      },
+      "details": {
+        "content": "$3"
+      }
+    }
+  },
+  "reason_origin_not_allowed": {
+    "message": "このページは実行範囲外です。"
+  },
+  "reason_site_not_allowed": {
+    "message": "このサイトはSafariで許可されていないか、ページが対象外です。Safariで許可してページを再読み込みしてください。"
+  },
+  "reason_site_excluded": {
+    "message": "ホワイトリストで停止中"
+  },
+  "reason_settings_unavailable": {
+    "message": "設定を読み込めないため停止しています。iFakerXアプリで確認してください。"
+  },
+  "reason_stale_document": {
+    "message": "ページが更新されました。再読み込みしてからやり直してください。"
+  },
+  "reason_tab_changed": {
+    "message": "タブが切り替わりました。もう一度操作してください。"
+  },
+  "reason_not_top_frame": {
+    "message": "トップフレームのみ対応しています"
+  },
+  "reason_ambiguous_forms": {
+    "message": "登録フォームが複数あり特定できません"
+  },
+  "reason_login_form": {
+    "message": "ログインフォームのため入力しません"
+  },
+  "reason_no_signup_form": {
+    "message": "新規登録フォーム (new-password) が見つかりません"
+  },
+  "reason_nothing_to_fill": {
+    "message": "入力できる空の項目がありません"
+  },
+  "reason_stale": {
+    "message": "ページが変化しました。再解析してください"
+  },
+  "reason_no_scan": {
+    "message": "先にページを解析してください"
+  },
+  "reason_bad_action": {
+    "message": "内部エラー"
+  },
+  "reason_native_timeout": {
+    "message": "iFakerXアプリからの応答が間に合わず停止しました。ページを再読み込みしてやり直してください。"
+  },
+  "reason_native_unavailable": {
+    "message": "iFakerXアプリの設定を利用できず停止しました。アプリを開いてページを再読み込みしてください。"
+  },
+  "reason_native_invalid_settings": {
+    "message": "iFakerXアプリの設定が不正なため停止しました。アプリで確認してください。"
+  },
+  "reason_native_settings_absent": {
+    "message": "iFakerXアプリで設定を作成するまで停止しています。"
+  },
+  "reason_policy_changed": {
+    "message": "設定が変更されました。ページを再読み込みしてやり直してください。"
+  },
+  "role_family": {
+    "message": "姓"
+  },
+  "role_given": {
+    "message": "名"
+  },
+  "role_fullName": {
+    "message": "氏名"
+  },
+  "role_familyKana": {
+    "message": "姓カナ"
+  },
+  "role_givenKana": {
+    "message": "名カナ"
+  },
+  "role_fullKana": {
+    "message": "カナ氏名"
+  },
+  "role_username": {
+    "message": "ユーザー名"
+  },
+  "role_newPassword": {
+    "message": "新しいパスワード"
+  },
+  "role_confirmPassword": {
+    "message": "パスワード確認"
+  },
+  "role_postal": {
+    "message": "郵便番号"
+  },
+  "role_prefecture": {
+    "message": "都道府県"
+  },
+  "role_city": {
+    "message": "市区町村"
+  },
+  "role_town": {
+    "message": "町域"
+  },
+  "role_tel": {
+    "message": "電話番号"
+  },
+  "skip_nonempty": {
+    "message": "入力済み"
+  },
+  "skip_hidden": {
+    "message": "非表示"
+  },
+  "skip_disabled": {
+    "message": "無効"
+  },
+  "skip_readonly": {
+    "message": "読み取り専用"
+  },
+  "skip_inert": {
+    "message": "操作不可"
+  },
+  "skip_ambiguous": {
+    "message": "曖昧"
+  },
+  "skip_duplicate": {
+    "message": "重複"
+  },
+  "skip_redundant": {
+    "message": "別項目を優先"
+  },
+  "skip_incomplete": {
+    "message": "住所または組の一部が入力不可"
+  },
+  "skip_unsupported": {
+    "message": "未対応"
+  },
+  "skip_no_value": {
+    "message": "住所データなし"
+  },
+  "skip_no_option": {
+    "message": "一致する選択肢なし"
+  },
+  "skip_incompatible": {
+    "message": "形式が合わない"
+  },
+  "options_title": {
+    "message": "サイト設定・ホワイトリスト"
+  },
+  "options_intro": {
+    "message": "Safariで許可したサイトの登録フォームを補助します。ホワイトリストでは動作しません。パスワードと電話番号は、設定で選んだ場合だけ入力します。"
+  },
+  "options_open_app": {
+    "message": "iFakerXを開く"
+  },
+  "options_readonly_heading": {
+    "message": "iFakerXアプリで管理します"
+  },
+  "options_readonly_guidance": {
+    "message": "この画面は現在の設定を表示するだけです。動作・サイト別設定・ホワイトリストの変更は、この端末のiFakerXアプリで行います。"
+  },
+  "options_readonly_reload": {
+    "message": "アプリで設定を変更したあとは、開いているSafariのページを再読み込みしてください。"
+  },
+  "options_access_heading": {
+    "message": "Safariのアクセス"
+  },
+  "options_access_1": {
+    "message": "iFakerXが動作するのは、Safariの拡張機能設定で許可したサイトです。この画面からSafariの許可を付けたり外したりすることはありません。ホワイトリストを変更しても、Safariの許可は変わりません。"
+  },
+  "options_access_2": {
+    "message": "製品版はHTTPSサイトのみ、検証版はlocalhost・127.0.0.1または指定のLANページだけが対象です。サブドメインや別ポートは別のサイトとして扱います。"
+  },
+  "options_access_3": {
+    "message": "氏名・候補・パスワード・入力値・履歴は保存しません。入力した値は送信ボタンを押す前でもサイト側のスクリプトから読めます。"
+  },
+  "options_legacy_note": {
+    "message": "旧バージョンの設定が残っていますが、引き継ぎません。必要な入力方式は下で設定し直してください。"
+  },
+  "options_exclude_heading": {
+    "message": "ホワイトリスト"
+  },
+  "options_exclude_hint": {
+    "message": "実行しないサイトの一覧です。登録したサイトでは、Safariで許可していても入力補助を動かしません。一覧が空でも、Safariで許可した対象サイトで動作します。"
+  },
+  "options_exclude_empty": {
+    "message": "ホワイトリストは空です。"
+  },
+  "options_exclude_unavailable": {
+    "message": "ホワイトリストを読み込めないため、すべてのサイトで停止しています。"
+  },
+  "options_exclude_label": {
+    "message": "実行しないサイトの URL"
+  },
+  "options_exclude_help": {
+    "message": "パス・クエリー・fragment は保存しません。ユーザー情報・ワイルドカード・末尾ドットは使えません。最大 100 件。追加・削除してもサイト別の入力方式は変わりません。"
+  },
+  "options_exclude_add": {
+    "message": "ホワイトリストに追加"
+  },
+  "options_sites_heading": {
+    "message": "サイト別の入力方式（任意）"
+  },
+  "options_sites_hint": {
+    "message": "ページ表示時に確認して入力します。ホワイトリストでは動作しません。"
+  },
+  "options_sites_empty": {
+    "message": "サイト別の設定はありません。"
+  },
+  "options_editor_new": {
+    "message": "サイト別の入力方式を設定"
+  },
+  "options_editor_edit": {
+    "message": "サイト別の入力方式を編集"
+  },
+  "options_origin_label": {
+    "message": "サイトの URL"
+  },
+  "options_origin_help": {
+    "message": "パス・クエリー・fragment は保存しません。ユーザー情報・ワイルドカード・末尾ドットは使えません。最大 100 件。"
+  },
+  "options_trigger_label": {
+    "message": "起動するタイミング"
+  },
+  "trigger_focus": {
+    "message": "登録欄に触れたとき"
+  },
+  "trigger_load": {
+    "message": "ページ読み込み時"
+  },
+  "trigger_required": {
+    "message": "入力タイミングを選択"
+  },
+  "options_mode_label": {
+    "message": "入力する方法"
+  },
+  "mode_confirm": {
+    "message": "OKを押して入力"
+  },
+  "mode_auto": {
+    "message": "確認なしで自動入力"
+  },
+  "options_name_style_help": {
+    "message": "架空の名前の候補を選びます。実際の性別を推定したり、性別欄に入力したりしません。"
+  },
+  "options_fill_tel": {
+    "message": "電話番号も入力する"
+  },
+  "options_confirm_hint": {
+    "message": "確認画面では候補や設定項目を表示しません。OKを押すと、ここで選択した項目を含めて空欄へ入力します。キャンセルや確認画面が表示されない場合は入力せず、ページを開き直すまで再確認しません。電話番号はSMS・本人確認には使えません。"
+  },
+  "options_auto_consent": {
+    "message": "このサイトで確認なしの自動入力を許可する。氏名・カナ・ユーザー名・町域までの住所、および個別選択したパスワード・電話番号が、確認なしにこのサイトへ渡ることに同意します。"
+  },
+  "options_auto_hint": {
+    "message": "空欄だけが対象です。送信や認証情報の保存は行いません。本物の操作後にサイト側が入力先のフォーカスを動かすリスクは残ります。"
+  },
+  "options_save_site": {
+    "message": "サイト別設定を保存"
+  },
+  "options_cancel_edit": {
+    "message": "編集をキャンセル"
+  },
+  "options_reset_heading": {
+    "message": "設定の初期化"
+  },
+  "options_reset_text": {
+    "message": "ホワイトリストとサイト別の設定を消去し、初期状態へ戻します。Safariの許可は変わりません。不正な設定や読み込みエラーからの復旧にも使えます。"
+  },
+  "options_reset": {
+    "message": "設定を初期化"
+  },
+  "badge_excluded": {
+    "message": "ホワイトリスト・実行しない"
+  },
+  "badge_override_excluded": {
+    "message": "ホワイトリストで停止中（この設定は実行されません）"
+  },
+  "badge_out_of_scope": {
+    "message": "この検証版では実行対象外"
+  },
+  "badge_applies": {
+    "message": "Safariで許可されていれば適用"
+  },
+  "btn_delete": {
+    "message": "削除"
+  },
+  "btn_edit": {
+    "message": "編集"
+  },
+  "aria_delete_exclusion": {
+    "message": "$ORIGIN$ をホワイトリストから削除",
+    "placeholders": {
+      "origin": {
+        "content": "$1"
+      }
+    }
+  },
+  "aria_edit_site": {
+    "message": "$ORIGIN$ を編集",
+    "placeholders": {
+      "origin": {
+        "content": "$1"
+      }
+    }
+  },
+  "aria_delete_site": {
+    "message": "$ORIGIN$ の設定を削除",
+    "placeholders": {
+      "origin": {
+        "content": "$1"
+      }
+    }
+  },
+  "summary_mode_auto": {
+    "message": "確認なしで自動入力"
+  },
+  "summary_mode_confirm": {
+    "message": "OKを押して入力"
+  },
+  "state_on": {
+    "message": "オン"
+  },
+  "state_off": {
+    "message": "オフ"
+  },
+  "summary_site": {
+    "message": "$TRIGGER$ · $MODE$ · 名前の候補: $NAME$ · パスワード$PASSWORD$ · 電話番号$TEL$",
+    "placeholders": {
+      "trigger": {
+        "content": "$1"
+      },
+      "mode": {
+        "content": "$2"
+      },
+      "name": {
+        "content": "$3"
+      },
+      "password": {
+        "content": "$4"
+      },
+      "tel": {
+        "content": "$5"
+      }
+    }
+  },
+  "err_prefix": {
+    "message": "保存できません。$REASON$",
+    "placeholders": {
+      "reason": {
+        "content": "$1"
+      }
+    }
+  },
+  "err_stale_settings": {
+    "message": "設定が変更されています。再読込して確認してください。"
+  },
+  "err_invalid_ui_sender": {
+    "message": "この画面からは変更できません。拡張機能の設定画面を開き直してください。"
+  },
+  "err_invalid_change": {
+    "message": "入力内容を受け付けられません。"
+  },
+  "err_settings_unavailable": {
+    "message": "設定を読み込めないため変更できません。「設定を初期化」で復旧してください。"
+  },
+  "err_read_only": {
+    "message": "この設定はiFakerXアプリで管理されており、ここでは変更できません。"
+  },
+  "err_cannot_save": {
+    "message": "設定を保存できません。再読込して確認してください。"
+  },
+  "err_verify_save": {
+    "message": "保存後の設定を確認できません。再読込して確認してください。"
+  },
+  "err_background": {
+    "message": "拡張機能のバックグラウンド処理と通信できません。拡張機能を再読み込みしてください。"
+  },
+  "err_background_response": {
+    "message": "バックグラウンド処理から返された設定の応答が不正です。"
+  },
+  "err_invalid_origin": {
+    "message": "ユーザー情報やワイルドカードのない、有効なサイトの URL を入力してください。"
+  },
+  "err_invalid_input": {
+    "message": "設定の形式が不正です。"
+  },
+  "err_auto_required": {
+    "message": "自動入力には明示的な許可が必要です。"
+  },
+  "err_url_change": {
+    "message": "URLの変更は削除してから設定し直してください。"
+  },
+  "err_duplicate_override": {
+    "message": "同じサイトの設定があります。編集してください。"
+  },
+  "err_limit_override": {
+    "message": "設定できるサイトは100件までです。"
+  },
+  "err_duplicate_exclusion": {
+    "message": "同じサイトがホワイトリストにあります。"
+  },
+  "err_limit_exclusion": {
+    "message": "ホワイトリストに登録できるサイトは100件までです。"
+  },
+  "saved_plain": {
+    "message": "保存済み。"
+  },
+  "saved_exclude_remove": {
+    "message": "保存済み。再読み込みが必要です。解除したサイトは、開いているページを再読み込みするまで動作しません。"
+  },
+  "saved_stop_unknown": {
+    "message": "保存済み。再読み込みが必要です。開いているページの停止を確認できていません。"
+  },
+  "saved_stop_failed": {
+    "message": "保存済み。再読み込みが必要です。停止を確認できなかったページがあります。"
+  },
+  "saved_stop_ack": {
+    "message": "保存済み。開いているページの停止を確認しました。"
+  },
+  "saved_reset": {
+    "message": "保存済み。設定を初期化しました。開いているページを再読み込みしてください。"
+  },
+  "status_invalid_recover": {
+    "message": "設定が不正です。入力補助を停止しています。「設定を初期化」で復旧できます。"
+  },
+  "status_unreadable_recover": {
+    "message": "設定を読み込めません。入力補助を停止しています。「設定を初期化」で復旧できます。"
+  }
+}
