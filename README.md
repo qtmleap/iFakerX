@@ -6,16 +6,19 @@ Synthetic credentials only; the fixture server is not a real service.
 ## Layout
 - `extension/` MV3 Safari Web Extension (plain JS modules). `analyzer.js` is the DOM analyzer; `build.js` generates the
   private `inline.js` (page suggestions) and `background-entry.js` (authority). Legacy `content.js` is inert.
-  **After editing bundled modules run `npm run build`** (tests reject stale bundles).
+  **After editing bundled modules run `bun run build`** (tests reject stale bundles).
 - `probe/server.js` loopback fixture (`127.0.0.1:8769`): `/signup`, `/signup-dynamic` (click to mount), `/signup-multistep`, `/login`, `/welcome`.
 - `tests/` `node:test` + jsdom. `scripts/package-safari.sh` creates the Xcode project (macOS only).
 
 ## Commands
+
+Use [Bun](https://bun.sh/) for dependency installation and package scripts. The test scripts still use Node.js's test runner; data preparation also requires Python 3. Native packaging requires macOS and Xcode.
+
 ```
-npm install          # jsdom only
-npm test
-npm run test:data
-npm run serve        # PORT=8769 by default
+bun install          # jsdom only
+bun run test
+bun run test:data
+bun run serve        # PORT=8769 by default
 scripts/package-safari.sh   # macOS + Xcode
 ```
 
@@ -27,7 +30,7 @@ Inline default: touch an eligible registration field → Safari asks “ダミ�
 Eligible Safari-permitted registration pages ask before filling when opened. Each generation uses fresh random names and a coherent postal/address tuple. Per-origin focus/load settings remain available. ホワイトリスト means exact origins where input assistance is excluded, not an activation list. Native app settings are shared with the extension through the local App Group, not Apple Account synchronization.
 
 Single birthday fields with clear birthday semantics and an explicit `YYYY/MM/DD` hint receive a fresh valid synthetic date from 1970-01-01 through 2000-12-31. This is an arbitrary demo range, not age verification. Split dates, other date formats and conflicting date labels remain untouched.
-Name presets use 30 surnames and 50 given names with paired kana/romaji: any/male/female/neutral. They do not infer gender or fill gender fields.
+Name presets use 5,000 surnames, 5,000 male given names, 5,000 female given names and 1,000 neutral given names with paired kana/romaji. Surnames and given names are drawn independently on each generation. They do not infer gender or fill gender fields.
 Never submits, stores, logs or copies secrets. Fills only empty, visible, enabled, editable inputs in the single recognized
 signup form (`autocomplete=new-password`, or strong scoped registration context). Login, password-reset, account-edit and payment context is refused. The fill re-scans and refuses
 if targets changed since the snapshot. Confirmation mode freshly authorizes before and after the blocking dialog; one attempt never submits the form. Top-frame only. Production supports public HTTPS. Root debug accepts only loopback HTTP. Exclusions and overrides do not extend to subdomains or non-default ports.
@@ -66,7 +69,7 @@ The permanent HTTPS demo also accepts `/1` through `/107` in manifest/list order
 The iOS device's localhost does not refer to the Mac. An optional token-gated HTTP proxy can serve the same disposable fixture on one explicitly selected private IPv4 interface. It stops after 30 minutes. Use only synthetic credentials; this is not a production HTTPS compatibility test.
 
 ```sh
-npm run serve
+bun run serve
 ```
 
 In a second terminal, substitute the Mac's actual assigned private IPv4 address:
@@ -82,7 +85,32 @@ For the currently generated Apple projects, build with Xcode scheme `iFakerXProb
 
 When generating a new LAN profile directory, create a fresh packager project with `--copy-resources`. Rebuilding an existing project may retain its previous profile's resource paths. Verify the built extension resources and all address-shard hashes before installation; the currently verified paths are recorded in the device matrix.
 
-## Japan address data and evidence
+## Data sources
+
+| Data | Source and bundled content | Provenance |
+| --- | --- | --- |
+| Names | User-supplied fictional-name files: `given_names.csv`, `surnames.csv`, `ifakerx_surnames.json`. Selected pools: 5,000 surnames, 5,000 male names, 5,000 female names and 1,000 neutral names. | Originals: `data/names/source/`. Counts, normalization and SHA-256: `data/names/metadata.json`. No separate data license was supplied; fictional names can coincidentally match real people. See [name data](docs/name-data-research.md). |
+| Postal codes and addresses | [Japan Post's nationwide UTF-8 postal-code data](https://www.post.japanpost.jp/service/search/zipcode/download/utf-zip.html). Bundled as 115,909 filtered rows across 47 prefectures, keeping postal code, prefecture, city and town together. These are real localities, not guaranteed fictional addresses; house numbers are not generated. | Source, processing, [redistribution terms](https://www.post.japanpost.jp/service/search/zipcode/download/utf-readme.html) and hashes: `extension/data/index.json`. See [address data](docs/address-data.md). |
+| Optional telephone numbers | [MIC telecommunications number allocation data](https://www.soumu.go.jp/main_sosiki/joho_tsusin/top/tel_number/number_shitei.html), limited to explicitly unassigned 070 prefixes. The bundled snapshot has 32 prefixes, with an index reference date of 2026-10-01. | Sources, hashes and expiry: `data/phones/metadata.json`. Unassigned does not mean permanently reserved or guaranteed unused. Expired, future-dated or unverifiable data stops telephone input. See [phone data](docs/phone-data.md). |
+
+Birthdays and passwords use local generation rules, not external personal records. Birthday dates use the demo range described above. All dictionaries are bundled; filling a form does not contact the data providers. Data refresh is a developer operation, shipped through app updates.
+
+### Regenerate and verify
+
+```sh
+bun run build:names
+bun run test:names
+python3 scripts/prepare-postal-data.py
+node scripts/bundle-addresses.mjs
+bun run test:data
+bun run update:phones
+bun run test:phones
+bun run build
+```
+
+Postal preparation downloads the official archive only when the local cache is absent. Telephone refresh explicitly retrieves the official allocation snapshot and fails rather than extending an unverified expiry. Source paths and processing details are documented in the linked data notes.
+
+## Address and registration evidence
 
 `python3 scripts/prepare-postal-data.py` prepares the official Japan Post source (downloading only when the archive is absent). Then `node scripts/bundle-addresses.mjs` creates the bundled 47 plain-JSON prefecture shards. The extension can fill coherent postal/prefecture/city/town fields, never house numbers or billing/shipping. Initial data is bundled and replaced with app updates. See [data strategy](docs/address-data.md) and [device verification matrix](docs/device-verification.md).
 
