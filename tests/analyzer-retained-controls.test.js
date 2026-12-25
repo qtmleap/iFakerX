@@ -121,8 +121,11 @@ test('signup detection reads email labels the same way', context => {
   for (const label of [...CODE_LABELS, ...EITHER_LABELS]) for (const name of ['aria-label', 'placeholder']) assert.equal(detects(`${name}="${label}"`), false, `${name} ${label}`);
 });
 
+// A note after the address's own name says what it is used for.
+const PURPOSE_LABELS = ['メールアドレス（ユーザーID）', 'メールアドレス（認証用）', '【必須】メールアドレス（ユーザーID）'];
+
 test('a username control that mentions an email, even loosely, never gets a generated username', context => {
-  const labelled = [...EMAIL_LABELS, ...LOOSE_LABELS].map(label => `<label for=u>${label}</label><input id=u type=text autocomplete=username>`);
+  const labelled = [...EMAIL_LABELS, ...LOOSE_LABELS, ...PURPOSE_LABELS].map(label => `<label for=u>${label}</label><input id=u type=text autocomplete=username>`);
   for (const field of [...labelled, '<input id=u type=text autocomplete=username placeholder="メールアドレス">', '<label for=u>ログインID</label><input id=u placeholder="Your email">']) {
     const result = run(context, field + NAMES);
     assert.deepEqual(result.scan.fields.map(item => item.role), ['family', 'given', 'newPassword'], field);
@@ -132,7 +135,7 @@ test('a username control that mentions an email, even loosely, never gets a gene
 });
 
 test('a control that also takes a username, or asks for a code, is not taken for an email', context => {
-  for (const label of [...EITHER_LABELS, ...CODE_LABELS, 'メールアドレスまたはユーザー ID', 'Email or user ID']) {
+  for (const label of [...EITHER_LABELS, ...CODE_LABELS, 'メールアドレスまたはユーザー ID', 'Email or user ID', 'Email (or username)', 'メールアドレス 認証番号']) {
     const result = run(context, `<label for=u>${label}</label><input id=u autocomplete=username>${NAMES}`);
     assert.deepEqual([result.values('u'), result.scan.skipped], [[VALUES.username], []], label);
   }

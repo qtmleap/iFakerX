@@ -1,13 +1,21 @@
-import { autocompleteContext, isConcealed, isEmailLabel, isEmailText, settledLabels } from '../../extension/analyzer-roles.js';
+import { ALTERNATIVE_TEXT, autocompleteContext, CODE_TEXT, isConcealed, isEmailLabel, isEmailText, settledLabels, unmarked,
+  USERNAME_TEXT } from '../../extension/analyzer-roles.js';
 import { matchesHtmlPattern } from '../../extension/analyzer-values.js';
 
 const failure = (reason) => ({ ok: false, reason });
 
+const EMAIL_HEADING = /^(?:(?:confirm|repeat|re-?enter) )?(?:e-?mail(?: address)?|メールアドレス|電子メール)(?=$|[ :*※(\[【・]|の?確認|再入力)/;
+
+// The markup already says this is an address, so notes may follow the heading.
+const isDeclaredEmailLabel = (text) => isEmailLabel(text) || EMAIL_HEADING.test(unmarked(text)) &&
+  !CODE_TEXT.test(text) && !(USERNAME_TEXT.test(text) && ALTERNATIVE_TEXT.test(text));
+
 function emailRole(control) {
   const texts = settledLabels(control);
   const tokens = (control.getAttribute('autocomplete') || '').toLowerCase().split(/\s+/);
-  if (control.type !== 'email' && !tokens.includes('email') && !isEmailText(control)) return null;
-  if (texts.some((text) => !isEmailLabel(text))) return 'ambiguous';
+  const declared = control.type === 'email' || tokens.includes('email');
+  if (!declared && !isEmailText(control)) return null;
+  if (texts.some((text) => !(declared ? isDeclaredEmailLabel : isEmailLabel)(text))) return 'ambiguous';
   const confirmations = texts.map((text) => /confirm|repeat|again|re-?enter|確認|再入力/.test(text));
   if (confirmations.includes(true) && confirmations.includes(false)) return 'ambiguous';
   const confirmationName = /(?:^|[_\W])(?:confirm(?:ation)?|repeat|reenter)(?:[_\W]|$)/.test(`${control.name} ${control.id}`.toLowerCase());
