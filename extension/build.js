@@ -32,7 +32,7 @@ function locationBundle(profile) {
 }
 
 // Page scripts are read on every page, so their modules carry no blank lines, no indentation and no line breaks inside a statement or list.
-// Lines without strings, patterns or exports also lose the spaces around their punctuation, except around comparisons, which tests look up.
+// Lines without templates, patterns or exports also lose the spaces around their punctuation outside strings, except around comparisons, which tests look up.
 // No bundled module may have a template literal over several lines, or a comment behind code. A line with `//` is never joined to the next, which
 // a comment would swallow.
 export function joinLines(lines) {
@@ -46,7 +46,8 @@ function pageModule(...args) {
     if (/\S\s+\/\/ /.test(line)) throw new Error(`Unsupported comment behind code: ${args[0]}`);
     if (line.split('`').length % 2 === 0 && !/\/.*`.*\//.test(line)) throw new Error(`Unsupported template literal: ${args[0]}`);
   }
-  return joinLines(lines.map(line => /['"`/\\]|^return Object\.freeze/.test(line) ? line : line.replace(/ *(=>|&&|\|\||\?\?|[(){}[\],;:?]) *| (=) (?!=)/g, '$1$2')));
+  return joinLines(lines.map(line => /[`/\\]|^return Object\.freeze/.test(line) ? line : line.split(/('[^']*'|"[^"]*")/).map((part, index) =>
+    index % 2 ? part : part.replace(/ *(=>|&&|\|\||\?\?|[(){}[\],;:?]) *| (=) (?!=)/g, '$1$2')).join('')));
 }
 
 export function buildInlineScript({ profile = PROFILE } = {}) {
@@ -70,8 +71,8 @@ const passwordForm = ${pageModule('password-form.js', ['passwordConstraintsFor',
     parsePasswordPattern: 'passwordPattern.parsePasswordPattern', parsePasswordRules: 'passwordRules.parsePasswordRules' })};
 const phoneData = ${pageModule('phone-data.js', ['PHONE_DATA'])};
 const phone = ${pageModule('phone.js', ['validatePhoneData', 'generatePhoneCandidate', 'isPhoneCandidate'], { PHONE_DATA: 'phoneData.PHONE_DATA', randomInt: 'generatorCore.randomInt' })};
-const analyzerHeadings = ${pageModule('analyzer-headings.js', ['CONTROLS', 'HEADINGS', 'NAV_FOOTER', 'advertises', 'captionSubject', 'fieldsIn', 'formHeadings', 'hasFields', 'headingRank', 'hiddenReason', 'ineligibleReason', 'isAside', 'isLinked', 'isRegistrationAction', 'isRegistrationCaption', 'isStepCaption', 'isTitle', 'memo', 'normalized', 'opens', 'precedes', 'readPage', 'registers', 'registrationText', 'takesData'])};
-const analyzerRoles = ${pageModule('analyzer-roles.js', ['ADDRESS_ROLES', 'ADDRESS_VALUE_KEYS', 'KANA_ROLES', 'ROLE_ORDER', 'textKey', 'autocompleteTokens', 'autocompleteContext', 'labelTexts', 'resolveRole', 'hiddenReason', 'controlIneligibleReason', 'describe'],
+const analyzerHeadings = ${pageModule('analyzer-headings.js', ['CONTROLS', 'HEADINGS', 'NAV_FOOTER', 'advertises', 'callTexts', 'captionSubject', 'fieldsIn', 'formHeadings', 'hasFields', 'headingRank', 'hiddenReason', 'ineligibleReason', 'isAside', 'isLinked', 'isRegistrationAction', 'isRegistrationCaption', 'isSearch', 'isStepCaption', 'isTitle', 'memo', 'normalized', 'opens', 'precedes', 'readPage', 'registers', 'registrationText', 'takesData'])};
+const analyzerRoles = ${pageModule('analyzer-roles.js', ['ADDRESS_ROLES', 'ADDRESS_VALUE_KEYS', 'KANA_ROLES', 'ROLE_ORDER', 'textKey', 'autocompleteTokens', 'autocompleteContext', 'labelTexts', 'registersOther', 'resolveRole', 'hiddenReason', 'controlIneligibleReason', 'describe'],
     members('analyzerHeadings', ['captionSubject', 'fieldsIn', 'formHeadings', 'hasFields', 'headingRank', 'hiddenReason', 'ineligibleReason', 'isRegistrationCaption', 'isStepCaption', 'normalized', 'precedes', 'readPage', 'takesData']))};
 const analyzerSplit = ${pageModule('analyzer-split.js', ['splitGroups', 'isWholeSplit', 'isSplitMember', 'findDateOption', 'isEmptyDateSelect', 'datePartValues', 'optionFor', 'validBirthday', 'fitsRange'],
     members('analyzerRoles', ['autocompleteTokens', 'hiddenReason', 'labelTexts', 'textKey']))};
@@ -80,8 +81,8 @@ const analyzerValues = ${pageModule('analyzer-values.js', ['hintConstraint', 'fi
       ...members('analyzerRoles', ['ADDRESS_ROLES', 'ADDRESS_VALUE_KEYS', 'KANA_ROLES', 'describe']),
       ...members('analyzerSplit', ['datePartValues', 'findDateOption', 'fitsRange', 'isEmptyDateSelect', 'optionFor', 'validBirthday']) })};
 const analyzerSignup = ${pageModule('analyzer-signup.js', ['passwordSignals', 'signupContext'],
-    { ...members('analyzerHeadings', ['CONTROLS', 'HEADINGS', 'NAV_FOOTER', 'advertises', 'captionSubject', 'formHeadings', 'headingRank', 'hiddenReason', 'ineligibleReason', 'isAside', 'isLinked', 'isRegistrationAction', 'isStepCaption', 'isTitle', 'memo', 'normalized', 'opens', 'precedes', 'readPage', 'registers', 'registrationText']),
-      ...members('analyzerRoles', ['autocompleteTokens', 'controlIneligibleReason', 'labelTexts', 'resolveRole', 'textKey']), ...members('analyzerValues', ['controlFits', 'hintConstraint']) })};
+    { ...members('analyzerHeadings', ['CONTROLS', 'HEADINGS', 'NAV_FOOTER', 'advertises', 'callTexts', 'captionSubject', 'formHeadings', 'headingRank', 'hiddenReason', 'ineligibleReason', 'isAside', 'isLinked', 'isRegistrationAction', 'isSearch', 'isStepCaption', 'isTitle', 'memo', 'normalized', 'opens', 'precedes', 'readPage', 'registers', 'registrationText']),
+      ...members('analyzerRoles', ['autocompleteTokens', 'controlIneligibleReason', 'labelTexts', 'registersOther', 'resolveRole', 'textKey']), ...members('analyzerValues', ['controlFits', 'hintConstraint']) })};
 const analyzer = ${pageModule('analyzer.js', ['isAllowedLocation', 'inspectDocument', 'scanDocument', 'fillScanned', 'countFillable', 'createAnalyzerSession'],
     { isProfileLocation: 'locationProfile.isProfileLocation', isPhoneCandidate: 'phone.isPhoneCandidate', passwordConstraintsFor: 'passwordForm.passwordConstraintsFor',
       ...members('analyzerRoles', ['ADDRESS_ROLES', 'ROLE_ORDER', 'autocompleteContext', 'autocompleteTokens', 'describe', 'controlIneligibleReason', 'resolveRole']),

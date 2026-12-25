@@ -85,16 +85,18 @@ const JP_KIN = '保護者|親権者|両親|家族|配偶者|子(?:供|ども|様
 const JP_PARALLEL = '(?:配送情報|配送住所|請求情報|請求住所|電話番号|お?名前|氏名|メールアドレス)';
 // Data that the title says is not needed is not asked for. A waiver of only a part of it (建物名のみ不要) still asks for the rest.
 const JP_WAIVED = `(?!(?:・${JP_PARALLEL})?(?:のご?(?:入力|登録))?[はの]?不要)`;
-const JP_ALWAYS = new RegExp(`${JP_DESTINATION}|${JP_DATA}${JP_WAIVED}|(?:${JP_KIN})様?の?(?:ご?(?:連絡先|住所|情報)|お?(?:氏名|名前|電話(?:番号)?)|メール(?:アドレス)?)${JP_WAIVED}`);
+const JP_ALWAYS = new RegExp(`${JP_DESTINATION}|${JP_DATA}${JP_WAIVED}|(?:${JP_KIN})様?の?(?:ご?(?:連絡先|住所|情報)|お?(?:氏名|名前|電話(?:番号)?)|メール(?:アドレス)?)${JP_WAIVED}|` +
+  `(?:[([【/:]|[-–—])[おご]?(?:${JP_KIN})(?:様|の方)?(?=[)\\]】]|$)`);
 // Whose data a field asks for. These only count as a scope: a registration title may mention them for other reasons.
 const OTHER_PARTY = new RegExp(`${JP_DESTINATION}|${JP_DATA}|${JP_KIN}`);
 const PARTY = '(?:shipping|billing|delivery|recipient)';
 const RELATIVE = '(?:(?:legal )?guardian|parent|child(?:ren)?|spouse)';
 const OWNED = `\\b(?:${PARTY}|${RELATIVE})(?:['’]?s)? ${PARTY_NOUN}\\b|\\bemergency[- ]contacts?\\b`;
 // Stated ownership, which a registration title does not override: any possessive, or a party that ends it after a delimiter.
-const OWNED_PHRASE = new RegExp(`${OWNED}|\\b(?:${PARTY}|${RELATIVE})['’]s\\b|[-–—:(/] ?${PARTY}(?: ?(?:and|&|/) ?${PARTY})?[ *]*(?:[()]|$)`);
-// A registration title may offer or waive these without asking for them.
-const PROMO = /\b(?:free|no|without|save) (?:shipping|billing|delivery)(?: (?:info|information|details|address(?:es)?))?\b/g;
+const ANYONE = `(?:${PARTY}|${RELATIVE})`;
+const OWNED_PHRASE = new RegExp(`${OWNED}|\\b${ANYONE}['’]s\\b|[-–—:(/] ?${ANYONE}s?(?: ?(?:and|or|&|/) ?${ANYONE}s?)?[ *]*(?:[()]|$)`);
+// A registration title may offer or waive these without asking for them, or say that a parent registers: `Register (Parent)`.
+const PROMO = /\b(?:free|no|without|save) (?:shipping|billing|delivery)(?: (?:info|information|details|address(?:es)?))?\b|(?:\(|\bregister ?[-–—]) ?parents?\b\)?$/g;
 // In order: the caption's subject, what it registers, a trailing shipping/billing, a possessive or noun phrase, an owner named after of/for or a delimiter.
 const PARTY_PHRASE = new RegExp(`^(?:(?:your|the) )?(?:${PARTY}|${RELATIVE})\\b|^register (?:(?:an?|the|your|my|new) )*(?:${PARTY}|${RELATIVE})\\b|\\b${PARTY}[^a-z]*$|` +
   `${OWNED}|(?:\\b(?:of|for)\\b|[(\\[【/:]|[-–—])\\s*(?:(?:your|the|an?)\\s+)?${RELATIVE}(?:['’]?s)?\\b`);
@@ -113,6 +115,12 @@ const statesOtherOwner = (text) => {
   return PARTY_ALONE.test(textKey(captionSubject(text))) || JP_ALWAYS.test(phrase.replace(/ /g, '')) || OWNED_PHRASE.test(isRegistrationCaption(phrase) ? phrase.replace(PROMO, '') : phrase);
 };
 const titlesOtherParty = (text) => statesOtherOwner(text) || (!isRegistrationCaption(text) && namesOtherParty(text));
+// A page title or a submit button that registers someone else. The name of the site beside it says nothing.
+// A parent may register for themselves, so only what a registration is of counts, or the party that ends its caption.
+const REGISTERS_PARTY = new RegExp(`^(?:register|enroll?|sign[ -]?up) (?:(?:an?|the|your|my|new|another) )*(?!parent account)(?:${ANYONE}|emergency contact)\\b(?! portal)|` +
+  `^(?:child|guardian|spouse) registration\\b|^[おご]?(?:${JP_KIN}|${JP_DESTINATION})(?:様|の方)?(?:情報)?[のを]?(?:新規)?登録`);
+export const registersOther = (text) => normalized(text).split(/ ?[|｜] ?| [-–—] (?=.*['’]s )/).map(captionSubject).some((part) =>
+  REGISTERS_PARTY.test(part) || (isRegistrationCaption(part) && statesOtherOwner(part)));
 const attributeOfOtherParty = (node) => ['name', 'id'].some((name) =>
   PARTY_ATTRIBUTE.test((node.getAttribute(name) || '').replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase()));
 

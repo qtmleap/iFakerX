@@ -1,84 +1,21 @@
 // Which headings around a form name it, which only speak against it, and which belong to something beside it.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import vm from 'node:vm';
-import { JSDOM } from 'jsdom';
 import { fillScanned, scanDocument } from '../extension/analyzer.js';
 import { signupContext } from '../extension/analyzer-signup.js';
 import { buildInlineScript, joinLines } from '../extension/build.js';
 import { buildHmeScripts } from '../experimental/hme/build.mjs';
-import { nameReply } from './helpers/name-reply.js';
+import { ALIAS, EMAIL, FULL_NAME, HME, PROFILE, STANDARD, UNTOUCHED, VALUES, assertUntouched, detect, fillName, open, refusal, runBundle, withUsername } from './helpers/heading-scope.js';
 
-const PROFILE = { kind: 'permission-scoped-https' };
-const ORIGIN = 'https://signup.example.org';
-const ALIAS = 'fixture.alias@icloud.com';
-const FULL_NAME = '山田 太郎';
-const VALUES = { fullName: FULL_NAME, family: '山田', given: '太郎', username: 'taro-abc123', password: 'Zz9!Zz9!Zz9!Zz9!' };
-const HME = new vm.Script(buildHmeScripts({ profile: PROFILE }).inline);
-const STANDARD = new vm.Script(buildInlineScript({ profile: PROFILE }));
 const REGISTRATION = { title: 'Create account', path: '/register' };
 const UNTITLED = { title: 'Acme', path: '/start' };
 const CONTACT_PAGE = { title: 'Contact us', path: '/contact' };
 
 const NAME = '<input id=name autocomplete=name>';
-const EMAIL = '<label>Email<input id=email type=email autocomplete=email></label>';
 const PLAIN = '<input id=password type=password>';
 const NEW = '<input id=password type=password autocomplete=new-password>';
 const form = (fields, title = '') => `<form>${title}${fields}<button>Next</button></form>`;
 const contact = (title = '') => `<form action="/contact">${title}${EMAIL}<textarea name=message></textarea><button>Continue</button></form>`;
-
-function open(context, markup, { title, path }, options = {}) {
-  const dom = new JSDOM(`<!doctype html><title>${title}</title>${markup}`, { url: `${options.origin ?? 'http://localhost:8770'}${path}`, ...options });
-  context.after(() => dom.window.close());
-  return dom;
-}
-const detect = (context, markup, page) => signupContext(open(context, markup, page).window.document);
-function fillName(context, markup, page) {
-  const { document } = open(context, markup, page).window;
-  assert.equal(scanDocument(document).ok, true, markup);
-  fillScanned(document, VALUES);
-  return document.getElementById('name').value;
-}
-
-// Runs a built content script on the page and reports what it wrote and asked.
-async function runBundle(context, script, markup, mode, page) {
-  const dom = open(context, markup, page, { origin: ORIGIN, runScripts: 'outside-only', pretendToBeVisual: true });
-  const { window } = dom;
-  const box = { x: 0, y: 0, top: 0, left: 0, right: 120, bottom: 24, width: 120, height: 24 };
-  window.HTMLElement.prototype.getClientRects = () => [box];
-  window.HTMLElement.prototype.getBoundingClientRect = () => box;
-  const event = { addListener() {}, removeListener() {} };
-  const asked = [], confirmations = [];
-  const connect = ({ name }) => {
-    let deliver;
-    return { onDisconnect: event, disconnect() {}, onMessage: { addListener: listener => { deliver = listener; }, removeListener() {} }, postMessage: message => {
-      const base = { type: 'response', requestId: message.requestId, ok: true };
-      const core = name === 'ifakerx-page-v4';
-      if (!core) asked.push(message.type);
-      const reply = core ? { ...base, protocol: 4, origin: ORIGIN, revision: 'r', documentEpoch: 'core',
-        policy: { origin: ORIGIN, enabled: true, excluded: false, trigger: 'load', mode, autoApproved: mode === 'auto', nameStyle: 'any', fillPassword: false, fillTel: false },
-        ...(message.type === 'name' ? nameReply(message) : {}) } :
-        { ...base, protocol: 1, documentEpoch: 'hme', revision: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', policyRevision: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
-          catalogRevision: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', ...(message.type === 'selected-fill' ? { alias: ALIAS } : {}) };
-      queueMicrotask(() => deliver(reply));
-    } };
-  };
-  window.browser = { i18n: { getUILanguage: () => 'en' }, runtime: { id: 'unit', onMessage: event, getURL: name => `safari-web-extension://unit/${name}`, connect } };
-  window.confirm = message => { confirmations.push(message); return true; };
-  context.after(() => window.dispatchEvent(new window.Event('pagehide')));
-  script.runInContext(dom.getInternalVMContext());
-  for (let turn = 0; turn < 40; turn++) await new Promise(resolve => setImmediate(resolve));
-  return { name: window.document.getElementById('name')?.value ?? '', username: window.document.getElementById('username')?.value ?? '', email: window.document.getElementById('email').value, filled: asked.includes('selected-fill'), confirmations };
-}
-
-const UNTOUCHED = { name: '', username: '', email: '', filled: false, confirmations: [] };
-// The standard build never writes an email, so there a username field shows whether it would have asked to fill the form.
-const withUsername = markup => markup.replace(EMAIL, `<input id=username autocomplete=username>${EMAIL}`);
-async function assertUntouched(context, markup, page) {
-  for (const [name, script, fields] of [['standard', STANDARD, withUsername(markup)], ['hme', HME, markup]]) for (const mode of ['confirm', 'auto']) {
-    assert.deepEqual(await runBundle(context, script, fields, mode, page), UNTOUCHED, `${name} ${mode} ${markup}`);
-  }
-}
 
 const wrapped = (...headings) => fields => `<main><div>${headings.join('')}</div>${form(fields)}</main>`;
 const VETOED = {
@@ -187,7 +124,7 @@ for (const title of ['Register guardian', 'Register your child', '保護者情�
 
 test('a foreign heading beside the form covers it', async context => {
   for (const [label, page] of Object.entries(FOREIGN_PAGES)) {
-    assert.equal(fillName(context, page(NAME + EMAIL + NEW), REGISTRATION), '', label);
+    assert.equal(refusal(context, page(NAME + EMAIL + NEW), REGISTRATION), 'nothing-to-fill', label);
     for (const mode of ['confirm', 'auto']) for (const [name, script] of [['standard', STANDARD], ['hme', HME]]) {
       assert.deepEqual(await runBundle(context, script, page(NAME + EMAIL), mode, REGISTRATION), UNTOUCHED, `${name} ${mode} ${label}`);
     }
@@ -196,7 +133,7 @@ test('a foreign heading beside the form covers it', async context => {
 
 test('a foreign heading kept with its title block covers the form', async context => {
   for (const [label, headings] of Object.entries(FOREIGN)) {
-    assert.equal(fillName(context, wrapped(headings)(NAME + EMAIL + NEW), REGISTRATION), '', label);
+    assert.equal(refusal(context, wrapped(headings)(NAME + EMAIL + NEW), REGISTRATION), 'nothing-to-fill', label);
     for (const mode of ['confirm', 'auto']) {
       assert.deepEqual(await runBundle(context, HME, wrapped(headings)(EMAIL), mode, REGISTRATION), UNTOUCHED, `${label} ${mode}`);
     }
@@ -358,13 +295,13 @@ test('the password of someone else is left out without stopping the fill', conte
   }
 });
 
-test('a form that is all about someone else gets no password either', context => {
-  for (const title of ['Register guardian', 'Emergency contact']) {
-    const { document } = open(context, inMain(`<h1>${title}</h1>`)(NAME + EMAIL + NEW), REGISTRATION).window;
-    scanDocument(document);
-    assert.deepEqual(fillScanned(document, VALUES, { fillPassword: true }), { ok: false, reason: 'stale', filled: [], skipped: [] }, title);
-    assert.deepEqual(['name', 'password'].map(id => document.getElementById(id).value), ['', ''], title);
+test('a form that is all about someone else gets no password either, and nobody is asked', async context => {
+  for (const title of ['Register guardian', 'Emergency contact', 'Registration (Guardian)']) {
+    const markup = inMain(`<h1>${title}</h1>`)(NAME + EMAIL + NEW);
+    assert.equal(refusal(context, markup, REGISTRATION), 'nothing-to-fill', title);
+    for (const script of [STANDARD, HME]) assert.deepEqual(await runBundle(context, script, markup, 'confirm', REGISTRATION, true), UNTOUCHED, title);
   }
+  assert.equal((await runBundle(context, STANDARD, inMain('<h1>Create an account</h1>')(NAME + EMAIL + NEW), 'confirm', REGISTRATION, true)).confirmations.length, 1);
 });
 
 // Counts the calls of a method while a whole scan reads the page.

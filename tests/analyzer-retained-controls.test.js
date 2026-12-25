@@ -270,7 +270,8 @@ test('a form is covered by its own name and by headings of a container holding i
   for (const [label, [markup, own]] of Object.entries(AROUND)) {
     const { window } = new JSDOM(`<!doctype html>${markup.replace('<button>', `${PASSWORD}<button>`)}`, { url: 'http://localhost:8770/signup' });
     context.after(() => window.close());
-    assert.equal(scanDocument(window.document).ok, true, label);
+    const { ok, reason } = scanDocument(window.document);
+    assert.deepEqual([ok, reason], own ? [true, undefined] : [false, 'nothing-to-fill'], label);
     fillScanned(window.document, { ...VALUES, fullName: '山田 太郎' });
     assert.equal(window.document.getElementById('name').value, own ? '山田 太郎' : '', label);
   }
