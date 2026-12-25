@@ -320,3 +320,34 @@ test('a search named by another element is no other form, and a colon ends the n
   for (const title of ['Acme: Reset password', 'Acme：パスワード再設定']) await assertRefused(context, { title, path: '/start' }, [fields => page(form(fields))]);
   await assertAccepted(context, { title: 'Acme: Create account', path: '/start' }, [fields => page(TITLE, form(fields))]);
 });
+
+test('a note of a change on the account or its data refuses, one of a change later, elsewhere or never does not', async context => {
+  const refused = ['会員情報（パスワード変更）', 'Account (edit)', 'Account (settings)', '登録情報（メールアドレスの変更）', 'Password (forgot?)', 'ログイン情報（ここで変更できます）', '会員情報（パスワードの再設定）', 'Account details (change)', 'アカウント（退会）',
+    'Login details (forgot password? it can be reset here)', 'ログイン情報（パスワードを忘れた場合はこちらで変更できます）', '会員情報（ここで変更できます）', 'ユーザー情報（メールアドレスの変更）', 'Your account (reset password)', 'お手続き（パスワード再設定）', 'お手続き（ログインパスワードの再設定）', 'Help (login password reset)',
+    'ログイン情報（変更はこちら）', 'ログイン情報（ログインできませんか？パスワードの再設定）', 'Your account (you can change it below)'];
+  const idle = ['ログイン情報（変更はマイページから）', 'Login details (editable in your profile)', '会員情報 ※変更がある場合はお問い合わせください', '会員情報（登録後はマイページから変更できます）', 'ログインID（ここでは変更できません）', 'Login ID (cannot be changed here)',
+    'メールアドレス（パスワードを忘れた場合に使用します）', 'Account information (used to recover your account)', 'パスワード（定期的に変更してください）', '会員登録（いつでも退会できます）', 'Create account (log in to update your details)', 'Your details (you can change this after signing up)', 'Your details (you can edit these in settings)', 'ログイン情報（設定）'];
+  const captioned = [text => fields => page(TITLE, form(fields, `<h2>${text}</h2>`)), text => fields => page(TITLE, form(`<fieldset><legend>${text}</legend>${fields}</fieldset>`))];
+  for (const [texts, ok] of [[refused, false], [idle, true]]) for (const text of texts) for (const layout of captioned) {
+    assert.equal(detect(context, layout(text)(EMAIL + NEW), REGISTRATION).ok, ok, text);
+  }
+  for (const text of refused) assert.equal(detect(context, page(form(EMAIL + NEW)), { title: `Acme | ${text}`, path: '/start' }).ok, false, text);
+  await assertRefused(context, REGISTRATION, refused.slice(0, 6).map(captioned[0]));
+  await assertAccepted(context, UNTITLED, idle.slice(0, 3).map(captioned[0]));
+});
+
+test('a control that takes no data does not stand before the heading of the fields behind the form', async context => {
+  const behind = (inside, heading) => fields => page(`<form id=f>${inside}</form>`, `<section><h2>${heading}</h2>${fields.replace(/<\/?label>|Email/g, '').replaceAll('<input', '<input form=f')}<button form=f>Next</button></section>`);
+  const email = '<input id=email type=email autocomplete=email>', username = '<input id=username autocomplete=username>';
+  const idle = ['<input readonly value=123>', '<select><option>1</option></select>', '<input type=checkbox>', '<input disabled>', '<input type=search>', '<input type=radio>', '<input inert>'];
+  for (const [index, inside] of idle.entries()) {
+    assert.equal(detect(context, behind(inside, 'Reset password')(email + NEW), REGISTRATION).ok, false, inside);
+    assert.equal(detect(context, behind(inside, 'Your details')(email + NEW), REGISTRATION).ok, true, inside);
+    if (index > 1) continue;
+    await assertUntouched(context, behind(inside, 'Reset password')(username + email), REGISTRATION);
+    assert.equal((await runBundle(context, HME, behind(inside, 'Your details')(email), 'auto', REGISTRATION)).email, ALIAS, inside);
+    assert.equal((await runBundle(context, STANDARD, behind(inside, 'Your details')(username + email), 'confirm', REGISTRATION)).confirmations.length, 1, inside);
+  }
+  // Fields of the form before the heading leave it to what follows.
+  assert.equal(detect(context, page(TITLE, `<form id=f>${EMAIL}${NEW}<button>Next</button></form>`, '<h2>Reset password</h2><input form=f name=other>'), REGISTRATION).ok, true);
+});

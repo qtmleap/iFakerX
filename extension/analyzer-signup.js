@@ -1,5 +1,5 @@
-import { CONTROLS, HEADINGS, NAV_FOOTER, advertises, applicableForm, callTexts, captionSubject, formHeadings, hiddenReason, imagesOf, ineligibleReason, isAside, isField,
-  isLinked, isRegistrationAction, isStepCaption, isTitle, joined, labelledNames, lastingTitles, legends, memo, normalized, opens, precedes, readPage, registers, registrationText } from './analyzer-headings.js';
+import { CONTROLS, HEADINGS, NAV_FOOTER, NOTE, PART_CAPTION, advertises, applicableForm, callTexts, captionSubject, formHeadings, hiddenReason, imagesOf, ineligibleReason, isAside, isData, isField,
+  isIdleNote, isLinked, isRegistrationAction, isStepCaption, isTitle, joined, labelledNames, lastingTitles, legends, memo, normalized, opens, precedes, readPage, registers, registrationText } from './analyzer-headings.js';
 import { autocompleteTokens, controlIneligibleReason, isScoped, labelTexts, registersOther, resolveRole, tails, textKey } from './analyzer-roles.js';
 import { controlFits, hintConstraint } from './analyzer-values.js';
 
@@ -19,21 +19,26 @@ export function passwordSignals(form) {
 // What is done to login data or an account that exists. An advice not to forget it is no recovery.
 const JP_CHANGE = '変更|編集|更新|再[設発登作通取]|リセット|忘れ(?!な|ず)|削除|解除|退会';
 const CHANGE = '(?:reset|chang|updat|edit|recover|forgot|delet)';
-const CHANGES = new RegExp(`${JP_CHANGE}|\\b${CHANGE}`);
-// A note that something may be done later, or can or cannot be done at all, asks for nothing.
-const LATER = /(?:後|あと)(?:から|で)|(?:変更|編集|更新)(?:不?可|.{0,5}(?:でき|出来))|\blater\b|any ?time|\bcan(?:not| not|['’]t)? be\b/;
+const CHANGES = new RegExp(`${JP_CHANGE}|\\b${CHANGE}|^(?:settings|preferences|security)$`);
 const NEGATIVE = new RegExp('^(?:(?:log|sign)[ -]?in\\b(?! (?:details|info|credentials|id\\b)(?!.*\\b' + CHANGE + '))|ログイン(?! ?(?:情報|id|用|パスワード)(?!.*(?:' + JP_CHANGE + ')))|' +
   '(?:reset|change|update|edit|recover|forgot(?:ten)?)(?: (?!password)[\\w-]+){0,3} (?:password\\b|(?:log|sign)[ -]?in (?:details|info|credentials|id\\b))|create (?:a |your )?new password\\b|password (?:reset|recovery|change)\\b|' +
   '(?:新しい|(?:メールアドレス|id)[・と/])?パスワード[のを]?(?:再[設発登作通取]|変更|リセット|お?忘れ(?!な|ず))|新しいパスワード[のを](?:設定|入力|登録)|お?支払[いう]|決済|購入手続き|checkout\\b|payment\\b|pay now\\b|' +
   'account (?:settings|preferences|security)\\b|(?:edit|update|manage|delete)(?: (?:your|my))? (?:account|profile)\\b|(?:アカウント|会員|メンバー|ユーザー?|プロフィール)(?:登録)?(?:情報|内容)?(?:の?設定|[のを]?(?:編集|変更|更新|削除))|' +
   'ご?(?:登録|お客様|個人)(?:情報|内容)[のを]?ご?(?:編集|変更|更新)|退会の?お?手続)');
 
-// Expects a caption without its step number. A note behind the first words, in brackets or after a mark, only counts when it speaks of a change.
+// Expects a caption without its step number. A note behind the first words only counts when it speaks of a change: with these words, by itself, or
+// on the account or the data they name. A login before something else, as `log in to update`, is none.
 function negativeText(text) {
-  return NEGATIVE.test(joined(text.replace(/(?!^)(?:[([【]([^)\]】]*)[)\]】]?|※(.*))/g, (_, inner, behind) => {
-    const note = inner ?? behind;
-    return CHANGES.test(note) && !LATER.test(note) ? ` ${note} ` : '';
-  })));
+  const notes = [];
+  const whole = text.replace(NOTE, (_, inner, behind) => {
+    const note = captionSubject(inner ?? behind);
+    if (!CHANGES.test(note) || isIdleNote(note)) return '';
+    notes.push(note);
+    return ` ${note} `;
+  });
+  const caption = joined(text.replace(NOTE, '')).replace(/[ *:]+$/, '');
+  return [whole, ...notes.filter((note) => !/^(?:(?:log|sign)[ -]?in (?:to|and|or)|ログイン[し後])/.test(note))].some((part) => NEGATIVE.test(joined(part))) ||
+    (notes.length > 0 && (PART_CAPTION.test(caption) || /^(?:(?:your|my) )?(?:account|password|profile|アカウント|パスワード|プロフィール)$/.test(caption)));
 }
 
 const setsPassword = (text) => /^(?:choose|set(?: up)?|enter|save)(?: (?:a|your|my))? new password\b/.test(text);
@@ -57,8 +62,8 @@ function isMasthead(header, form, cache) {
 // The headings before or in the form, and those the page names it by. Any may speak against a registration, but only a title for one.
 function scopedHeadings(form, page) {
   const cache = { page };
-  // An empty form may only own fields behind it, and what stands before those can speak against it.
-  const start = [...form.elements].find(isField) ?? form;
+  // The fields a form is about may only stand behind it, and what stands before those can speak against it.
+  const fields = [...form.elements].filter(isField), start = fields.find(isData) ?? fields[0] ?? form;
   const before = (heading) => memo(cache, 'before', heading, () => precedes(heading, form, cache));
   const leads = (heading) => {
     if (!before(heading) && !precedes(heading, start, cache)) return false;
