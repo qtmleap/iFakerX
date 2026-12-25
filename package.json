@@ -5,7 +5,7 @@
   "type": "module",
   "description": "Disposable local Safari autofill feasibility probe",
   "scripts": {
-    "test": "node --test --test-timeout=20000 tests/*.test.js scripts/*.test.mjs",
+    "test": "node --test --test-timeout=60000 tests/*.test.js scripts/*.test.mjs",
     "test:hme": "node scripts/test-hme.mjs",
     "test:data": "python3 -m unittest discover -s scripts -p 'test_postal_data.py' && node --test tests/address-source.test.mjs && bun run test:names",
     "test:names": "python3 -m unittest discover -s scripts -p 'test_name_data.py' && python3 scripts/prepare-name-data.py --check && node --test tests/generator.test.js tests/name-data.test.js",

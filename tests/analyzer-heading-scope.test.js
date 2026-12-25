@@ -5,7 +5,7 @@ import vm from 'node:vm';
 import { JSDOM } from 'jsdom';
 import { fillScanned, scanDocument } from '../extension/analyzer.js';
 import { signupContext } from '../extension/analyzer-signup.js';
-import { buildInlineScript } from '../extension/build.js';
+import { buildInlineScript, joinLines } from '../extension/build.js';
 import { buildHmeScripts } from '../experimental/hme/build.mjs';
 import { nameReply } from './helpers/name-reply.js';
 
@@ -148,6 +148,9 @@ for (const title of ['Step 2: Reset password', 'Step 1: Log in', 'Step 2: Paymen
   VETOED[`"${title}"`] = inMain(`<h1>${title}</h1>`);
 }
 
+for (const title of ['会員登録情報の変更', '会員登録内容の変更', '会員情報の更新']) VETOED[`"${title}"`] = inMain(`<h1>${title}</h1>`);
+VETOED['a reset action with a step'] = fields => `<main><h1>Create account</h1><form>${fields}<button>Step 2: Reset password</button></form></main>`;
+
 test('any heading before a form that names another purpose vetoes it', async context => {
   for (const [label, page] of Object.entries(VETOED)) {
     for (const password of [PLAIN, NEW]) {
@@ -178,6 +181,9 @@ const FOREIGN_PAGES = {
 };
 for (const [label, page] of Object.entries(REPEATED)) FOREIGN_PAGES[label] = page(EMERGENCY);
 for (const party of ['Guardian', 'Parent or Guardian', '保護者', '親権者']) FOREIGN_PAGES[`"${party}" beside a brand`] = wrapped('<h2>Acme</h2>', `<h2>${party}</h2>`);
+for (const title of ['Register guardian', 'Register your child', '保護者情報', '新規登録（保護者情報）', '会員登録（保護者氏名）', '会員登録（保護者連絡先）', '会員登録（親権者情報）']) {
+  FOREIGN_PAGES[`"${title}"`] = inMain(`<h1>${title}</h1>`);
+}
 
 test('a foreign heading beside the form covers it', async context => {
   for (const [label, page] of Object.entries(FOREIGN_PAGES)) {
@@ -315,4 +321,72 @@ test('the bundle with the anonymous address holds the heading rules once', () =>
   const { inline } = buildHmeScripts({ profile: PROFILE });
   for (const text of ['const MAIN_LANDMARK = ', 'function formHeadings(', 'function hiddenReason(', 'const ROLE_TEXT = ']) assert.equal(inline.split(text).length, 2, text);
   assert.ok(Buffer.byteLength(inline) <= 250_000 && Buffer.byteLength(buildInlineScript({ profile: PROFILE })) <= 150_000);
+});
+
+const NO_TITLES = ['会員登録がお済みの方', '会員登録のメリット', 'Registration guide', 'Registration terms', 'Sign up now for our newsletter', 'Register for the webinar', 'Register your product', 'Register guardian'];
+test('a text about registering, or a registration of something else, titles no registration and hides no reset', context => {
+  const reset = own => `<main><section>${RESET}</section><section><h2>${own}</h2>${form(EMAIL + NEW)}</section></main>`;
+  for (const title of NO_TITLES) {
+    assert.equal(detect(context, inMain(`<h1>${title}</h1>`)(EMAIL + PLAIN), UNTITLED).ok, false, title);
+    assert.equal(detect(context, reset(title), REGISTRATION).ok, false, title);
+    assert.equal(detect(context, inMain(`<h1>Create an account</h1><h2>${title}</h2>`)(EMAIL + NEW), REGISTRATION).ok, true, `${title} vetoes nothing`);
+  }
+  for (const title of ['Register for an account', 'Register for free', 'Sign up for a free trial', 'Register your email address', 'Registration details', 'Sign up to track your purchases', 'Register to access our courses',
+    'Sign up to manage your devices', 'Sign up for early access to new products', '会員登録情報の入力']) {
+    assert.equal(detect(context, inMain(`<h1>${title}</h1>`)(EMAIL + PLAIN), UNTITLED).ok, true, title);
+    assert.equal(detect(context, reset(title), REGISTRATION).ok, true, title);
+  }
+  assert.equal(fillName(context, inMain('<h1>新規登録（保護者情報不要）</h1>')(NAME + EMAIL + NEW), REGISTRATION), FULL_NAME);
+});
+
+test('a step before the page title is no part of it, and 登録する submits a registration', context => {
+  const { document } = open(context, `<main>${form(EMAIL + NEW)}</main>`, { title: 'Step 2: Reset password', path: '/start' }).window;
+  assert.equal(signupContext(document).ok, false);
+  document.title = 'Step 2: Your details';
+  const { ok, formEvidenceKey } = signupContext(document);
+  assert.deepEqual([ok, JSON.parse(formEvidenceKey).title], [true, 'step 2: your details']);
+  assert.equal(detect(context, `<main><h1>会員登録</h1><form>${EMAIL}${PLAIN}<button>登録する</button></form></main>`, UNTITLED).ok, true);
+});
+
+test('the password of someone else is left out without stopping the fill', context => {
+  const other = '<h2>Guardian</h2><input id=other type=password autocomplete=new-password>';
+  for (const [own, expected] of [['', undefined], [NEW, VALUES.password]]) {
+    const { document } = open(context, inMain('<h1>Create an account</h1>')(NAME + EMAIL + own + other), REGISTRATION).window;
+    assert.deepEqual(scanDocument(document).skipped.map(({ target, reason }) => [target, reason]), [['input#other', 'unsupported']]);
+    assert.equal(fillScanned(document, VALUES, { fillPassword: true }).ok, true);
+    assert.deepEqual(['name', 'password', 'other'].map(id => document.getElementById(id)?.value), [FULL_NAME, expected, '']);
+  }
+});
+
+test('a form that is all about someone else gets no password either', context => {
+  for (const title of ['Register guardian', 'Emergency contact']) {
+    const { document } = open(context, inMain(`<h1>${title}</h1>`)(NAME + EMAIL + NEW), REGISTRATION).window;
+    scanDocument(document);
+    assert.deepEqual(fillScanned(document, VALUES, { fillPassword: true }), { ok: false, reason: 'stale', filled: [], skipped: [] }, title);
+    assert.deepEqual(['name', 'password'].map(id => document.getElementById(id).value), ['', ''], title);
+  }
+});
+
+// Counts the calls of a method while a whole scan reads the page.
+function countDuringScan(context, markup, target, method) {
+  const { window } = open(context, markup, REGISTRATION), object = target(window), original = object[method];
+  let calls = 0;
+  object[method] = function (...args) { calls += 1; return original.apply(this, args); };
+  assert.equal(scanDocument(window.document).ok, true);
+  return calls;
+}
+test('a scan reads styles in proportion to the controls and compares positions in proportion to the forms', context => {
+  const own = NAME + EMAIL + NEW, fields = count => `<h2>Guardian</h2>${'<input autocomplete=tel>'.repeat(count)}`;
+  const [once, twice, thrice] = [20, 40, 60].map(count => countDuringScan(context, inMain('<h1>Create an account</h1>')(own + fields(count)), window => window, 'getComputedStyle'));
+  assert.equal(thrice - twice, twice - once);
+  assert.ok(twice - once <= 20 * 100, `${twice - once}`);
+  const other = '<div><h2>Contact us</h2><form><input type=email><button>Send</button></form></div>';
+  const [few, many] = [10, 40].map(count => countDuringScan(context, `<main><h1>Create an account</h1>${form(own)}${other.repeat(count)}</main>`, window => window.Node.prototype, 'compareDocumentPosition'));
+  // jsdom sorts what it selects, which takes slightly more than linear time.
+  assert.ok(many <= few * 6, `${few} ${many}`);
+});
+
+test('a line with a comment is never joined to the next', () => {
+  for (const comment of ['foo();//bar', 'foo(); //bar', 'foo(//bar', 'foo // bar,']) for (const next of ['baz();', ')', '}', '&& baz']) assert.equal(joinLines([comment, next]), `${comment}\n${next}`);
+  assert.equal(joinLines(['foo(', 'bar,', 'baz', ');', 'qux()']), 'foo(bar,baz);qux()');
 });
