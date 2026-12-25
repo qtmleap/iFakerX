@@ -21,7 +21,7 @@ The gate fails if an exclusion points to a missing file, so the list cannot go s
 
 ## Splitting conventions
 
-- Product modules loaded by the inline and background bundles are listed explicitly in `extension/build.js`; `moduleBundle` strips imports with a regex, so a new module must be added there with its dependencies injected by name. Browser-side modules: `analyzer-roles.js`, `analyzer-split.js`, `analyzer-values.js`, `analyzer-signup.js`, `inline-support.js`, `site-permission-changes.js`, `candidate.js`, `name-candidate.js`.
+- Product modules loaded by the inline and background bundles are listed explicitly in `extension/build.js`; `moduleBundle` strips imports with a regex, so a new module must be added there with its dependencies injected by name. Browser-side modules: `analyzer-headings.js`, `analyzer-roles.js`, `analyzer-split.js`, `analyzer-values.js`, `analyzer-signup.js`, `inline-support.js`, `site-permission-changes.js`, `candidate.js`, `name-candidate.js`.
 - `name-data.js` is bundled into the background only. The page asks for a drawn name with a `name` request (like `address`), then `candidate.js` adds the username suffix, password and birthday locally. `generator.js` joins both halves for tools and tests and is in neither bundle.
 - Test suites are split by feature (`<suite>-<feature>.test.js`). Shared setup lives in `tests/helpers/<suite>.js`, which is not a test entrypoint (`npm test` globs `tests/*.test.js` only).
 - The registration corpus is assembled in `tests/fixtures/registration-corpus.js` from `registration-corpus-{shared,forms,fields,state}.js` and the semantic corpus.

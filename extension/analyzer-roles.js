@@ -1,3 +1,7 @@
+import { CONTROLS, captionSubject, formHeadings, headingRank, hiddenReason, ineligibleReason, isRegistrationCaption, isStepCaption, normalized,
+  precedes } from './analyzer-headings.js';
+export { formHeadings, headingRank, hiddenReason, ineligibleReason };
+
 const ROLE_TEXT = {
   family: '姓 氏 苗字 名字 姓(漢字) lastname familyname surname'.split(' '),
   given: '名 名(漢字) firstname givenname forename'.split(' '),
@@ -94,79 +98,39 @@ const PROMO = /\b(?:free|no|without|save) (?:shipping|billing|delivery)(?: (?:in
 const PARTY_PHRASE = new RegExp(`^(?:(?:your|the) )?(?:${PARTY}|${RELATIVE})\\b|\\b${PARTY}[^a-z]*$|` +
   `${OWNED}|(?:\\b(?:of|for)\\b|[(\\[【/:]|[-–—])\\s*(?:(?:your|the|an?)\\s+)?${RELATIVE}(?:['’]?s)?\\b`);
 const PARTY_ATTRIBUTE = new RegExp(`(?:^|[^a-z0-9])(?:${PARTY}|guardian|parent|spouse|emergency|(?:ship|bill|child)(?:[^a-z0-9]|to))`);
-const REGISTRATION_TITLE = /^(?:新規)?会員登録|^(?:(?:account|member|user) )?(?:sign[ -]?up|create (?:an? |your )?(?:account|profile)|(?:registration|register\b)(?![^(\-–—]*\b(?:shipping|billing|delivery|recipient|address|guardian|parent|child|spouse|emergency)))/;
-const HEADINGS = 'h1, h2, h3, h4, h5, h6, [role=heading]';
 
-const normalized = (text) => String(text || '').normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
-// A step number or marker before a caption is not part of its subject.
-const CAPTION_PREFIX = /^(?:step\s*\d+[:.)]?\s*|\(?\d+[.):]\s*|[*※・]+\s*)/;
 function namesOtherParty(text) {
-  const phrase = normalized(text);
-  return OTHER_PARTY.test(phrase.replace(/ /g, '')) || PARTY_PHRASE.test(phrase.replace(CAPTION_PREFIX, ''));
+  const subject = captionSubject(text);
+  return OTHER_PARTY.test(subject.replace(/ /g, '')) || PARTY_PHRASE.test(subject);
 }
-const titlesOtherParty = (text) => {
+const statesOtherOwner = (text) => {
   const phrase = normalized(text);
-  const registers = REGISTRATION_TITLE.test(phrase.replace(CAPTION_PREFIX, ''));
-  return JP_ALWAYS.test(phrase.replace(/ /g, '')) || OWNED_PHRASE.test(registers ? phrase.replace(PROMO, '') : phrase) ||
-    (!registers && namesOtherParty(phrase));
+  return JP_ALWAYS.test(phrase.replace(/ /g, '')) || OWNED_PHRASE.test(isRegistrationCaption(phrase) ? phrase.replace(PROMO, '') : phrase);
 };
+const titlesOtherParty = (text) => statesOtherOwner(text) || (!isRegistrationCaption(text) && namesOtherParty(text));
 const attributeOfOtherParty = (node) => ['name', 'id'].some((name) =>
   PARTY_ATTRIBUTE.test((node.getAttribute(name) || '').replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase()));
 
-// The form and each ancestor below the body that holds no other eligible form, innermost first.
-function formContainers(form) {
-  const containers = [form];
-  for (let node = form.parentElement; node && !node.matches('body, html') &&
-    [...node.querySelectorAll('form')].every((other) => other === form || ineligibleReason(other)); node = node.parentElement) containers.push(node);
-  return containers;
-}
-
-export const headingRank = (heading) => Number(/^\s*([1-6])\s*$/.exec(heading.getAttribute('aria-level'))?.[1] || /^h([1-6])$/.exec(heading.localName)?.[1] || 2);
-
-// Navigation, footers, site headers, other forms, and asides or sections beside the form do not describe it.
-function apartFrom(node, form) {
-  const [aside, section, header, owner] = ['aside, [role="complementary"]', 'section, article', 'header, [role="banner"]', 'form'].map((selector) => node.closest(selector));
-  const hero = section && !section.querySelector('a, [role=link]') && [...section.querySelectorAll(HEADINGS)].every((h) => headingRank(h) === 1);
-  return !!(node.closest('nav, footer, [role="navigation"], [role="contentinfo"]') || (aside && !aside.contains(form)) ||
-    (section && !section.contains(form) && (form.closest('section, article') || !hero)) ||
-    (header && !header.closest('main, section, article')) || (owner && owner !== form));
-}
-
-// The headings in the form, directly in its ancestors, or in a title block beside that path: one with a single top heading.
-// `includeAllBlocks` adds those of the other blocks, which can speak against the form but not for it.
-export function formHeadings(form, includeAllBlocks = false) {
-  const titleBlocks = new Map();
-  const isTitleBlock = (block) => {
-    const ranks = [...block.querySelectorAll(HEADINGS)].filter((other) => !apartFrom(other, form) && !hiddenReason(other)).map(headingRank);
-    return ranks.filter((rank) => rank === Math.min(...ranks)).length === 1;
-  };
-  return [...formContainers(form).pop().querySelectorAll(HEADINGS)].filter((heading) => {
-    if (form.contains(heading)) return true;
-    if (apartFrom(heading, form)) return false;
-    let block = heading.parentElement;
-    if (includeAllBlocks || block.contains(form)) return true;
-    while (!block.parentElement.contains(form)) block = block.parentElement;
-    if (!titleBlocks.has(block)) titleBlocks.set(block, isTitleBlock(block));
-    return titleBlocks.get(block);
-  });
-}
-
 // A heading covers what follows it, up to the end of the block that holds its fields or the next heading of its rank.
+// One of several top headings in a block may only advertise, so it must name whose data it is. A step caption ends nothing but earlier fields.
 function underForeignHeading(el) {
   const { form } = el;
   if (!form) return false;
-  const scope = formContainers(form).pop();
-  const headings = formHeadings(form);
+  const headings = formHeadings(form, true, true);
   if (!headings.some((heading) => titlesOtherParty(heading.textContent))) return false;
+  const titles = new Set(formHeadings(form, false, true));
+  const endsPart = (heading, index) => !isStepCaption(heading) || (index > 0 &&
+    [...form.querySelectorAll(CONTROLS)].some((control) => precedes(headings[index - 1], control) && precedes(control, heading)));
   let rank = Infinity;
-  for (const heading of headings.reverse()) {
+  for (let index = headings.length - 1; index >= 0; index--) {
+    const heading = headings[index];
     const own = headingRank(heading);
-    if (own >= rank || !(heading.compareDocumentPosition(el) & 4) || hiddenReason(heading)) continue;
+    if (own >= rank || !precedes(heading, el) || hiddenReason(heading)) continue;
     let block = heading.parentElement;
-    while (block !== scope && !block.querySelector('input:not([type=hidden]), select, textarea')) block = block.parentElement;
-    if (!block.contains(el)) continue;
-    if (titlesOtherParty(heading.textContent)) return true;
-    rank = own;
+    while (block && !block.querySelector(CONTROLS)) block = block.parentElement;
+    if (!block?.contains(el)) continue;
+    if ((titles.has(heading) ? titlesOtherParty : statesOtherOwner)(heading.textContent)) return true;
+    if (endsPart(heading, index)) rank = own;
   }
   return false;
 }
@@ -309,20 +273,6 @@ export function resolveRole(el) {
   const emailText = isEmailText(el);
   return { ...resolved, emailLabel: emailText || (isTextInput(el) && isEmailLabel(el.getAttribute('placeholder'))),
     ...(resolved.role === 'username' && (emailText || mentionsEmail(el)) ? { email: true } : {}) };
-}
-
-export function hiddenReason(el) {
-  const win = el.ownerDocument.defaultView;
-  if (el.type === 'hidden' || el.closest('[hidden]')) return 'hidden';
-  for (let node = el; node; node = node.parentElement) if (win.getComputedStyle(node).display === 'none') return 'hidden';
-  const visibility = win.getComputedStyle(el).visibility;
-  if (visibility === 'hidden' || visibility === 'collapse') return 'hidden';
-  return null;
-}
-
-export function ineligibleReason(el) {
-  return hiddenReason(el) || (el.disabled || el.closest('fieldset[disabled]') ? 'disabled' : null) ||
-    (el.readOnly ? 'readonly' : null) || (el.closest('[inert]') ? 'inert' : null);
 }
 
 const OFF_SCREEN = -500;

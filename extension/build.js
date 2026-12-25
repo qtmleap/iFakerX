@@ -19,6 +19,11 @@ function from(moduleName, names) {
   return Object.fromEntries(names.map(name => [name, `${moduleName}.${name}`]));
 }
 
+// The same names taken from the module inside the bundle, which spells each of them once.
+function members(moduleName, names) {
+  return { [`{ ${names.join(', ')} }`]: moduleName };
+}
+
 function locationBundle(profile) {
   if (!['debug-local', 'debug-lan', 'permission-scoped-https'].includes(profile?.kind)) throw new Error('Unknown build profile');
   if (profile.kind === 'permission-scoped-https') return moduleBundle('../release/location-profile.js', ['PROFILE', 'normalizeSiteOrigin', 'isProfileLocation']);
@@ -39,35 +44,38 @@ const gesture = ${moduleBundle('gesture-intent.js', ['createGestureIntentRecorde
 const loadFeatures = () => {
 const generatorCore = ${moduleBundle('generator-core.js', ['randomInt', 'NAME_STYLES', 'DEFAULT_PASSWORD_POLICY', 'normalizePasswordPolicy', 'PASSWORD_LENGTH_RANGE'])};
 const passwordCharacters = ${moduleBundle('password-characters.js', ['PASSWORD_CHARACTERS', 'PRINTABLE_ASCII', 'uniqueCharacters', 'intersectCharacters', 'characterKind', 'characterToken', 'patternCharacterClass'])};
-const passwordPattern = ${moduleBundle('password-pattern.js', ['parsePasswordPattern'], from('passwordCharacters', ['PRINTABLE_ASCII', 'patternCharacterClass']))};
-const passwordRules = ${moduleBundle('password-rules.js', ['parsePasswordRules'], from('passwordCharacters', ['PRINTABLE_ASCII', 'characterKind', 'uniqueCharacters']))};
+const passwordPattern = ${moduleBundle('password-pattern.js', ['parsePasswordPattern'], members('passwordCharacters', ['PRINTABLE_ASCII', 'patternCharacterClass']))};
+const passwordRules = ${moduleBundle('password-rules.js', ['parsePasswordRules'], members('passwordCharacters', ['PRINTABLE_ASCII', 'characterKind', 'uniqueCharacters']))};
 const passwordForm = ${moduleBundle('password-form.js', ['passwordConstraintsFor', 'matchesPasswordConstraints', 'fitsDeclaredPasswordRules', 'generateFormPassword'], {
     ...from('generatorCore', ['normalizePasswordPolicy', 'randomInt', 'PASSWORD_LENGTH_RANGE']),
-    ...from('passwordCharacters', ['PASSWORD_CHARACTERS', 'PRINTABLE_ASCII', 'characterKind', 'intersectCharacters', 'uniqueCharacters']),
+    ...members('passwordCharacters', ['PASSWORD_CHARACTERS', 'PRINTABLE_ASCII', 'characterKind', 'intersectCharacters', 'uniqueCharacters']),
     parsePasswordPattern: 'passwordPattern.parsePasswordPattern', parsePasswordRules: 'passwordRules.parsePasswordRules' })};
 const phoneData = ${moduleBundle('phone-data.js', ['PHONE_DATA'])};
 const phone = ${moduleBundle('phone.js', ['validatePhoneData', 'generatePhoneCandidate', 'isPhoneCandidate'], { PHONE_DATA: 'phoneData.PHONE_DATA', randomInt: 'generatorCore.randomInt' })};
-const analyzerRoles = ${moduleBundle('analyzer-roles.js', ['ADDRESS_ROLES', 'ADDRESS_VALUE_KEYS', 'KANA_ROLES', 'ROLE_ORDER', 'textKey', 'autocompleteTokens', 'autocompleteContext', 'labelTexts', 'resolveRole', 'formHeadings', 'headingRank', 'hiddenReason', 'ineligibleReason', 'controlIneligibleReason', 'describe'])};
+const analyzerHeadings = ${moduleBundle('analyzer-headings.js', ['CONTROLS', 'HEADINGS', 'NAV_FOOTER', 'blockBeside', 'captionSubject', 'formHeadings', 'headingRank', 'hiddenReason', 'ineligibleReason', 'isRegistrationCaption', 'isStepCaption', 'memo', 'normalized', 'precedes', 'registrationText'])};
+const analyzerRoles = ${moduleBundle('analyzer-roles.js', ['ADDRESS_ROLES', 'ADDRESS_VALUE_KEYS', 'KANA_ROLES', 'ROLE_ORDER', 'textKey', 'autocompleteTokens', 'autocompleteContext', 'labelTexts', 'resolveRole', 'hiddenReason', 'controlIneligibleReason', 'describe'],
+    members('analyzerHeadings', ['CONTROLS', 'captionSubject', 'formHeadings', 'headingRank', 'hiddenReason', 'ineligibleReason', 'isRegistrationCaption', 'isStepCaption', 'normalized', 'precedes']))};
 const analyzerSplit = ${moduleBundle('analyzer-split.js', ['splitGroups', 'isWholeSplit', 'isSplitMember', 'findDateOption', 'isEmptyDateSelect', 'datePartValues', 'optionFor', 'validBirthday', 'fitsRange'],
-    from('analyzerRoles', ['autocompleteTokens', 'hiddenReason', 'labelTexts', 'textKey']))};
+    members('analyzerRoles', ['autocompleteTokens', 'hiddenReason', 'labelTexts', 'textKey']))};
 const analyzerValues = ${moduleBundle('analyzer-values.js', ['hintConstraint', 'fitsHint', 'controlFits', 'isEmptyControl', 'findPrefectureOption', 'fitsConstraints', 'buildPlan', 'holdsValue'],
     { isPhoneCandidate: 'phone.isPhoneCandidate', fitsDeclaredPasswordRules: 'passwordForm.fitsDeclaredPasswordRules',
-      ...from('analyzerRoles', ['ADDRESS_ROLES', 'ADDRESS_VALUE_KEYS', 'KANA_ROLES', 'describe']),
-      ...from('analyzerSplit', ['datePartValues', 'findDateOption', 'fitsRange', 'isEmptyDateSelect', 'optionFor', 'validBirthday']) })};
+      ...members('analyzerRoles', ['ADDRESS_ROLES', 'ADDRESS_VALUE_KEYS', 'KANA_ROLES', 'describe']),
+      ...members('analyzerSplit', ['datePartValues', 'findDateOption', 'fitsRange', 'isEmptyDateSelect', 'optionFor', 'validBirthday']) })};
 const analyzerSignup = ${moduleBundle('analyzer-signup.js', ['passwordSignals', 'signupContext'],
-    { ...from('analyzerRoles', ['autocompleteTokens', 'controlIneligibleReason', 'formHeadings', 'headingRank', 'hiddenReason', 'ineligibleReason', 'labelTexts', 'resolveRole', 'textKey']), ...from('analyzerValues', ['controlFits', 'hintConstraint']) })};
+    { ...members('analyzerHeadings', ['CONTROLS', 'HEADINGS', 'NAV_FOOTER', 'blockBeside', 'formHeadings', 'headingRank', 'hiddenReason', 'ineligibleReason', 'isStepCaption', 'memo', 'normalized', 'precedes', 'registrationText']),
+      ...members('analyzerRoles', ['autocompleteTokens', 'controlIneligibleReason', 'labelTexts', 'resolveRole', 'textKey']), ...members('analyzerValues', ['controlFits', 'hintConstraint']) })};
 const analyzer = ${moduleBundle('analyzer.js', ['isAllowedLocation', 'inspectDocument', 'scanDocument', 'fillScanned', 'countFillable', 'createAnalyzerSession'],
     { isProfileLocation: 'locationProfile.isProfileLocation', isPhoneCandidate: 'phone.isPhoneCandidate', passwordConstraintsFor: 'passwordForm.passwordConstraintsFor',
-      ...from('analyzerRoles', ['ADDRESS_ROLES', 'ROLE_ORDER', 'autocompleteContext', 'autocompleteTokens', 'describe', 'controlIneligibleReason', 'resolveRole']),
-      ...from('analyzerValues', ['buildPlan', 'controlFits', 'findPrefectureOption', 'fitsConstraints', 'fitsHint', 'holdsValue', 'isEmptyControl']),
-      ...from('analyzerSplit', ['isSplitMember', 'isWholeSplit', 'optionFor', 'splitGroups']),
-      ...from('analyzerSignup', ['passwordSignals', 'signupContext']) })};
+      ...members('analyzerRoles', ['ADDRESS_ROLES', 'ROLE_ORDER', 'autocompleteContext', 'autocompleteTokens', 'describe', 'controlIneligibleReason', 'resolveRole']),
+      ...members('analyzerValues', ['buildPlan', 'controlFits', 'findPrefectureOption', 'fitsConstraints', 'fitsHint', 'holdsValue', 'isEmptyControl']),
+      ...members('analyzerSplit', ['isSplitMember', 'isWholeSplit', 'optionFor', 'splitGroups']),
+      ...members('analyzerSignup', ['passwordSignals', 'signupContext']) })};
 const candidates = ${moduleBundle('candidate.js', ['generatePageCandidate'], {
     ...from('generatorCore', ['randomInt', 'DEFAULT_PASSWORD_POLICY']), generateFormPassword: 'passwordForm.generateFormPassword' })};
 const inlineSupport = ${moduleBundle('inline-support.js', ['INLINE_ADDRESS_ROLES', 'INLINE_NAME_ROLES', 'INLINE_VALUE_KEYS', 'INLINE_CANDIDATE_KEYS', 'changesPageState', 'confirmMessageFor', 'inlinePolicyKey', 'mayRevealForm', 'validPasswordPolicy'],
     { normalizePasswordPolicy: 'generatorCore.normalizePasswordPolicy' })};
 const controllerModule = ${moduleBundle('inline-controller.js', ['createInlineController', 'confirmMessageFor'], { createGestureIntentRecorder: 'gesture.createGestureIntentRecorder', generatePhoneCandidate: 'phone.generatePhoneCandidate', describe: 'analyzerRoles.describe',
-    ...from('inlineSupport', ['INLINE_ADDRESS_ROLES', 'INLINE_NAME_ROLES', 'INLINE_VALUE_KEYS', 'INLINE_CANDIDATE_KEYS', 'changesPageState', 'confirmMessageFor', 'inlinePolicyKey', 'mayRevealForm', 'validPasswordPolicy']) })};
+    ...members('inlineSupport', ['INLINE_ADDRESS_ROLES', 'INLINE_NAME_ROLES', 'INLINE_VALUE_KEYS', 'INLINE_CANDIDATE_KEYS', 'changesPageState', 'confirmMessageFor', 'inlinePolicyKey', 'mayRevealForm', 'validPasswordPolicy']) })};
 return Object.freeze({ analyzer, generateCandidate: candidates.generatePageCandidate, generatePhoneCandidate: phone.generatePhoneCandidate, NAME_STYLES: generatorCore.NAME_STYLES,
   createController: controllerModule.createInlineController });
 };
