@@ -16,9 +16,24 @@ export function passwordSignals(form) {
   return { current, marked, fresh: marked.filter((el) => !isScoped(el)) };
 }
 
-// Expects a caption without its step number. A note behind the first words, in brackets or after a mark, says nothing.
+// What is done to login data or an account that exists. An advice not to forget it is no recovery.
+const JP_CHANGE = '変更|編集|更新|再[設発登作通取]|リセット|忘れ(?!な|ず)|削除|解除|退会';
+const CHANGE = '(?:reset|chang|updat|edit|recover|forgot|delet)';
+const CHANGES = new RegExp(`${JP_CHANGE}|\\b${CHANGE}`);
+// A note that something may be done later, or can or cannot be done at all, asks for nothing.
+const LATER = /(?:後|あと)(?:から|で)|(?:変更|編集|更新)(?:不?可|.{0,5}(?:でき|出来))|\blater\b|any ?time|\bcan(?:not| not|['’]t)? be\b/;
+const NEGATIVE = new RegExp('^(?:(?:log|sign)[ -]?in\\b(?! (?:details|info|credentials|id\\b)(?!.*\\b' + CHANGE + '))|ログイン(?! ?(?:情報|id|用|パスワード)(?!.*(?:' + JP_CHANGE + ')))|' +
+  '(?:reset|change|update|edit|recover|forgot(?:ten)?)(?: (?!password)[\\w-]+){0,3} (?:password\\b|(?:log|sign)[ -]?in (?:details|info|credentials|id\\b))|create (?:a |your )?new password\\b|password (?:reset|recovery|change)\\b|' +
+  '(?:新しい|(?:メールアドレス|id)[・と/])?パスワード[のを]?(?:再[設発登作通取]|変更|リセット|お?忘れ(?!な|ず))|新しいパスワード[のを](?:設定|入力|登録)|お?支払[いう]|決済|購入手続き|checkout\\b|payment\\b|pay now\\b|' +
+  'account (?:settings|preferences|security)\\b|(?:edit|update|manage|delete)(?: (?:your|my))? (?:account|profile)\\b|(?:アカウント|会員|メンバー|ユーザー?|プロフィール)(?:登録)?(?:情報|内容)?(?:の?設定|[のを]?(?:編集|変更|更新|削除))|' +
+  'ご?(?:登録|お客様|個人)(?:情報|内容)[のを]?ご?(?:編集|変更|更新)|退会の?お?手続)');
+
+// Expects a caption without its step number. A note behind the first words, in brackets or after a mark, only counts when it speaks of a change.
 function negativeText(text) {
-  return /^(?:(?:log|sign)[ -]?in\b(?! (?:details|info|credentials|id\b)(?!.*\b(?:reset|chang|updat|edit|recover|forgot|delet)))|ログイン(?! ?(?:情報|id|用|パスワード)(?!.*(?:変更|編集|更新|再[設発登作通取]|リセット|忘れ|削除|解除|退会)))|(?:reset|change|update|edit|recover|forgot(?:ten)?)(?: (?!password)\w+){0,3} (?:password\b|(?:log|sign)[ -]?in (?:details|info|credentials|id\b))|create (?:a |your )?new password\b|password (?:reset|recovery|change)\b|(?:新しい|(?:メールアドレス|id)[・と/])?パスワード[のを]?(?:再[設発登作通取]|変更|リセット)|新しいパスワード[のを](?:設定|入力|登録)|お?支払[いう]|決済|購入手続き|checkout\b|payment\b|pay now\b|account (?:settings|preferences|security)\b|(?:edit|update|manage|delete)(?: (?:your|my))? (?:account|profile)\b|(?:アカウント|会員|メンバー|ユーザー?|プロフィール)(?:登録)?(?:情報|内容)?(?:の?設定|[のを]?(?:編集|変更|更新|削除))|ご?(?:登録|お客様|個人)(?:情報|内容)[のを]?ご?(?:編集|変更|更新)|退会の?お?手続)/.test(joined(text.replace(/(?!^)(?:[([【][^)\]】]*[)\]】]?|※.*)/g, '')));
+  return NEGATIVE.test(joined(text.replace(/(?!^)(?:[([【]([^)\]】]*)[)\]】]?|※(.*))/g, (_, inner, behind) => {
+    const note = inner ?? behind;
+    return CHANGES.test(note) && !LATER.test(note) ? ` ${note} ` : '';
+  })));
 }
 
 const setsPassword = (text) => /^(?:choose|set(?: up)?|enter|save)(?: (?:a|your|my))? new password\b/.test(text);

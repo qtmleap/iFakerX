@@ -1,4 +1,4 @@
-import { PLACE, callTexts, captionSubject, fieldsIn, formHeadings, hasFields, headingRank, hiddenReason, ineligibleReason, isPartCaption, isRegistrationCaption,
+import { PLACE, callTexts, captionSubject, fieldsIn, formHeadings, hasFields, hasWords, headingRank, hiddenReason, ineligibleReason, isPartCaption, isRegistrationCaption,
   isStepCaption, joined, labelledNames, legends, normalized, precedes, readPage, takesData } from './analyzer-headings.js';
 export { formHeadings, headingRank, hiddenReason, ineligibleReason };
 
@@ -44,15 +44,16 @@ const HYPHEN = 'ハイフン(?:なし|無し|不要)';
 const FORMAT_NOTE = new RegExp(`^(?:${NEED}[・、,/]?)?(?:全角(カタカナ|カナ|フリガナ|ひらがな|ふりがな|かな|漢字)?|半角(?:英数字?|英字|数字)?(?:[・、,/]?${HYPHEN})?|${HYPHEN})` +
   `(?:で)?(?:入力|のみ)?(?:[・、,/]?${NEED})?$`);
 const SCRIPTS = { カタカナ: '(カナ)', カナ: '(カナ)', フリガナ: '(カナ)', ひらがな: '(ふりがな)', ふりがな: '(ふりがな)', かな: '(ふりがな)', 漢字: '(漢字)' };
+// Only for text whose spaces are collapsed, as it looks for the end of each run of them from every space.
 const NECESSITY = /[(\[【]?\s*(必須|任意|required|optional)\s*[)\]】]?/g;
 export function textKey(text) {
-  return String(text || '').normalize('NFKC').toLowerCase()
+  return String(text || '').normalize('NFKC').toLowerCase().replace(/\s+/g, '')
     .replace(/[(\[【]([^()[\]【】]*)[)\]】]/g, (whole, note) => {
-      const match = FORMAT_NOTE.exec(note.replace(/[*※\s]/g, ''));
+      const match = FORMAT_NOTE.exec(note.replace(/[*※]/g, ''));
       return match ? SCRIPTS[match[1]] || '' : whole;
     })
     .replace(NECESSITY, '')
-    .replace(/[*＊※:：\s]/g, '');
+    .replace(/[*＊※:：]/g, '');
 }
 const TEXT_INDEX = new Map(Object.entries(ROLE_TEXT).flatMap(([role, texts]) => texts.map((text) => [textKey(text), role])));
 const HALF_WIDTH_ROLES = ['username', 'postal', 'tel'];
@@ -98,8 +99,13 @@ const DETERMINERS = '(?:(?:an?|the|your|my|new|another) )*';
 const OWNED = `\\b${ANYONE}(?:['’]?s)? ${PARTY_NOUN}\\b|\\bemergency[- ]contacts?\\b`;
 // Stated ownership, which a registration title does not override: any possessive, or a party that ends it after a delimiter.
 const OWNED_PHRASE = new RegExp(`${OWNED}|\\b${ANYONE}['’]s\\b|[-–—:(/] ?${ANYONE}s?(?: ?(?:and|or|&|/) ?${ANYONE}s?)?[ *]*(?:[()]|$)`);
-// A registration title may offer or waive these without asking for them, say that a parent registers: `Register (Parent)`, or name a place: `for Children's Hospital`.
-const PROMO = new RegExp(`\\b(?:free|no|without|save) (?:shipping|billing|delivery)(?: (?:info|information|details|address(?:es)?))?\\b|(?:\\(|\\bregister ?[-–—]) ?parents?\\b\\)?$|(?:\\bfor|[-–—]) (?:the )?${PLACE}`, 'g');
+// A possessive with what belongs to its owner, which speaks of someone else wherever a registration names it.
+const OWNED_DATA = new RegExp(`\\b${ANYONE}(?:['’]s|s['’]) (?:\\w+ )?(?:${PARTY_NOUN}|accounts?|profiles?|date|birth|login)\\b`);
+const REGISTERING = /\b(?:regist(?:er|ration)|sign[ -]?up|enroll?(?:ment)?|create (?:[\w-]+ ){0,3}(?:account|profile))\b/;
+// The name of a place for children, with or without a brand or a city before it, is no owner.
+const PLACES = new RegExp(PLACE, 'g');
+// A registration title may offer or waive these without asking for them, or say that a parent registers: `Register (Parent)`.
+const PROMO = new RegExp(`\\b(?:free|no|without|save) (?:shipping|billing|delivery)(?: (?:info|information|details|address(?:es)?))?\\b|(?:\\(|\\bregister ?[-–—]) ?parents?\\b\\)?$`, 'g');
 // In order: the caption's subject, what it registers, a trailing shipping/billing, a possessive or noun phrase, an owner named after of/for or a delimiter.
 const PARTY_PHRASE = new RegExp(`^(?:(?:your|the) )?${ANYONE}\\b|^register ${DETERMINERS}${ANYONE}\\b|\\b${PARTY}[^a-z]*$|` +
   `${OWNED}|(?:\\b(?:of|for)\\b|[(\\[【/:]|[-–—])\\s*(?:(?:your|the|an?)\\s+)?${RELATIVE}(?:['’]?s)?\\b`);
@@ -110,7 +116,7 @@ const KIN = `(?:(?:legal)?guardian|parent|child(?:ren)?|spouse|recipient)s?(?:['
 const PARTY_ALONE = new RegExp(`^(?:your|the)?(?:${KIN})(?:(?:and|or|または|もしくは|及び|[/&・,、とか])(?:${KIN}))*$`);
 
 function namesOtherParty(text) {
-  const subject = captionSubject(text);
+  const subject = captionSubject(text).replace(PLACES, '');
   return OTHER_PARTY.test(subject.replace(/ /g, '')) || PARTY_PHRASE.test(subject);
 }
 // A registration of someone else, in a heading, a page title or a submit button.
@@ -121,19 +127,27 @@ const REGISTERS_PARTY = new RegExp(`^(?:register|enroll?|sign[ -]?up) ${DETERMIN
   `^(?:regist(?:er|ration)|enroll?|sign[ -]?up|create ${DETERMINERS}(?:free )?account) for (?:(?:the )?${WARD}\\b(?!['’])|(?:(?:an?|your|my|new|another) )+${WARD}\\b)(?! (?:portal|care))|` +
   `^[おご]?(?:${JP_KIN}|${JP_DESTINATION})${JP_FOR}(?:情報)?[のを]?(?:(?:新規|会員)*登録|(?:新規|無料)*アカウント[のを]?(?:新規)?(?:登録|作成))(?!は?不要)`);
 const ownsFields = (text) => {
-  const phrase = joined(text), subject = captionSubject(phrase);
+  const phrase = joined(text).replace(PLACES, ''), subject = captionSubject(phrase);
   return REGISTERS_PARTY.test(subject) || PARTY_ALONE.test(textKey(subject)) || JP_ALWAYS.test(phrase.replace(/ /g, '')) || OWNED_PHRASE.test(isRegistrationCaption(phrase) ? phrase.replace(PROMO, '') : phrase);
 };
-const SITE_NAME = new RegExp(` ?\\| ?| [-–—] (?=[^|–—-]*(?<!\\b${ANYONE})['’]s (?!${PARTY_NOUN}\\b))`);
-// A title from each of its parts on, for the name of a site before it.
-export const tails = (text, delimiter) => text.split(delimiter).map((_, index, parts) => captionSubject(parts.slice(index).join(' - ')));
-// The name of the site beside it says nothing, before or behind it. Only the start of a title is read.
-export const registersOther = (text) => joined(text).slice(0, 512).split(SITE_NAME).flatMap((part) => tails(part, / ?: ?| [-–—/] /))
-  .some((part) => REGISTERS_PARTY.test(part) || (isRegistrationCaption(part) && ownsFields(part)));
+const SITE_NAME = new RegExp(` ?\\| ?| [-–—] (?=[^|–—:-]*(?<!\\b${ANYONE})['’]s (?!${PARTY_NOUN}\\b))`);
+// A title from each of its parts on, for the name of a site before it. Only the start of a title is read, as each part repeats the rest.
+const TITLE_LENGTH = 512;
+export const tails = (text, delimiter) => text.slice(0, TITLE_LENGTH).split(delimiter).map((_, index, parts) => captionSubject(parts.slice(index).join(' - ')));
+// The name of the site beside it says nothing, before or behind it.
+export function registersOther(text) {
+  const title = joined(text).slice(0, TITLE_LENGTH).replace(PLACES, '');
+  return (REGISTERING.test(title) && OWNED_DATA.test(title)) || title.split(SITE_NAME).flatMap((part) => tails(part, / ?: ?| [-–—/] /))
+    .some((part) => REGISTERS_PARTY.test(part) || (isRegistrationCaption(part) && ownsFields(part)));
+}
 const statesOtherOwner = (text) => registersOther(text) || ownsFields(text);
 const titlesOtherParty = (text) => statesOtherOwner(text) || (!isRegistrationCaption(text) && namesOtherParty(text));
 const attributeOfOtherParty = (node) => ['name', 'id'].some((name) =>
   PARTY_ATTRIBUTE.test((node.getAttribute(name) || '').replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase()));
+
+// The name or logo of a site, which often tells what it sells: a heading that links to a page or has no words of its own. It must state an owner.
+const PAGE_LINK = 'a[href]:not([href^="#"])';
+const isBrand = (heading) => !hasWords(heading.textContent) || !!(heading.closest(PAGE_LINK) || heading.querySelector(PAGE_LINK));
 
 // The headings that may cover fields of the form, last first, each with the block that holds its fields, or none when no heading is foreign.
 // One of several top headings in a block may only advertise, so it must name whose data it is. A caption of a step or a part ends nothing but earlier fields.
@@ -147,7 +161,7 @@ function headingParts(form) {
   const parts = headings.map((heading, index) => {
     let block = ineligibleReason(heading) ? null : heading.parentElement;
     while (block && !(form.contains(block) ? hasFields : takesData)(block, cache)) block = block.parentElement;
-    return block && { heading, block, rank: headingRank(heading), foreign: callTexts(heading).some(titles.has(heading) ? titlesOtherParty : statesOtherOwner),
+    return block && { heading, block, rank: headingRank(heading), foreign: callTexts(heading).some(titles.has(heading) && !isBrand(heading) ? titlesOtherParty : statesOtherOwner),
       ends: !(isStepCaption(heading) || isPartCaption(heading)) || (index > 0 && fields.some((control) => precedes(headings[index - 1], control, cache) && precedes(control, heading, cache))) };
   });
   return { cache, parts: parts.filter(Boolean).reverse() };
@@ -177,7 +191,7 @@ function belongsToOtherParty(el, scan) {
   for (let node = el.parentElement; node && node !== el.form; node = node.parentElement) {
     const caption = node.localName === 'tr' ? node.querySelector(':scope > th') :
       node.localName === 'dd' ? node.previousElementSibling : node.querySelector(':scope > legend');
-    if ([...labelTexts(node, false), caption?.textContent].some(titlesOtherParty)) return true;
+    if ([...labelTexts(node, false), ...(caption ? callTexts(caption) : [])].some(titlesOtherParty)) return true;
     if (node.localName === 'fieldset' && attributeOfOtherParty(node)) return true;
   }
   return underForeignHeading(el, scan);
@@ -237,7 +251,7 @@ const USER_NAME = /user ?name|user ?id|ユーザー? ?(?:名|id)/;
 // A login ID is another identity too, but `ログインID（メールアドレス）` still asks for the address.
 export const USERNAME_TEXT = new RegExp(`${USER_NAME.source}|login ?id|ログイン ?id`);
 export const ALTERNATIVE_TEXT = /\bor\b|\/|または|もしくは/;
-export const unmarked = (text) => text.replace(NECESSITY, ' ').replace(/^[\s*※:・]+/, '');
+export const unmarked = (text) => text.replace(/\s+/g, ' ').replace(NECESSITY, ' ').replace(/^[\s*※:・]+/, '');
 
 // A bracketed note after the address's own name explains it, unless the note offers something else.
 const PURPOSE_NOTE = /^((?:e-?mail(?: address)?|メールアドレス|電子メール) ?)[(\[【]([^)\]】]*)[)\]】]/;

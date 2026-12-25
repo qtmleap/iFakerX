@@ -160,3 +160,88 @@ test('a selected switch is no offer in any case of its state', async context => 
   await assertAccepted(context, UNTITLED, ['aria-selected=TRUE', 'aria-pressed=True'].map(beside), 2);
   assert.equal(detect(context, beside('aria-pressed=FALSE')(EMAIL + PLAIN), UNTITLED).ok, false);
 });
+
+test('the possessive of someone else is known in any place of a registration title', async context => {
+  const others = ["Registration of your child's account", "Registration for Children's accounts", "Create account for Child's profile", "Registration | Child's account", "Registration - Child's account: Macy's Kids",
+    "Registration - Child's full name: Macy's Kids", "Registration - Your children's hospital records", "Registration - Children's clinic number", "Register your child at Boston Children's Hospital"];
+  await assertForeign(context, REGISTRATION, others.map(text => titled(text)));
+  for (const text of others) {
+    assert.equal(detect(context, page(TITLE, form(EMAIL + NEW)), { title: text, path: '/register' }).ok, false, text);
+    assert.equal(detect(context, titled('Create an account', text)(EMAIL + NEW), REGISTRATION).ok, false, text);
+  }
+  for (const title of [others[0], others[3], others[4]]) await assertRefused(context, { title, path: '/register' }, [fields => page(TITLE, form(fields))]);
+});
+
+test('a place for children owns nothing with a city before it, behind a colon or above the registration', async context => {
+  const own = ["Create account - Boston Children's Hospital", "Sign Up - Nationwide Children's Hospital", "Create account - St. Jude Children's Hospital", "Create account: Children's Hospital",
+    "Registration for Children's Hospital", "Create account - Children's Hospital of Philadelphia"];
+  await assertAccepted(context, UNTITLED, own.map(text => titled(text)));
+  for (const text of own) assert.equal(fillName(context, titled('Create an account', text)(NAME + EMAIL + PLAIN), { title: text, path: '/register' }), FULL_NAME, text);
+  await assertAccepted(context, UNTITLED, [fields => page("<h1>Children's Hospital</h1>", form(fields, '<h2>Create an account</h2>'))]);
+});
+
+test('the logo of a site owns no fields, but a heading by an image may', async context => {
+  const logos = ['<h1><a href="/"><img alt="ベビー・子ども服の通販 ミキ"></a></h1>', '<h1><a href="https://example.com/"><img alt="The Children\'s Place"></a></h1>', '<h1><a href="/"><img alt="家族で楽しむ キャンプ用品"></a></h1>',
+    '<h1 aria-label="子ども服のミキ"></h1>', '<h1><a href="/">子ども服のミキ</a></h1>', '<a href="/"><h1>子ども服のミキ</h1></a>'];
+  await assertAccepted(context, UNTITLED, logos.map(logo => fields => page(logo, form(fields, '<h2>Create an account</h2>'))), 2);
+  const stated = ['<h1><img alt="Emergency contact"></h1>', '<h1><img alt="Register your child"></h1>', '<h1><a href="/"><img alt="Shipping address"></a></h1>', '<h1>Recipient <a href="#to">#</a></h1>'];
+  await assertForeign(context, REGISTRATION, stated.map(heading => fields => page(heading, form(fields))));
+  await assertRefused(context, REGISTRATION, [fields => page('<h1 aria-label="パスワード再設定"></h1>', form(fields))]);
+});
+
+test('a caption of a part is known by its accessible names, in pieces and for login or contact data', async context => {
+  const parts = ['<h2><img alt="Your details"></h2>', '<h2 aria-label="Your details">→</h2>', '<h2><span>基本</span> <span>情報</span></h2>', '<h2>Login details</h2>', '<h2>Log-in info</h2>', '<h2>Your sign in details</h2>', '<h2>Contact details</h2>',
+    '<h2><img alt="Step 1 of 2"></h2>'];
+  await assertForeign(context, REGISTRATION, parts.map(part => fields => page('<h2>Register your child</h2>', form(fields, part))), 3);
+  await assertAccepted(context, UNTITLED, parts.map(part => fields => page('<h2>Create an account</h2>', form(fields, part))));
+  // The name of an image beside words does not make them a step.
+  await assertRefused(context, UNTITLED, [fields => page('<h2>Create an account</h2>', form(fields, '<h2><img alt="Step 1">Contact us</h2>').replace(NEW, PLAIN))]);
+});
+
+test('the legend of a group in the form protects its fields by its accessible names, and only those', async context => {
+  for (const legend of ['<legend><img alt="Emergency contact"></legend>', '<legend aria-label="Guardian"><svg></svg></legend>']) {
+    const layout = fields => page(TITLE, form(`${fields}<fieldset>${legend}<input id=other autocomplete=tel></fieldset>`));
+    await assertAccepted(context, UNTITLED, [layout]);
+    const { document } = open(context, layout(NAME + EMAIL + NEW), REGISTRATION).window;
+    assert.deepEqual(scanDocument(document).skipped.map(({ target, reason }) => [target, reason]), [['input#other', 'unsupported']], legend);
+    await assertForeign(context, REGISTRATION, [fields => page(TITLE, form(`<fieldset>${legend}${fields}</fieldset>`))]);
+  }
+});
+
+test('a section with the fields of an empty form elsewhere speaks for that form', async context => {
+  const email = '<input id=email type=email autocomplete=email>', button = '<button form=f>Next</button>';
+  const behind = (tag, heading) => fields => `<form id=f></form><${tag}>${heading}${owned(fields)}${button}</${tag}>`;
+  for (const tag of ['section', 'article']) {
+    assert.equal(detect(context, page(behind(tag, '<h2>Reset password</h2>')(email + NEW)), REGISTRATION).ok, false, tag);
+    assert.equal(detect(context, page(`<section>${TITLE}<form id=f></form></section>`, behind(tag, '<h2>Reset password</h2>')(email + NEW).slice(20)), REGISTRATION).ok, false, `${tag} beside a title`);
+    assert.equal(refusal(context, page(behind(tag, '<h2>Emergency contact</h2>')(NAME + email + NEW)), REGISTRATION), 'nothing-to-fill', tag);
+    assert.equal(fillName(context, page(behind(tag, '<h2>Your details</h2>')(NAME + email + NEW)), REGISTRATION), FULL_NAME, tag);
+    await assertUntouched(context, page(behind(tag, '<h2>Reset password</h2>')(`<input id=username autocomplete=username>${email}`)), REGISTRATION);
+    const other = `<${tag}><h2>Reset password</h2><form><input type=email><button>Send</button></form></${tag}>`;
+    await assertAccepted(context, UNTITLED, [fields => page(other, `<div>${TITLE}${form(fields)}</div>`)]);
+  }
+});
+
+test('an empty form with its fields behind it takes the headings before it', async context => {
+  const reset = '<h1>Reset password</h1><form id=f></form><input form=f type=email><button form=f>Send</button>';
+  await assertAccepted(context, UNTITLED, [fields => page(reset, `<div>${TITLE}${form(fields)}</div>`)]);
+  await assertRefused(context, REGISTRATION, [fields => page(reset.replace('type=email', 'type=search'), `<div>${TITLE}${form(fields)}</div>`)]);
+});
+
+test('a note in brackets that speaks of a recovery or a change counts, unless it is about later', async context => {
+  const refused = ['ログイン情報（変更）', 'Login details (reset password)', 'Login details (change)', 'ログイン情報（再設定）', '会員情報（変更）', '登録情報（編集）', 'パスワード（再設定）', 'ログインID（メールアドレス）の変更', 'ログイン情報 ※変更',
+    'パスワードをお忘れの方', 'パスワードを忘れた方', 'パスワードを忘れた場合', 'Reset your sign-in password', 'Login details (forgot password? you can reset it here)'];
+  await assertRefused(context, REGISTRATION, refused.map(text => titled(text)), 2);
+  const notes = ['ログイン情報（後から変更できます）', 'Login details (you can change these later)', 'ログイン情報（必須）', 'ログインID（登録後は変更できません）', 'ログインID（変更不可）', 'Login ID (cannot be changed)', 'パスワード（忘れないようにメモしてください）'];
+  await assertAccepted(context, UNTITLED, notes.map(note => fields => page(TITLE, form(fields, `<h2>${note}</h2>`))), 2);
+});
+
+test('long runs of spaces and titles of many parts are read quickly', context => {
+  const spaces = ' '.repeat(8000), filled = page(TITLE, form(`${EMAIL}${NEW}<label>Note${spaces}x<input></label>`, `<h2>Welcome${spaces}x</h2>`));
+  for (const [markup, title] of [[filled, 'Create account'], [page(TITLE, form(EMAIL + NEW)), `Acme${' : a'.repeat(20000)}`]]) {
+    const { document } = open(context, markup, { title, path: '/register' }).window;
+    const start = performance.now();
+    assert.equal(scanDocument(document).ok, true);
+    assert.ok(performance.now() - start < 700, `${performance.now() - start} ms`);
+  }
+});
