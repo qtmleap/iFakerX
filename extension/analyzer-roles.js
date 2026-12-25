@@ -9,10 +9,7 @@ const ROLE_TEXT = {
   fullKana: ('フリガナ ふりがな カナ 氏名(フリガナ) 氏名(ふりがな) 氏名(カナ) お名前(フリガナ) お名前(ふりがな) お名前(カナ) フリガナ(カナ) ふりがな(ふりがな) fullnamekana ' +
     'furigana kana').split(' '),
   username: 'ユーザー名 ユーザ名 ユーザーid ユーザid ログインid username userid loginid'.split(' '),
-  postal: ['郵便番号', '〒'],
-  prefecture: ['都道府県'],
-  city: ['市区町村'],
-  town: '町名 町域 大字'.split(' '),
+  postal: ['郵便番号', '〒'], prefecture: ['都道府県'], city: ['市区町村'], town: '町名 町域 大字'.split(' '),
   tel: '電話番号 お電話番号 携帯電話番号 携帯番号 携帯電話 tel'.split(' '),
   unsupported: '住所 住所1 住所2 ご住所 ご住所1 ご住所2'.split(' '),
 };
@@ -41,9 +38,7 @@ const HYPHEN = 'ハイフン(?:なし|無し|不要)';
 const FORMAT_NOTE = new RegExp(`^(?:${NEED}[・、,/]?)?(?:全角(カタカナ|カナ|フリガナ|ひらがな|ふりがな|かな|漢字)?|半角(?:英数字?|英字|数字)?(?:[・、,/]?${HYPHEN})?|${HYPHEN})` +
   `(?:で)?(?:入力|のみ)?(?:[・、,/]?${NEED})?$`);
 const SCRIPTS = { カタカナ: '(カナ)', カナ: '(カナ)', フリガナ: '(カナ)', ひらがな: '(ふりがな)', ふりがな: '(ふりがな)', かな: '(ふりがな)', 漢字: '(漢字)' };
-
 const NECESSITY = /[(\[【]?\s*(必須|任意|required|optional)\s*[)\]】]?/g;
-
 export function textKey(text) {
   return String(text || '').normalize('NFKC').toLowerCase()
     .replace(/[(\[【]([^()[\]【】]*)[)\]】]/g, (whole, note) => {
@@ -126,26 +121,33 @@ function formContainers(form) {
   return containers;
 }
 
-const headingRank = (heading) => Number(heading.getAttribute('aria-level') || /^h(\d)$/.exec(heading.localName)?.[1] || 2);
+export const headingRank = (heading) => Number(/^\s*([1-6])\s*$/.exec(heading.getAttribute('aria-level'))?.[1] || /^h([1-6])$/.exec(heading.localName)?.[1] || 2);
 
-// Navigation, footers, site headers, other forms and asides beside the form do not describe it.
+// Navigation, footers, site headers, other forms, and asides or sections beside the form do not describe it.
 function apartFrom(node, form) {
-  const [aside, header, owner] = ['aside', 'header', 'form'].map((selector) => node.closest(selector));
-  return !!(node.closest('nav, footer') || (aside && !aside.contains(form)) ||
+  const [aside, section, header, owner] = ['aside, [role="complementary"]', 'section, article', 'header, [role="banner"]', 'form'].map((selector) => node.closest(selector));
+  const hero = section && !section.querySelector('a, [role=link]') && [...section.querySelectorAll(HEADINGS)].every((h) => headingRank(h) === 1);
+  return !!(node.closest('nav, footer, [role="navigation"], [role="contentinfo"]') || (aside && !aside.contains(form)) ||
+    (section && !section.contains(form) && (form.closest('section, article') || !hero)) ||
     (header && !header.closest('main, section, article')) || (owner && owner !== form));
 }
 
-// The headings in the form or directly in its ancestors, and the single top heading of each block beside that path.
-export function formHeadings(form) {
+// The headings in the form, directly in its ancestors, or in a title block beside that path: one with a single top heading.
+// `includeAllBlocks` adds those of the other blocks, which can speak against the form but not for it.
+export function formHeadings(form, includeAllBlocks = false) {
+  const titleBlocks = new Map();
+  const isTitleBlock = (block) => {
+    const ranks = [...block.querySelectorAll(HEADINGS)].filter((other) => !apartFrom(other, form) && !hiddenReason(other)).map(headingRank);
+    return ranks.filter((rank) => rank === Math.min(...ranks)).length === 1;
+  };
   return [...formContainers(form).pop().querySelectorAll(HEADINGS)].filter((heading) => {
     if (form.contains(heading)) return true;
     if (apartFrom(heading, form)) return false;
     let block = heading.parentElement;
-    if (block.contains(form)) return true;
+    if (includeAllBlocks || block.contains(form)) return true;
     while (!block.parentElement.contains(form)) block = block.parentElement;
-    const ranks = [...block.querySelectorAll(HEADINGS)].filter((other) => !apartFrom(other, form) && !hiddenReason(other)).map(headingRank);
-    const top = Math.min(...ranks);
-    return headingRank(heading) === top && ranks.filter((rank) => rank === top).length === 1;
+    if (!titleBlocks.has(block)) titleBlocks.set(block, isTitleBlock(block));
+    return titleBlocks.get(block);
   });
 }
 
@@ -198,13 +200,12 @@ function labelText(node) {
 }
 
 export function labelTexts(el, includePlaceholder = true) {
-  const doc = el.ownerDocument;
   const out = [];
   if (el.labels?.forEach) for (const label of el.labels) out.push(labelText(label));
   const aria = el.getAttribute('aria-label');
   if (aria) out.push(aria);
   const labelledBy = el.getAttribute('aria-labelledby');
-  if (labelledBy) for (const id of labelledBy.split(/\s+/)) { const node = doc.getElementById(id); if (node) out.push(labelText(node)); }
+  if (labelledBy) for (const id of labelledBy.split(/\s+/)) { const node = el.ownerDocument.getElementById(id); if (node) out.push(labelText(node)); }
   const placeholder = el.getAttribute('placeholder');
   if (includePlaceholder && placeholder) out.push(placeholder);
   return out;

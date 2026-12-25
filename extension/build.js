@@ -47,7 +47,7 @@ const passwordForm = ${moduleBundle('password-form.js', ['passwordConstraintsFor
     parsePasswordPattern: 'passwordPattern.parsePasswordPattern', parsePasswordRules: 'passwordRules.parsePasswordRules' })};
 const phoneData = ${moduleBundle('phone-data.js', ['PHONE_DATA'])};
 const phone = ${moduleBundle('phone.js', ['validatePhoneData', 'generatePhoneCandidate', 'isPhoneCandidate'], { PHONE_DATA: 'phoneData.PHONE_DATA', randomInt: 'generatorCore.randomInt' })};
-const analyzerRoles = ${moduleBundle('analyzer-roles.js', ['ADDRESS_ROLES', 'ADDRESS_VALUE_KEYS', 'KANA_ROLES', 'ROLE_ORDER', 'textKey', 'autocompleteTokens', 'autocompleteContext', 'labelTexts', 'resolveRole', 'formHeadings', 'hiddenReason', 'ineligibleReason', 'controlIneligibleReason', 'describe'])};
+const analyzerRoles = ${moduleBundle('analyzer-roles.js', ['ADDRESS_ROLES', 'ADDRESS_VALUE_KEYS', 'KANA_ROLES', 'ROLE_ORDER', 'textKey', 'autocompleteTokens', 'autocompleteContext', 'labelTexts', 'resolveRole', 'formHeadings', 'headingRank', 'hiddenReason', 'ineligibleReason', 'controlIneligibleReason', 'describe'])};
 const analyzerSplit = ${moduleBundle('analyzer-split.js', ['splitGroups', 'isWholeSplit', 'isSplitMember', 'findDateOption', 'isEmptyDateSelect', 'datePartValues', 'optionFor', 'validBirthday', 'fitsRange'],
     from('analyzerRoles', ['autocompleteTokens', 'hiddenReason', 'labelTexts', 'textKey']))};
 const analyzerValues = ${moduleBundle('analyzer-values.js', ['hintConstraint', 'fitsHint', 'controlFits', 'isEmptyControl', 'findPrefectureOption', 'fitsConstraints', 'buildPlan', 'holdsValue'],
@@ -55,7 +55,7 @@ const analyzerValues = ${moduleBundle('analyzer-values.js', ['hintConstraint', '
       ...from('analyzerRoles', ['ADDRESS_ROLES', 'ADDRESS_VALUE_KEYS', 'KANA_ROLES', 'describe']),
       ...from('analyzerSplit', ['datePartValues', 'findDateOption', 'fitsRange', 'isEmptyDateSelect', 'optionFor', 'validBirthday']) })};
 const analyzerSignup = ${moduleBundle('analyzer-signup.js', ['passwordSignals', 'signupContext'],
-    { ...from('analyzerRoles', ['autocompleteTokens', 'controlIneligibleReason', 'formHeadings', 'hiddenReason', 'ineligibleReason', 'labelTexts', 'resolveRole', 'textKey']), ...from('analyzerValues', ['controlFits', 'hintConstraint']) })};
+    { ...from('analyzerRoles', ['autocompleteTokens', 'controlIneligibleReason', 'formHeadings', 'headingRank', 'hiddenReason', 'ineligibleReason', 'labelTexts', 'resolveRole', 'textKey']), ...from('analyzerValues', ['controlFits', 'hintConstraint']) })};
 const analyzer = ${moduleBundle('analyzer.js', ['isAllowedLocation', 'inspectDocument', 'scanDocument', 'fillScanned', 'countFillable', 'createAnalyzerSession'],
     { isProfileLocation: 'locationProfile.isProfileLocation', isPhoneCandidate: 'phone.isPhoneCandidate', passwordConstraintsFor: 'passwordForm.passwordConstraintsFor',
       ...from('analyzerRoles', ['ADDRESS_ROLES', 'ROLE_ORDER', 'autocompleteContext', 'autocompleteTokens', 'describe', 'controlIneligibleReason', 'resolveRole']),

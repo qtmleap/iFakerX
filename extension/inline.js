@@ -652,10 +652,7 @@ givenKana: ('メイ めい 名(カナ) 名(フリガナ) 名(ふりがな) 名�
 fullKana: ('フリガナ ふりがな カナ 氏名(フリガナ) 氏名(ふりがな) 氏名(カナ) お名前(フリガナ) お名前(ふりがな) お名前(カナ) フリガナ(カナ) ふりがな(ふりがな) fullnamekana ' +
 'furigana kana').split(' '),
 username: 'ユーザー名 ユーザ名 ユーザーid ユーザid ログインid username userid loginid'.split(' '),
-postal: ['郵便番号', '〒'],
-prefecture: ['都道府県'],
-city: ['市区町村'],
-town: '町名 町域 大字'.split(' '),
+postal: ['郵便番号', '〒'], prefecture: ['都道府県'], city: ['市区町村'], town: '町名 町域 大字'.split(' '),
 tel: '電話番号 お電話番号 携帯電話番号 携帯番号 携帯電話 tel'.split(' '),
 unsupported: '住所 住所1 住所2 ご住所 ご住所1 ご住所2'.split(' '),
 };
@@ -683,9 +680,7 @@ const HYPHEN = 'ハイフン(?:なし|無し|不要)';
 const FORMAT_NOTE = new RegExp(`^(?:${NEED}[・、,/]?)?(?:全角(カタカナ|カナ|フリガナ|ひらがな|ふりがな|かな|漢字)?|半角(?:英数字?|英字|数字)?(?:[・、,/]?${HYPHEN})?|${HYPHEN})` +
 `(?:で)?(?:入力|のみ)?(?:[・、,/]?${NEED})?$`);
 const SCRIPTS = { カタカナ: '(カナ)', カナ: '(カナ)', フリガナ: '(カナ)', ひらがな: '(ふりがな)', ふりがな: '(ふりがな)', かな: '(ふりがな)', 漢字: '(漢字)' };
-
 const NECESSITY = /[(\[【]?\s*(必須|任意|required|optional)\s*[)\]】]?/g;
-
 function textKey(text) {
 return String(text || '').normalize('NFKC').toLowerCase()
 .replace(/[(\[【]([^()[\]【】]*)[)\]】]/g, (whole, note) => {
@@ -759,24 +754,30 @@ for (let node = form.parentElement; node && !node.matches('body, html') &&
 return containers;
 }
 
-const headingRank = (heading) => Number(heading.getAttribute('aria-level') || /^h(\d)$/.exec(heading.localName)?.[1] || 2);
+const headingRank = (heading) => Number(/^\s*([1-6])\s*$/.exec(heading.getAttribute('aria-level'))?.[1] || /^h([1-6])$/.exec(heading.localName)?.[1] || 2);
 
 function apartFrom(node, form) {
-const [aside, header, owner] = ['aside', 'header', 'form'].map((selector) => node.closest(selector));
-return !!(node.closest('nav, footer') || (aside && !aside.contains(form)) ||
+const [aside, section, header, owner] = ['aside, [role="complementary"]', 'section, article', 'header, [role="banner"]', 'form'].map((selector) => node.closest(selector));
+const hero = section && !section.querySelector('a, [role=link]') && [...section.querySelectorAll(HEADINGS)].every((h) => headingRank(h) === 1);
+return !!(node.closest('nav, footer, [role="navigation"], [role="contentinfo"]') || (aside && !aside.contains(form)) ||
+(section && !section.contains(form) && (form.closest('section, article') || !hero)) ||
 (header && !header.closest('main, section, article')) || (owner && owner !== form));
 }
 
-function formHeadings(form) {
+function formHeadings(form, includeAllBlocks = false) {
+const titleBlocks = new Map();
+const isTitleBlock = (block) => {
+const ranks = [...block.querySelectorAll(HEADINGS)].filter((other) => !apartFrom(other, form) && !hiddenReason(other)).map(headingRank);
+return ranks.filter((rank) => rank === Math.min(...ranks)).length === 1;
+};
 return [...formContainers(form).pop().querySelectorAll(HEADINGS)].filter((heading) => {
 if (form.contains(heading)) return true;
 if (apartFrom(heading, form)) return false;
 let block = heading.parentElement;
-if (block.contains(form)) return true;
+if (includeAllBlocks || block.contains(form)) return true;
 while (!block.parentElement.contains(form)) block = block.parentElement;
-const ranks = [...block.querySelectorAll(HEADINGS)].filter((other) => !apartFrom(other, form) && !hiddenReason(other)).map(headingRank);
-const top = Math.min(...ranks);
-return headingRank(heading) === top && ranks.filter((rank) => rank === top).length === 1;
+if (!titleBlocks.has(block)) titleBlocks.set(block, isTitleBlock(block));
+return titleBlocks.get(block);
 });
 }
 
@@ -825,13 +826,12 @@ return copy.textContent;
 }
 
 function labelTexts(el, includePlaceholder = true) {
-const doc = el.ownerDocument;
 const out = [];
 if (el.labels?.forEach) for (const label of el.labels) out.push(labelText(label));
 const aria = el.getAttribute('aria-label');
 if (aria) out.push(aria);
 const labelledBy = el.getAttribute('aria-labelledby');
-if (labelledBy) for (const id of labelledBy.split(/\s+/)) { const node = doc.getElementById(id); if (node) out.push(labelText(node)); }
+if (labelledBy) for (const id of labelledBy.split(/\s+/)) { const node = el.ownerDocument.getElementById(id); if (node) out.push(labelText(node)); }
 const placeholder = el.getAttribute('placeholder');
 if (includePlaceholder && placeholder) out.push(placeholder);
 return out;
@@ -1011,7 +1011,7 @@ const labels = labelTexts(el).map((text) => String(text).trim()).filter(Boolean)
 return { target: `${el.localName}${id}${name}`.slice(0, 80), label: (labels[0] || '').slice(0, 40) };
 }
 
-return Object.freeze({ADDRESS_ROLES, ADDRESS_VALUE_KEYS, KANA_ROLES, ROLE_ORDER, textKey, autocompleteTokens, autocompleteContext, labelTexts, resolveRole, formHeadings, hiddenReason, ineligibleReason, controlIneligibleReason, describe});
+return Object.freeze({ADDRESS_ROLES, ADDRESS_VALUE_KEYS, KANA_ROLES, ROLE_ORDER, textKey, autocompleteTokens, autocompleteContext, labelTexts, resolveRole, formHeadings, headingRank, hiddenReason, ineligibleReason, controlIneligibleReason, describe});
 })();
 const analyzerSplit = ((autocompleteTokens, hiddenReason, labelTexts, textKey) => {
 
@@ -1687,7 +1687,7 @@ return el.value === item.value || (['tel', 'postal'].includes(role) && el.value.
 
 return Object.freeze({hintConstraint, fitsHint, controlFits, isEmptyControl, findPrefectureOption, fitsConstraints, buildPlan, holdsValue});
 })(phone.isPhoneCandidate, passwordForm.fitsDeclaredPasswordRules, analyzerRoles.ADDRESS_ROLES, analyzerRoles.ADDRESS_VALUE_KEYS, analyzerRoles.KANA_ROLES, analyzerRoles.describe, analyzerSplit.datePartValues, analyzerSplit.findDateOption, analyzerSplit.fitsRange, analyzerSplit.isEmptyDateSelect, analyzerSplit.optionFor, analyzerSplit.validBirthday);
-const analyzerSignup = ((autocompleteTokens, controlIneligibleReason, formHeadings, hiddenReason, ineligibleReason, labelTexts, resolveRole, textKey, controlFits, hintConstraint) => {
+const analyzerSignup = ((autocompleteTokens, controlIneligibleReason, formHeadings, headingRank, hiddenReason, ineligibleReason, labelTexts, resolveRole, textKey, controlFits, hintConstraint) => {
 
 
 function passwordSignals(form) {
@@ -1720,25 +1720,47 @@ return !ineligibleReason(form) && [...form.elements].some((control) =>
 ['text', 'email', 'password', 'tel'].includes(control.type) && !ineligibleReason(control));
 }
 
+const TITLES = 'h1, h2, h3, [role=heading]';
+const visibleTitles = (node) => [...node.querySelectorAll(TITLES)].filter((heading) => !ineligibleReason(heading));
+const isLinked = (heading) => !!heading.closest('a, [role=link]') || !!heading.querySelector('a, [role=link]');
+const registers = (heading) => !heading.closest('nav, footer') && !isLinked(heading) && registrationText(semanticText(heading.textContent));
+
 function inMasthead(heading, form) {
-const header = heading.closest('header');
-return !!header && !header.contains(form) && header.querySelectorAll('h1, h2, h3, h4, h5, h6, [role=heading]').length > 1;
+const header = heading.closest('header, [role=banner]');
+if (!header || header.contains(form)) return false;
+const titles = visibleTitles(header);
+return titles.length > 1 && (titles.every(isLinked) || (visibleTitles(form).some(registers) &&
+(!!header.querySelector('nav, a, [role=link]') || titles.every((title) => negativeText(semanticText(title.textContent))))));
 }
 
-function scopedHeadings(form) {
-const headings = [];
-const positiveHeadings = [];
-const preceding = formHeadings(form).filter((heading) => form.contains(heading) ||
-(heading.compareDocumentPosition(form) & 4 && !inMasthead(heading, form)));
-const named = (form.getAttribute('aria-labelledby') || '').split(/\s+/).map((id) => form.ownerDocument.getElementById(id));
-for (const heading of new Set([...preceding, ...named])) {
-if (!heading?.matches('h1, h2, h3, [role=heading]') || ineligibleReason(heading)) continue;
-const text = semanticText(heading.textContent);
-if (text && !headings.includes(text)) headings.push(text);
-if (text && !heading.closest('nav, footer, a, [role=link]') && !heading.querySelector('a, [role=link]') &&
-!positiveHeadings.includes(text)) positiveHeadings.push(text);
+function advertises(heading, form) {
+const header = heading.closest('header, [role=banner]');
+return !!header && !header.contains(form) && visibleTitles(header).length > 1 &&
+[...header.querySelectorAll('a, [role=link]')].some((link) => registrationText(semanticText(link.textContent)));
 }
-return { headings, positiveHeadings };
+
+function openingTitle(form) {
+const [first, ...others] = visibleTitles(form);
+const control = form.querySelector('input:not([type=hidden]), select, textarea');
+return first && !(control && control.compareDocumentPosition(first) & 4) &&
+others.every((other) => headingRank(other) > headingRank(first)) ? [first] : [];
+}
+
+const isShadowed = (heading, later) => later.some((other) => headingRank(other) < headingRank(heading) ||
+(headingRank(other) === headingRank(heading) && !heading.parentElement.contains(other)));
+
+function scopedHeadings(form) {
+const precedes = (heading) => heading.compareDocumentPosition(form) & 4 && !inMasthead(heading, form);
+const texts = (list) => [...new Set(list.filter((heading) => heading?.matches(TITLES) && !ineligibleReason(heading))
+.map((heading) => semanticText(heading.textContent)).filter(Boolean))];
+const named = (form.getAttribute('aria-labelledby') || '').split(/\s+/).map((id) => form.ownerDocument.getElementById(id));
+const titles = formHeadings(form).filter((heading) => !ineligibleReason(heading));
+const before = titles.filter(precedes);
+const chain = [...before, ...openingTitle(form)];
+const covering = before.filter((heading, index) => !advertises(heading, form) && !isShadowed(heading, chain.slice(index + 1)));
+return { headings: texts([...formHeadings(form, true).filter((heading) => form.contains(heading) || precedes(heading)), ...named]),
+positiveHeadings: texts([...covering, ...titles.filter((heading) => form.contains(heading)), ...named]
+.filter((heading) => heading && !heading.closest('nav, footer') && !isLinked(heading))) };
 }
 
 function formActions(form) {
@@ -1840,7 +1862,7 @@ return { ok: true, ...candidates[0] };
 }
 
 return Object.freeze({passwordSignals, signupContext});
-})(analyzerRoles.autocompleteTokens, analyzerRoles.controlIneligibleReason, analyzerRoles.formHeadings, analyzerRoles.hiddenReason, analyzerRoles.ineligibleReason, analyzerRoles.labelTexts, analyzerRoles.resolveRole, analyzerRoles.textKey, analyzerValues.controlFits, analyzerValues.hintConstraint);
+})(analyzerRoles.autocompleteTokens, analyzerRoles.controlIneligibleReason, analyzerRoles.formHeadings, analyzerRoles.headingRank, analyzerRoles.hiddenReason, analyzerRoles.ineligibleReason, analyzerRoles.labelTexts, analyzerRoles.resolveRole, analyzerRoles.textKey, analyzerValues.controlFits, analyzerValues.hintConstraint);
 const analyzer = ((isProfileLocation, isPhoneCandidate, passwordConstraintsFor, ADDRESS_ROLES, ROLE_ORDER, autocompleteContext, autocompleteTokens, describe, controlIneligibleReason, resolveRole, buildPlan, controlFits, findPrefectureOption, fitsConstraints, fitsHint, holdsValue, isEmptyControl, isSplitMember, isWholeSplit, optionFor, splitGroups, passwordSignals, signupContext) => {
 
 

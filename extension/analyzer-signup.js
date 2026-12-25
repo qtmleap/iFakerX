@@ -1,4 +1,4 @@
-import { autocompleteTokens, controlIneligibleReason, formHeadings, hiddenReason, ineligibleReason, labelTexts, resolveRole, textKey } from './analyzer-roles.js';
+import { autocompleteTokens, controlIneligibleReason, formHeadings, headingRank, hiddenReason, ineligibleReason, labelTexts, resolveRole, textKey } from './analyzer-roles.js';
 import { controlFits, hintConstraint } from './analyzer-values.js';
 
 export function passwordSignals(form) {
@@ -31,27 +31,53 @@ function applicableForm(form) {
     ['text', 'email', 'password', 'tel'].includes(control.type) && !ineligibleReason(control));
 }
 
-// A header beside the form that holds several headings is a masthead or menu, so it is no evidence about the form.
+const TITLES = 'h1, h2, h3, [role=heading]';
+const visibleTitles = (node) => [...node.querySelectorAll(TITLES)].filter((heading) => !ineligibleReason(heading));
+const isLinked = (heading) => !!heading.closest('a, [role=link]') || !!heading.querySelector('a, [role=link]');
+const registers = (heading) => !heading.closest('nav, footer') && !isLinked(heading) && registrationText(semanticText(heading.textContent));
+
+// Several headings in a header beside the form are a site menu when all are links, or when the form has a registration title of its own
+// and they come with links or only name other pages. Any other header may be the title of the form.
 function inMasthead(heading, form) {
-  const header = heading.closest('header');
-  return !!header && !header.contains(form) && header.querySelectorAll('h1, h2, h3, h4, h5, h6, [role=heading]').length > 1;
+  const header = heading.closest('header, [role=banner]');
+  if (!header || header.contains(form)) return false;
+  const titles = visibleTitles(header);
+  return titles.length > 1 && (titles.every(isLinked) || (visibleTitles(form).some(registers) &&
+    (!!header.querySelector('nav, a, [role=link]') || titles.every((title) => negativeText(semanticText(title.textContent))))));
 }
 
-// The headings before or in the form, and those the page names it by.
+// A header with several headings and a link to the registration advertises it instead of being its title.
+function advertises(heading, form) {
+  const header = heading.closest('header, [role=banner]');
+  return !!header && !header.contains(form) && visibleTitles(header).length > 1 &&
+    [...header.querySelectorAll('a, [role=link]')].some((link) => registrationText(semanticText(link.textContent)));
+}
+
+// The heading a form opens with, unless others of its rank make it the caption of a part.
+function openingTitle(form) {
+  const [first, ...others] = visibleTitles(form);
+  const control = form.querySelector('input:not([type=hidden]), select, textarea');
+  return first && !(control && control.compareDocumentPosition(first) & 4) &&
+    others.every((other) => headingRank(other) > headingRank(first)) ? [first] : [];
+}
+
+// A later heading of a higher rank, or of the same rank outside the block of this one, starts a part that this one does not cover.
+const isShadowed = (heading, later) => later.some((other) => headingRank(other) < headingRank(heading) ||
+  (headingRank(other) === headingRank(heading) && !heading.parentElement.contains(other)));
+
+// The headings before or in the form, and those the page names it by. Any may speak against a registration, but only a title for one.
 function scopedHeadings(form) {
-  const headings = [];
-  const positiveHeadings = [];
-  const preceding = formHeadings(form).filter((heading) => form.contains(heading) ||
-    (heading.compareDocumentPosition(form) & 4 && !inMasthead(heading, form)));
+  const precedes = (heading) => heading.compareDocumentPosition(form) & 4 && !inMasthead(heading, form);
+  const texts = (list) => [...new Set(list.filter((heading) => heading?.matches(TITLES) && !ineligibleReason(heading))
+    .map((heading) => semanticText(heading.textContent)).filter(Boolean))];
   const named = (form.getAttribute('aria-labelledby') || '').split(/\s+/).map((id) => form.ownerDocument.getElementById(id));
-  for (const heading of new Set([...preceding, ...named])) {
-    if (!heading?.matches('h1, h2, h3, [role=heading]') || ineligibleReason(heading)) continue;
-    const text = semanticText(heading.textContent);
-    if (text && !headings.includes(text)) headings.push(text);
-    if (text && !heading.closest('nav, footer, a, [role=link]') && !heading.querySelector('a, [role=link]') &&
-      !positiveHeadings.includes(text)) positiveHeadings.push(text);
-  }
-  return { headings, positiveHeadings };
+  const titles = formHeadings(form).filter((heading) => !ineligibleReason(heading));
+  const before = titles.filter(precedes);
+  const chain = [...before, ...openingTitle(form)];
+  const covering = before.filter((heading, index) => !advertises(heading, form) && !isShadowed(heading, chain.slice(index + 1)));
+  return { headings: texts([...formHeadings(form, true).filter((heading) => form.contains(heading) || precedes(heading)), ...named]),
+    positiveHeadings: texts([...covering, ...titles.filter((heading) => form.contains(heading)), ...named]
+      .filter((heading) => heading && !heading.closest('nav, footer') && !isLinked(heading))) };
 }
 
 function formActions(form) {
