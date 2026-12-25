@@ -671,7 +671,7 @@ const AUTOCOMPLETE_ROLE = {
 for (const field of ('street-address address-line2 address-line3 address-level3 address-level4 tel-national ' +
 'tel-area-code tel-local tel-local-prefix tel-local-suffix tel-country-code tel-extension').split(' ')) AUTOCOMPLETE_ROLE[field] = 'unsupported';
 const AC_MODIFIERS = 'shipping billing home work mobile fax pager webauthn'.split(' ');
-const SCOPE_MODIFIERS = AC_MODIFIERS.slice(0, 2);
+const SCOPE_MODIFIERS = AC_MODIFIERS.slice(0, 2); // shipping and billing
 const ROLE_ORDER = ('family given fullName familyKana givenKana fullKana username birthday tel town city prefecture ' +
 'postal newPassword confirmPassword').split(' ');
 const KANA_ROLES = ['familyKana', 'givenKana', 'fullKana'];
@@ -759,20 +759,36 @@ for (let node = form.parentElement; node && !node.matches('body, html') &&
 return containers;
 }
 
+const headingRank = (heading) => Number(heading.getAttribute('aria-level') || /^h(\d)$/.exec(heading.localName)?.[1] || 2);
+
+function apartFrom(node, form) {
+const [aside, header, owner] = ['aside', 'header', 'form'].map((selector) => node.closest(selector));
+return !!(node.closest('nav, footer') || (aside && !aside.contains(form)) ||
+(header && !header.closest('main, section, article')) || (owner && owner !== form));
+}
+
+function formHeadings(form) {
+return [...formContainers(form).pop().querySelectorAll(HEADINGS)].filter((heading) => {
+if (form.contains(heading)) return true;
+if (apartFrom(heading, form)) return false;
+let block = heading.parentElement;
+if (block.contains(form)) return true;
+while (!block.parentElement.contains(form)) block = block.parentElement;
+const ranks = [...block.querySelectorAll(HEADINGS)].filter((other) => !apartFrom(other, form) && !hiddenReason(other)).map(headingRank);
+const top = Math.min(...ranks);
+return headingRank(heading) === top && ranks.filter((rank) => rank === top).length === 1;
+});
+}
+
 function underForeignHeading(el) {
 const { form } = el;
 if (!form) return false;
 const scope = formContainers(form).pop();
-const headings = [...scope.querySelectorAll(HEADINGS)].filter((heading) => {
-if (form.contains(heading)) return true;
-if (heading.closest('nav, header, footer')) return false;
-const parent = heading.parentElement;
-return parent.contains(form) || (parent.querySelectorAll(HEADINGS).length === 1 && parent.parentElement?.contains(form));
-});
+const headings = formHeadings(form);
 if (!headings.some((heading) => titlesOtherParty(heading.textContent))) return false;
 let rank = Infinity;
 for (const heading of headings.reverse()) {
-const own = Number(heading.getAttribute('aria-level') || /^h(\d)$/.exec(heading.localName)?.[1] || 2);
+const own = headingRank(heading);
 if (own >= rank || !(heading.compareDocumentPosition(el) & 4) || hiddenReason(heading)) continue;
 let block = heading.parentElement;
 while (block !== scope && !block.querySelector('input:not([type=hidden]), select, textarea')) block = block.parentElement;
@@ -797,11 +813,8 @@ return underForeignHeading(el);
 
 function autocompleteContext(el) {
 const tokens = (el.getAttribute('autocomplete') || '').toLowerCase().split(/\s+/).filter(Boolean);
-return {
-sections: tokens.filter((token) => token.startsWith('section-')).join(','),
-scoped: tokens.some((token) => SCOPE_MODIFIERS.includes(token)),
-foreign: belongsToOtherParty(el),
-};
+const sections = tokens.filter((token) => token.startsWith('section-')).join(',');
+return { sections, scoped: tokens.some((token) => SCOPE_MODIFIERS.includes(token)), foreign: belongsToOtherParty(el) };
 }
 
 function labelText(node) {
@@ -998,7 +1011,7 @@ const labels = labelTexts(el).map((text) => String(text).trim()).filter(Boolean)
 return { target: `${el.localName}${id}${name}`.slice(0, 80), label: (labels[0] || '').slice(0, 40) };
 }
 
-return Object.freeze({ADDRESS_ROLES, ADDRESS_VALUE_KEYS, KANA_ROLES, ROLE_ORDER, textKey, autocompleteTokens, autocompleteContext, labelTexts, resolveRole, formContainers, hiddenReason, ineligibleReason, controlIneligibleReason, describe});
+return Object.freeze({ADDRESS_ROLES, ADDRESS_VALUE_KEYS, KANA_ROLES, ROLE_ORDER, textKey, autocompleteTokens, autocompleteContext, labelTexts, resolveRole, formHeadings, hiddenReason, ineligibleReason, controlIneligibleReason, describe});
 })();
 const analyzerSplit = ((autocompleteTokens, hiddenReason, labelTexts, textKey) => {
 
@@ -1674,7 +1687,7 @@ return el.value === item.value || (['tel', 'postal'].includes(role) && el.value.
 
 return Object.freeze({hintConstraint, fitsHint, controlFits, isEmptyControl, findPrefectureOption, fitsConstraints, buildPlan, holdsValue});
 })(phone.isPhoneCandidate, passwordForm.fitsDeclaredPasswordRules, analyzerRoles.ADDRESS_ROLES, analyzerRoles.ADDRESS_VALUE_KEYS, analyzerRoles.KANA_ROLES, analyzerRoles.describe, analyzerSplit.datePartValues, analyzerSplit.findDateOption, analyzerSplit.fitsRange, analyzerSplit.isEmptyDateSelect, analyzerSplit.optionFor, analyzerSplit.validBirthday);
-const analyzerSignup = ((autocompleteTokens, controlIneligibleReason, formContainers, hiddenReason, ineligibleReason, labelTexts, resolveRole, textKey, controlFits, hintConstraint) => {
+const analyzerSignup = ((autocompleteTokens, controlIneligibleReason, formHeadings, hiddenReason, ineligibleReason, labelTexts, resolveRole, textKey, controlFits, hintConstraint) => {
 
 
 function passwordSignals(form) {
@@ -1707,18 +1720,23 @@ return !ineligibleReason(form) && [...form.elements].some((control) =>
 ['text', 'email', 'password', 'tel'].includes(control.type) && !ineligibleReason(control));
 }
 
+function inMasthead(heading, form) {
+const header = heading.closest('header');
+return !!header && !header.contains(form) && header.querySelectorAll('h1, h2, h3, h4, h5, h6, [role=heading]').length > 1;
+}
+
 function scopedHeadings(form) {
 const headings = [];
 const positiveHeadings = [];
-for (const container of formContainers(form)) {
-for (const heading of container.querySelectorAll('h1, h2, h3, [role=heading]')) {
-if (ineligibleReason(heading) || (heading.closest('nav, header, footer') && !form.contains(heading)) ||
-(heading.closest('form') && heading.closest('form') !== form)) continue;
+const preceding = formHeadings(form).filter((heading) => form.contains(heading) ||
+(heading.compareDocumentPosition(form) & 4 && !inMasthead(heading, form)));
+const named = (form.getAttribute('aria-labelledby') || '').split(/\s+/).map((id) => form.ownerDocument.getElementById(id));
+for (const heading of new Set([...preceding, ...named])) {
+if (!heading?.matches('h1, h2, h3, [role=heading]') || ineligibleReason(heading)) continue;
 const text = semanticText(heading.textContent);
 if (text && !headings.includes(text)) headings.push(text);
 if (text && !heading.closest('nav, footer, a, [role=link]') && !heading.querySelector('a, [role=link]') &&
 !positiveHeadings.includes(text)) positiveHeadings.push(text);
-}
 }
 return { headings, positiveHeadings };
 }
@@ -1822,7 +1840,7 @@ return { ok: true, ...candidates[0] };
 }
 
 return Object.freeze({passwordSignals, signupContext});
-})(analyzerRoles.autocompleteTokens, analyzerRoles.controlIneligibleReason, analyzerRoles.formContainers, analyzerRoles.hiddenReason, analyzerRoles.ineligibleReason, analyzerRoles.labelTexts, analyzerRoles.resolveRole, analyzerRoles.textKey, analyzerValues.controlFits, analyzerValues.hintConstraint);
+})(analyzerRoles.autocompleteTokens, analyzerRoles.controlIneligibleReason, analyzerRoles.formHeadings, analyzerRoles.hiddenReason, analyzerRoles.ineligibleReason, analyzerRoles.labelTexts, analyzerRoles.resolveRole, analyzerRoles.textKey, analyzerValues.controlFits, analyzerValues.hintConstraint);
 const analyzer = ((isProfileLocation, isPhoneCandidate, passwordConstraintsFor, ADDRESS_ROLES, ROLE_ORDER, autocompleteContext, autocompleteTokens, describe, controlIneligibleReason, resolveRole, buildPlan, controlFits, findPrefectureOption, fitsConstraints, fitsHint, holdsValue, isEmptyControl, isSplitMember, isWholeSplit, optionFor, splitGroups, passwordSignals, signupContext) => {
 
 

@@ -1,4 +1,4 @@
-import { autocompleteTokens, controlIneligibleReason, formContainers, hiddenReason, ineligibleReason, labelTexts, resolveRole, textKey } from './analyzer-roles.js';
+import { autocompleteTokens, controlIneligibleReason, formHeadings, hiddenReason, ineligibleReason, labelTexts, resolveRole, textKey } from './analyzer-roles.js';
 import { controlFits, hintConstraint } from './analyzer-values.js';
 
 export function passwordSignals(form) {
@@ -31,18 +31,25 @@ function applicableForm(form) {
     ['text', 'email', 'password', 'tel'].includes(control.type) && !ineligibleReason(control));
 }
 
+// A header beside the form that holds several headings is a masthead or menu, so it is no evidence about the form.
+function inMasthead(heading, form) {
+  const header = heading.closest('header');
+  return !!header && !header.contains(form) && header.querySelectorAll('h1, h2, h3, h4, h5, h6, [role=heading]').length > 1;
+}
+
+// The headings before or in the form, and those the page names it by.
 function scopedHeadings(form) {
   const headings = [];
   const positiveHeadings = [];
-  for (const container of formContainers(form)) {
-    for (const heading of container.querySelectorAll('h1, h2, h3, [role=heading]')) {
-      if (ineligibleReason(heading) || (heading.closest('nav, header, footer') && !form.contains(heading)) ||
-        (heading.closest('form') && heading.closest('form') !== form)) continue;
-      const text = semanticText(heading.textContent);
-      if (text && !headings.includes(text)) headings.push(text);
-      if (text && !heading.closest('nav, footer, a, [role=link]') && !heading.querySelector('a, [role=link]') &&
-        !positiveHeadings.includes(text)) positiveHeadings.push(text);
-    }
+  const preceding = formHeadings(form).filter((heading) => form.contains(heading) ||
+    (heading.compareDocumentPosition(form) & 4 && !inMasthead(heading, form)));
+  const named = (form.getAttribute('aria-labelledby') || '').split(/\s+/).map((id) => form.ownerDocument.getElementById(id));
+  for (const heading of new Set([...preceding, ...named])) {
+    if (!heading?.matches('h1, h2, h3, [role=heading]') || ineligibleReason(heading)) continue;
+    const text = semanticText(heading.textContent);
+    if (text && !headings.includes(text)) headings.push(text);
+    if (text && !heading.closest('nav, footer, a, [role=link]') && !heading.querySelector('a, [role=link]') &&
+      !positiveHeadings.includes(text)) positiveHeadings.push(text);
   }
   return { headings, positiveHeadings };
 }

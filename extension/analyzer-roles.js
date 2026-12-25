@@ -28,8 +28,7 @@ const AUTOCOMPLETE_ROLE = {
 for (const field of ('street-address address-line2 address-line3 address-level3 address-level4 tel-national ' +
   'tel-area-code tel-local tel-local-prefix tel-local-suffix tel-country-code tel-extension').split(' ')) AUTOCOMPLETE_ROLE[field] = 'unsupported';
 const AC_MODIFIERS = 'shipping billing home work mobile fax pager webauthn'.split(' ');
-// The first two of the list above: shipping and billing.
-const SCOPE_MODIFIERS = AC_MODIFIERS.slice(0, 2);
+const SCOPE_MODIFIERS = AC_MODIFIERS.slice(0, 2); // shipping and billing
 export const ROLE_ORDER = ('family given fullName familyKana givenKana fullKana username birthday tel town city prefecture ' +
   'postal newPassword confirmPassword').split(' ');
 export const KANA_ROLES = ['familyKana', 'givenKana', 'fullKana'];
@@ -120,11 +119,34 @@ const attributeOfOtherParty = (node) => ['name', 'id'].some((name) =>
   PARTY_ATTRIBUTE.test((node.getAttribute(name) || '').replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase()));
 
 // The form and each ancestor below the body that holds no other eligible form, innermost first.
-export function formContainers(form) {
+function formContainers(form) {
   const containers = [form];
   for (let node = form.parentElement; node && !node.matches('body, html') &&
     [...node.querySelectorAll('form')].every((other) => other === form || ineligibleReason(other)); node = node.parentElement) containers.push(node);
   return containers;
+}
+
+const headingRank = (heading) => Number(heading.getAttribute('aria-level') || /^h(\d)$/.exec(heading.localName)?.[1] || 2);
+
+// Navigation, footers, site headers, other forms and asides beside the form do not describe it.
+function apartFrom(node, form) {
+  const [aside, header, owner] = ['aside', 'header', 'form'].map((selector) => node.closest(selector));
+  return !!(node.closest('nav, footer') || (aside && !aside.contains(form)) ||
+    (header && !header.closest('main, section, article')) || (owner && owner !== form));
+}
+
+// The headings in the form or directly in its ancestors, and the single top heading of each block beside that path.
+export function formHeadings(form) {
+  return [...formContainers(form).pop().querySelectorAll(HEADINGS)].filter((heading) => {
+    if (form.contains(heading)) return true;
+    if (apartFrom(heading, form)) return false;
+    let block = heading.parentElement;
+    if (block.contains(form)) return true;
+    while (!block.parentElement.contains(form)) block = block.parentElement;
+    const ranks = [...block.querySelectorAll(HEADINGS)].filter((other) => !apartFrom(other, form) && !hiddenReason(other)).map(headingRank);
+    const top = Math.min(...ranks);
+    return headingRank(heading) === top && ranks.filter((rank) => rank === top).length === 1;
+  });
 }
 
 // A heading covers what follows it, up to the end of the block that holds its fields or the next heading of its rank.
@@ -132,17 +154,11 @@ function underForeignHeading(el) {
   const { form } = el;
   if (!form) return false;
   const scope = formContainers(form).pop();
-  // Outside the form, site headers and multi-heading sibling panels do not describe it; a single-heading title wrapper does.
-  const headings = [...scope.querySelectorAll(HEADINGS)].filter((heading) => {
-    if (form.contains(heading)) return true;
-    if (heading.closest('nav, header, footer')) return false;
-    const parent = heading.parentElement;
-    return parent.contains(form) || (parent.querySelectorAll(HEADINGS).length === 1 && parent.parentElement?.contains(form));
-  });
+  const headings = formHeadings(form);
   if (!headings.some((heading) => titlesOtherParty(heading.textContent))) return false;
   let rank = Infinity;
   for (const heading of headings.reverse()) {
-    const own = Number(heading.getAttribute('aria-level') || /^h(\d)$/.exec(heading.localName)?.[1] || 2);
+    const own = headingRank(heading);
     if (own >= rank || !(heading.compareDocumentPosition(el) & 4) || hiddenReason(heading)) continue;
     let block = heading.parentElement;
     while (block !== scope && !block.querySelector('input:not([type=hidden]), select, textarea')) block = block.parentElement;
@@ -169,11 +185,8 @@ function belongsToOtherParty(el) {
 // `scoped` is stated by the tokens alone, `foreign` by the page around the control.
 export function autocompleteContext(el) {
   const tokens = (el.getAttribute('autocomplete') || '').toLowerCase().split(/\s+/).filter(Boolean);
-  return {
-    sections: tokens.filter((token) => token.startsWith('section-')).join(','),
-    scoped: tokens.some((token) => SCOPE_MODIFIERS.includes(token)),
-    foreign: belongsToOtherParty(el),
-  };
+  const sections = tokens.filter((token) => token.startsWith('section-')).join(',');
+  return { sections, scoped: tokens.some((token) => SCOPE_MODIFIERS.includes(token)), foreign: belongsToOtherParty(el) };
 }
 
 // The choices of a select wrapped in its own label are not part of the label.
@@ -197,8 +210,7 @@ export function labelTexts(el, includePlaceholder = true) {
   return out;
 }
 
-// Validation messages nested in a label come and go while the page reacts to input, so they are not part of its meaning.
-// A label holding nothing else keeps its full text: it must stay ambiguous instead of silently disappearing.
+// Transient validation messages in a label are not its meaning, but a label holding nothing else stays ambiguous, not empty.
 function settledLabelText(node) {
   if (!node) return '';
   const copy = node.cloneNode(true);
@@ -290,8 +302,7 @@ function statedRole(el) {
   return { role: [...roles][0], source: 'label', kana };
 }
 
-// `email` marks a username control that wants an address, so no generated name fits. The role still counts as signup evidence,
-// and so does `emailLabel`, which any text box has whose label or placeholder is strictly that of an address.
+// `email`: a username control wanting an address, so no name fits. It and `emailLabel` (a strict email label) are signup evidence.
 export function resolveRole(el) {
   const resolved = statedRole(el);
   const emailText = isEmailText(el);
@@ -361,8 +372,7 @@ function inClosedDetails(el, node) {
   return node.localName === 'details' && !node.open && node !== el && !node.querySelector(':scope > summary')?.contains(el);
 }
 
-// True for a control that is rendered but that nobody can see, as in a bot trap. Everything here relies on declared
-// styles, because a zero-size rectangle alone also means that there is no layout yet.
+// Rendered but invisible, as in a bot trap. Declared styles decide: a zero-size rectangle may only mean there is no layout yet.
 export function isConcealed(el) {
   const win = el.ownerDocument.defaultView;
   const unreachable = el.getAttribute('tabindex') === '-1' || !!el.closest('[aria-hidden="true"]');
@@ -375,8 +385,7 @@ export function isConcealed(el) {
   return false;
 }
 
-// Only for controls that would be read or filled. Headings, buttons and payment fields keep counting against a form
-// when they are concealed, so they use ineligibleReason or hiddenReason.
+// Only for controls read or filled: concealed headings, buttons and payment fields still count against a form.
 export function controlIneligibleReason(el, concealed = 'hidden') {
   return ineligibleReason(el) || (isConcealed(el) ? concealed : null);
 }
