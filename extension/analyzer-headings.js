@@ -18,8 +18,8 @@ const REGISTRATION = new RegExp(`^(?:(?:(?:(?:新規|無料)*(?:会員|メンバ
 const NO_ACCOUNT = new RegExp('^(?:(?:account|member|user) )?(?:sign[ -]?up|register|registration) (?:(?:guide(?:lines?)?|terms|polic(?:y|ies)|rules|faqs?|help|instructions|requirements|benefits|fees?)|' +
   '(?:(?:now|today|here|online|for|an?|the|this|our|your|my|new|free|upcoming|next) )*(?:(?!(?:with|and|or|by|in|to)\\b)\\w+ )?(?:newsletters?|webinars?|events?|conferences?|workshops?|seminars?|sessions?|class(?:es)?|courses?|tournaments?|competitions?|contests?|giveaways?|' +
   'products?|devices?|appliances?|warrant(?:y|ies)|domains?|vehicles?|purchases?|pets?|interest))\\b');
-// The name of a place for children, whose possessive is nobody's.
-export const PLACE = "children['’]s (?:hospital|museum|clinic|cent(?:er|re)|theat|library|place\\b(?! of)|foundation|charity)";
+// The name of a place for children, whose possessive is nobody's, unless what follows is data about them.
+export const PLACE = "children['’]s (?:hospital|museum|clinic|cent(?:er|re)|theat(?:er|re)|library|place(?! of)|foundation|charity)s?\\b(?! (?:info|address|(?:record|number|id|name|account|profile|detail)s?\\b))";
 // Titles that do not keep the fields for the registrant: they name whose data they register.
 const REGISTERS_OTHER = new RegExp('^(?:(?:\\w+ )?regist(?:er|ration)\\b[^(\\-–—]*\\b|(?:(?:\\w+ )?sign[ -]?up(?: for)?|create (?:(?:an?|your|my|new|free) )*account for) (?:(?:an?|the|your|my|new|another) )*)' +
   `(?:shipping|billing|delivery|recipient|address|guardian|parent|(?!${PLACE})child(?:ren)?\\b|spouse|emergency)(?! portal)`);
@@ -44,7 +44,10 @@ export function isRegistrationCaption(text) {
   const subject = captionSubject(text);
   return registrationText(subject) || /^create (?:an? |your )?profile/.test(subject);
 }
-export const isStepCaption = (heading) => STEP_CAPTION.test(normalized(heading.textContent));
+// What a heading says as a caption: its text, or the names of it when that has no words.
+export const hasWords = (text) => /[\p{L}\d]/u.test(text);
+const captionsOf = (heading) => (hasWords(heading.textContent) ? [heading.textContent] : callTexts(heading)).map(joined);
+export const isStepCaption = (heading) => captionsOf(heading).some((text) => STEP_CAPTION.test(text));
 
 // What holds for all forms during one look at the page: where its headings, forms and controls stand.
 export const readPage = (doc) => ({ order: new Map([...doc.querySelectorAll(`${HEADINGS}, form, ${CONTROLS}`)].map((node, index) => [node, index])) });
@@ -124,7 +127,8 @@ export const registers = (heading) => isTitle(heading) && registrationText(capti
 
 export const hasFields = (node, cache) => memo(cache, 'fields', node, () => fieldsIn(node).length > 0);
 // A form that only searches, chooses or switches something, such as a language, or repeats what it knows, takes no data that a heading could be about.
-export const takesData = (node, cache) => memo(cache, 'data', node, () => fieldsIn(node).some((control) => control.localName !== 'select' && !/^(?:checkbox|radio|range|color)$/.test(control.type) && !lockReason(control) && !isSearch(control)));
+const isData = (control) => control.localName !== 'select' && !/^(?:checkbox|radio|range|color)$/.test(control.type) && !lockReason(control) && !isSearch(control);
+export const takesData = (node, cache) => memo(cache, 'data', node, () => fieldsIn(node).some(isData));
 const firstField = (form, cache) => memo(cache, 'first', form, () => fieldsIn(form)[0]);
 // True for a heading before the form, or in it before its first field.
 export function opens(heading, form, cache) {
@@ -205,9 +209,9 @@ export function advertises(heading, form, cache) {
 }
 
 // A caption of the registrant's own data divides a registration instead of replacing its title.
-const PART_CAPTION = /^(?:(?:your|account|basic|personal|user|member) )+(?:details|info(?:rmation)?|profile|name|address)$|^(?:お客様|会員|基本|個人|登録|アカウント|ログイン)の?(?:情報|プロフィール)(?:の?ご?(?:入力|登録))?$/;
+const PART_CAPTION = /^(?:(?:your|account|basic|personal|user|member|contact|log[ -]?in|sign[ -]?in) )+(?:details|info(?:rmation)?|credentials|profile|name|address)$|^(?:お客様|会員|基本|個人|登録|アカウント|ログイン|ご?連絡先)の?(?:情報|プロフィール)(?:の?ご?(?:入力|登録))?$/;
 
-export const isPartCaption = (heading) => PART_CAPTION.test(captionSubject(heading.textContent));
+export const isPartCaption = (heading) => captionsOf(heading).some((text) => PART_CAPTION.test(captionSubject(text)));
 
 // The headings that still title the form: a later one of the same or a higher rank starts a part that an earlier one does not cover, unless
 // it only counts the steps, or is a part caption of its rank in the form, its section, or the block of the earlier one.
@@ -241,12 +245,16 @@ function isInterrupted(section, form) {
   return false;
 }
 
-// A section beside the form speaks for itself when it has a form or fields. Otherwise it may speak against the form or own it, unless a section
-// around the form is titled as a registration. For the form it only speaks as a page hero: one top heading with nothing but steps below it,
-// no links, and no other heading before or at the form.
+// A section beside the form speaks for itself when it has a form or fields. When its fields are those of the form alone, it speaks for that one.
+// Without any it may speak against the form or own it, unless a section around the form is titled as a registration. For the form it only speaks
+// as a page hero: one top heading with nothing but steps below it, no links, and no other heading before or at the form.
 function isSectionApart(section, form, veto, cache) {
-  if (veto ? takesData(section, cache) : hasFields(section, cache) || formsIn(section, cache).length) return true;
+  if (veto && takesData(section, cache)) {
+    const owners = fieldsIn(section).filter(isData).map((control) => control.form);
+    return !owners.includes(form) || owners.some((owner) => owner && owner !== form);
+  }
   if (!veto) {
+    if (hasFields(section, cache) || formsIn(section, cache).length) return true;
     const headings = headingsIn(section).filter(visible);
     const [top, ...others] = topHeadings(headings);
     return !top || others.length > 0 || headingRank(top) !== 1 || headings.some((heading) => heading !== top && !isStepCaption(heading)) ||
@@ -273,14 +281,15 @@ function apartFrom(node, form, veto, cache) {
 }
 
 // The headings of the root in order, with the forms next to each that lay claim to headings, and for each form the headings since the last such form.
-// A form claims headings when it takes data. One without any control may still be about to get its fields.
+// A form claims headings when it takes data, in it or behind it. One without any control may still be about to get its fields.
 function readOutline(root, page) {
   const headings = [], claims = new Map(), spans = new Map();
   let start = 0, last;
   for (const node of root.querySelectorAll(`${HEADINGS}, form`)) {
     if (node.localName !== 'form') { headings.push(node); claims.set(node, [last]); continue; }
     spans.set(node, [start, headings.length]);
-    if (ineligibleReason(node) || (node.elements.length && !takesData(node, page))) continue;
+    if (ineligibleReason(node) || (node.elements.length && !takesData(node, page) &&
+      ![...node.elements].some((control) => !node.contains(control) && isField(control) && isData(control)))) continue;
     for (; start < headings.length; start += 1) claims.get(headings[start]).push(node);
     last = node;
   }
