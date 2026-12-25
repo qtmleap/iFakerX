@@ -5,6 +5,12 @@ import { createPageSession } from '../extension/page-session.js';
 
 const KEY = 'ifakerxSitePolicyV3';
 const ORIGIN = 'http://localhost';
+const NAME = { family: '山田', given: '花子', familyKana: 'ヤマダ', givenKana: 'ハナコ', romaji: 'hanako' };
+// Both lookups share one authorization path, so every guarantee below has to hold for each of them.
+const LOOKUP_KINDS = [
+  { kind: 'address', frame: { type: 'address' }, request: (session, options) => session.requestAddress(options) },
+  { kind: 'name', frame: { type: 'name', nameStyle: 'any' }, request: (session, options) => session.requestName('any', options) },
+];
 const settle = async () => { for (let turn = 0; turn < 20; turn += 1) await new Promise(resolve => setImmediate(resolve)); };
 
 function event() {
@@ -13,7 +19,7 @@ function event() {
     emit: (...args) => { for (const listener of [...listeners]) listener(...args); } };
 }
 
-// Joins the real page session to the real background over an asynchronous port. `gate` holds each address lookup.
+// Joins the real page session to the real background over an asynchronous port. `gate` holds each address or name lookup.
 function connected({ excluded = false, permitted = () => true, onInvalidate = () => {} } = {}) {
   const data = { [KEY]: { version: 3, scopeConfirmed: true, excludedOrigins: excluded ? [ORIGIN] : [], siteOverrides: [] } };
   const runtime = { id: 'unit', getURL: name => `safari-web-extension://unit/${name}`, onMessage: event(), onConnect: event(), onInstalled: event(), onStartup: event() };
@@ -25,12 +31,14 @@ function connected({ excluded = false, permitted = () => true, onInvalidate = ()
     permissions: { onAdded: event(), onRemoved: event(), contains: async () => permitted() },
     tabs: { get: async id => { tabReads += 1; await tabGate; return { id, url: ORIGIN + '/signup', active: true }; }, onUpdated: event(), onRemoved: event() },
     scripting: { getRegisteredContentScripts: async () => [], unregisterContentScripts: async () => {} } };
-  installBackground({ browserApi, profile: { kind: 'debug-local' }, loadAddressCandidate: async () => {
+  const held = value => async () => {
     running.most = Math.max(running.most, ++running.now);
     await new Promise(resolve => lookups.push(resolve));
     running.now -= 1;
-    return { postalCode: '1000001', prefecture: '東京都', city: '千代田区', town: '千代田' };
-  } });
+    return value;
+  };
+  installBackground({ browserApi, profile: { kind: 'debug-local' },
+    loadAddressCandidate: held({ postalCode: '1000001', prefecture: '東京都', city: '千代田区', town: '千代田' }), loadNameCandidate: held(NAME) });
   const requests = [];
   const replies = [];
   const page = { onMessage: event(), onDisconnect: event() };
@@ -48,14 +56,14 @@ function connected({ excluded = false, permitted = () => true, onInvalidate = ()
     get stops() { return replies.filter(message => message.type === 'stop').length; } };
 }
 
-test('a request sent right after a cancellation succeeds without ending the session', async () => {
+for (const { kind, request } of LOOKUP_KINDS) test(`a request sent right after a cancelled ${kind} lookup succeeds without ending the session`, async () => {
   const link = connected();
   const cancellation = new AbortController();
-  const cancelled = link.session.requestAddress({ signal: cancellation.signal });
+  const cancelled = request(link.session, { signal: cancellation.signal });
   await settle();
   assert.equal(link.lookups.length, 1);
   cancellation.abort();
-  await assert.rejects(cancelled, /address-unavailable/);
+  await assert.rejects(cancelled, { message: `${kind}-unavailable` });
   const replacement = link.session.authorize('fill');
   await settle();
   assert.equal(link.requests.length, 2, 'the replacement is on the wire while the first is still running');
@@ -116,9 +124,9 @@ test('a revoking answer discards the requests queued behind it', async () => {
   assert.equal((await link.session.authorize('fill')).ok, false);
 });
 
-test('a revoking answer to an address request discards the requests queued behind it', async () => {
+for (const { kind, frame } of LOOKUP_KINDS) test(`a revoking answer to a ${kind} request discards the requests queued behind it`, async () => {
   const link = connected({ excluded: true });
-  link.send({ protocol: 4, type: 'address', requestId: 1 });
+  link.send({ protocol: 4, ...frame, requestId: 1 });
   link.send({ protocol: 4, type: 'authorize', requestId: 2, operation: 'fill' });
   link.send({ protocol: 4, type: 'address', requestId: 3 });
   await settle();
@@ -127,10 +135,10 @@ test('a revoking answer to an address request discards the requests queued behin
   assert.deepEqual([link.lookups.length, link.stops, link.invalidations], [0, 1, 1]);
 });
 
-test('a permission revoked during an address lookup discards the requests queued behind it', async () => {
+for (const { kind, frame } of LOOKUP_KINDS) test(`a permission revoked during a ${kind} lookup discards the requests queued behind it`, async () => {
   let permitted = true;
   const link = connected({ permitted: () => permitted });
-  link.send({ protocol: 4, type: 'address', requestId: 1 });
+  link.send({ protocol: 4, ...frame, requestId: 1 });
   link.send({ protocol: 4, type: 'authorize', requestId: 2, operation: 'fill' });
   await settle();
   assert.equal(link.lookups.length, 1);
@@ -138,7 +146,7 @@ test('a permission revoked during an address lookup discards the requests queued
   link.lookups.shift()();
   await settle();
   const responses = link.replies.filter(message => message.type === 'response');
-  assert.deepEqual(responses.map(message => [message.requestId, message.reason, message.address]), [[1, 'needs-permission', undefined]]);
+  assert.deepEqual(responses.map(message => [message.requestId, message.reason, message[kind]]), [[1, 'needs-permission', undefined]]);
   assert.deepEqual([link.stops, link.invalidations], [1, 1]);
 });
 

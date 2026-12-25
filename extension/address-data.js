@@ -1,4 +1,4 @@
-import { randomInt } from './generator.js';
+import { randomInt } from './generator-core.js';
 
 const SHARD_PATH = /^data\/addresses-[0-9]{2}\.json$/;
 const POSTAL_CODE = /^[0-9]{7}$/;

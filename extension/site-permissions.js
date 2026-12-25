@@ -14,7 +14,7 @@ const ALL_ORIGINS = '*';
 const CLOSING_TYPES = ['exclude-add', 'override-set', 'override-remove'];
 const UNREADABLE = Object.freeze({ state: 'unreadable', settings: null, legacyPresent: false });
 
-export function createSiteAuthority({ browserApi, profile = PROFILE, loadAddressCandidate,
+export function createSiteAuthority({ browserApi, profile = PROFILE, loadAddressCandidate, loadNameCandidate,
   crypto = globalThis.crypto, stopTimeoutMs = 2000, nativeTimeoutMs }) {
   const production = profile?.kind === PRODUCTION;
   const native = production ? createNativeSettings({ browserApi, profile, ...(nativeTimeoutMs === undefined ? {} : { timeoutMs: nativeTimeoutMs }) }) : null;
@@ -271,16 +271,29 @@ export function createSiteAuthority({ browserApi, profile = PROFILE, loadAddress
     } catch { return denied('authorization-unavailable'); }
   }
 
-  async function getAddress(context) {
+  async function authorizedLoad(context, load) {
     const initial = await authorize(context, 'generate');
     if (!initial.ok) throw Object.assign(new Error('site-not-allowed'), { reason: initial.reason });
-    const result = await loadAddressCandidate();
+    const result = await load();
     const final = await authorize(context, 'generate');
     if (!final.ok || final.revision !== initial.revision || final.documentEpoch !== initial.documentEpoch) {
       throw Object.assign(new Error('stale'), { reason: final.reason });
     }
+    return result;
+  }
+
+  async function getAddress(context) {
+    const result = await authorizedLoad(context, loadAddressCandidate);
     if (!/^[0-9]{7}$/.test(result?.postalCode) || ['prefecture', 'city', 'town'].some(key => typeof result[key] !== 'string' || !result[key] || result[key].length > 150)) throw new Error('invalid-address');
     return { postalCode: result.postalCode, prefecture: result.prefecture, city: result.city, town: result.town };
+  }
+
+  async function getName(context, nameStyle) {
+    const result = await authorizedLoad(context, () => loadNameCandidate({ nameStyle }));
+    const { family, given, familyKana, givenKana, romaji } = result ?? {};
+    if ([family, given, familyKana, givenKana].some(value => typeof value !== 'string' || !value || value.length > 50) ||
+      typeof romaji !== 'string' || !/^[a-z]{1,24}$/.test(romaji)) throw new Error('invalid-name');
+    return { family, given, familyKana, givenKana, romaji };
   }
 
   async function persist(next) {
@@ -374,7 +387,7 @@ export function createSiteAuthority({ browserApi, profile = PROFILE, loadAddress
     if (context) void invalidateDocument(context, { disconnected: true });
   }
 
-  return { getState, changePolicy, bindDocument, authorize, getAddress, targetFor, stopOrigin, invalidateDocument,
+  return { getState, changePolicy, bindDocument, authorize, getAddress, getName, targetFor, stopOrigin, invalidateDocument,
     invalidateAll, acknowledgeStop, reconcile: () => enqueue(reconcileInternal), isUiSender, storageChanged,
     permissionsChanged, tabChanged, tabRemoved };
 }

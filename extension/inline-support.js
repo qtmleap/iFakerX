@@ -1,6 +1,7 @@
 import { normalizePasswordPolicy } from './generator-core.js';
 
 export const INLINE_ADDRESS_ROLES = ['postal', 'prefecture', 'city', 'town'];
+export const INLINE_NAME_ROLES = ['family', 'given', 'fullName', 'familyKana', 'givenKana', 'fullKana', 'username'];
 export const INLINE_VALUE_KEYS = { postal: 'postalCode', prefecture: 'prefecture', city: 'city', town: 'town' };
 export const INLINE_CANDIDATE_KEYS = ['family', 'given', 'fullName', 'familyKana', 'givenKana', 'fullKana', 'username', 'password', 'birthday'];
 
