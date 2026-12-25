@@ -19,7 +19,8 @@ const NO_ACCOUNT = new RegExp('^(?:(?:account|member|user) )?(?:sign[ -]?up|regi
   '(?:(?:now|today|here|online|for|an?|the|this|our|your|my|new|free|upcoming|next) )*(?:(?!(?:with|and|or|by|in|to)\\b)\\w+ )?(?:newsletters?|webinars?|events?|conferences?|workshops?|seminars?|sessions?|class(?:es)?|courses?|tournaments?|competitions?|contests?|giveaways?|' +
   'products?|devices?|appliances?|warrant(?:y|ies)|domains?|vehicles?|purchases?|pets?|interest))\\b');
 // Titles that do not keep the fields for the registrant: they name whose data they register.
-const REGISTERS_OTHER = /^(?:\w+ )?regist(?:er|ration)\b[^(\-–—]*\b(?:shipping|billing|delivery|recipient|address|guardian|parent|child|spouse|emergency)/;
+const REGISTERS_OTHER = new RegExp('^(?:(?:\\w+ )?regist(?:er|ration)\\b[^(\\-–—]*\\b|(?:(?:\\w+ )?sign[ -]?up(?: for)?|create (?:(?:an?|your|my|new|free) )*account for) (?:(?:an?|the|your|my|new|another) )*)' +
+  '(?:shipping|billing|delivery|recipient|address|guardian|parent|child|spouse|emergency)(?! portal)');
 const OWN_OR_OFFERED = /\be-?mail address|\b(?:free|no|without|save) (?:shipping|billing|delivery)\b/g;
 // A step number or marker before a caption is not part of its subject.
 const CAPTION_PREFIX = /^(?:(?:step|ステップ|手順) ?\d+(?: ?(?:of|\/) ?\d+)?(?: ?[:.)、\-–—])? ?|\(?\d+[.):、] ?|[*※・]+ ?)/;
@@ -64,14 +65,15 @@ export function hiddenReason(el) {
   return null;
 }
 
-const lockReason = (el) => el.disabled || el.closest('fieldset[disabled]') ? 'disabled' : el.readOnly ? 'readonly' : null;
-export const ineligibleReason = (el) => hiddenReason(el) || lockReason(el) || (el.closest('[inert]') ? 'inert' : null);
+const lockReason = (el) => el.disabled || el.closest('fieldset[disabled]') ? 'disabled' : el.readOnly ? 'readonly' : el.closest('[inert]') ? 'inert' : null;
+export const ineligibleReason = (el) => hiddenReason(el) || lockReason(el);
 
 const headingsIn = (node) => [...node.querySelectorAll(HEADINGS)];
 const headingsFrom = (node) => node.matches(HEADINGS) ? [node, ...headingsIn(node)] : headingsIn(node);
 const visible = (heading) => !hiddenReason(heading);
 export const isSearch = (control) => control.type === 'search' || /^(?:q|s|query|search|keywords?)$/i.test(control.name) || !!control.closest('search, [role="search"]') ||
-  ['aria-label', 'placeholder'].some((name) => /^(?:search\b|(?:サイト内)?検索)/i.test(control.getAttribute(name))) ||
+  [control.getAttribute('aria-label'), control.getAttribute('placeholder'), ...[...control.labels || []].map((label) => label.textContent)]
+    .some((text) => /^(?:search\b|(?:サイト内)?検索)/.test(normalized(text))) ||
   /(?:^|\/)search(?:[/.?]|$)/i.test(control.form?.getAttribute('action'));
 // Controls that take data. A button or a hidden control makes no part of the page a form.
 const isField = (node) => node.matches(CONTROLS) && !/^(?:submit|button|reset|image)$/.test(node.type) && visible(node);
@@ -86,11 +88,12 @@ function topHeadings(headings) {
   return headings.filter((heading, index) => ranks[index] === top);
 }
 
+// The eligible forms in a node. They are the same for every form, so each node is asked once while the page is read.
+const formsIn = (node, cache) => memo(cache.page ?? cache, 'forms', node, () => [...node.querySelectorAll('form')].filter((form) => !ineligibleReason(form)));
 // The form and each ancestor below the body that holds no other eligible form, innermost first.
-function formContainers(form) {
+function formContainers(form, cache) {
   const containers = [form];
-  for (let node = form.parentElement; node && !node.matches('body, html') &&
-    [...node.querySelectorAll('form')].every((other) => other === form || ineligibleReason(other)); node = node.parentElement) containers.push(node);
+  for (let node = form.parentElement; node && !node.matches('body, html') && formsIn(node, cache).every((other) => other === form); node = node.parentElement) containers.push(node);
   return containers;
 }
 
@@ -125,16 +128,20 @@ export function opens(heading, form, cache) {
   return !start || precedes(heading, start, cache);
 }
 
+// What the elements named by `aria-labelledby` say, one by one and, when there are several, as the one name they make up.
+export function labelledNames(el, read = (node) => node.textContent) {
+  const names = (el.getAttribute('aria-labelledby') || '').split(/\s+/).map((id) => el.ownerDocument.getElementById(id)).filter(Boolean).map(read);
+  return names.length > 1 ? [...names, names.join(' ')] : names;
+}
 // What a link or button is called, to the eye and by its accessible names.
 export const callTexts = (call) => [call.localName === 'input' ? call.value : call.textContent, call.getAttribute('aria-label'), call.getAttribute('alt'),
-  ...(call.getAttribute('aria-labelledby') || '').split(/\s+/).map((id) => call.ownerDocument.getElementById(id)?.textContent),
-  ...[...call.querySelectorAll('img')].map((image) => image.alt)].map(normalized).filter(Boolean);
+  ...labelledNames(call), ...[...call.querySelectorAll('img')].map((image) => image.alt)].map(normalized).filter(Boolean);
 
-// True for a link within the page to the form, a part of it or a block around it.
+// True for a link within the page to the form, a part of it or a block around it. A block with the link itself is only the page.
 function leadsTo(form, call) {
   const id = /^#(.+)/.exec(call.closest('[href]')?.getAttribute('href'))?.[1];
   const target = id && form.ownerDocument.getElementById(id);
-  return !!target && (target.contains(form) || form.contains(target));
+  return !!target && (form.contains(target) || (target.contains(form) && !target.contains(call)));
 }
 
 // A link or button that leads to a registration elsewhere. Tabs, switches, links to the form and the page's own menu do not.
@@ -142,7 +149,7 @@ function offersRegistration(node, form, cache) {
   return memo(cache, 'offers', node, () => [node, ...node.querySelectorAll(CALLS)].some((call) => {
     if (!call.matches(CALLS) || (call.form && call.type !== 'button')) return false;
     return callTexts(call).map((text) => text.replace(/^.*\?|^[^\p{L}\d]+/u, '').trim()).some((text) => (registrationText(text) || CALL.test(text)) && !NO_CALL.test(text)) &&
-      !call.closest(`${NAV_FOOTER}, [role="tab"], [aria-current], [aria-selected="true"], [aria-pressed="true"]`) && !leadsTo(form, call) && !ineligibleReason(call);
+      !call.closest(`${NAV_FOOTER}, [role="tab"], [aria-current]:not([aria-current="false"]):not([aria-current=""]), [aria-selected="true"], [aria-pressed="true"]`) && !leadsTo(form, call) && !ineligibleReason(call);
   }));
 }
 
@@ -158,7 +165,7 @@ export function advertises(heading, form, cache) {
   if (!form.contains(heading)) part = blockBeside(heading, form) || heading;
   else while (part.parentElement !== form && !hasFields(part.parentElement, cache)) part = part.parentElement;
   const isPart = (node) => !(form.contains(node) && memo(cache, 'field', node, () => isField(node))) &&
-    memo(cache, 'rank', node, () => Math.min(...headingsFrom(node).map(headingRank))) > headingRank(heading);
+    memo(cache, 'rank', node, () => Math.min(...headingsFrom(node).filter(visible).map(headingRank))) > headingRank(heading);
   do {
     if (offersRegistration(part, form, cache)) return true;
     part = part.nextElementSibling;
@@ -168,10 +175,30 @@ export function advertises(heading, form, cache) {
   return false;
 }
 
-// A section around the form, or without one the form itself, is titled as a registration by a heading of its own before the fields.
-const isTitled = (form, own, cache) => memo(cache, 'titled', own || form, () => headingsIn(own || form).some((heading) =>
-  (form.contains(heading) || (heading.closest(SECTION) === own && !heading.closest('form'))) && registers(heading) && visible(heading) && !isAside(heading, form) &&
-  opens(heading, form, cache) && !advertises(heading, form, cache)));
+// A caption of the registrant's own data divides a registration instead of replacing its title.
+const PART_CAPTION = /^(?:(?:your|account|basic|personal|user|member) )+(?:details|info(?:rmation)?|profile|name|address)$|^(?:お客様|会員|基本|個人|登録|アカウント|ログイン)の?(?:情報|プロフィール)(?:の?ご?(?:入力|登録))?$/;
+
+// The headings that still title the form: a later one of the same or a higher rank starts a part that an earlier one does not cover, unless
+// it only counts the steps, or is a part caption of its rank in the form, its section, or the block of the earlier one.
+export function lastingTitles(headings, form) {
+  const lasting = new Set(), farthest = new Map();
+  const own = form.closest(SECTION) || form;
+  let least = Infinity;
+  for (const heading of headings.reverse()) {
+    const rank = headingRank(heading), caption = farthest.get(rank);
+    if (least > rank && (!caption || heading.parentElement.contains(caption))) lasting.add(heading);
+    if (isStepCaption(heading)) continue;
+    const isPart = PART_CAPTION.test(captionSubject(heading.textContent));
+    if (isPart && !caption && !own.contains(heading)) farthest.set(rank, heading);
+    least = Math.min(least, isPart ? rank + 0.5 : rank);
+  }
+  return lasting;
+}
+
+// A section around the form, or without one the form itself, is titled as a registration by a heading before the fields that no later one replaces.
+const isTitled = (form, own, cache) => memo(cache, 'titled', own || form, () => [...lastingTitles(headingsIn(own || form).filter((heading) =>
+  (form.contains(heading) || (heading.closest(SECTION).contains(form) && !heading.closest('form'))) && !heading.closest(NAV_FOOTER) && visible(heading) && !isAside(heading, form) &&
+  opens(heading, form, cache) && !(registers(heading) && advertises(heading, form, cache))), form)].some(registers));
 
 // True for a heading between the section and the form that names something besides a step.
 function isInterrupted(section, form) {
@@ -187,7 +214,7 @@ function isInterrupted(section, form) {
 // around the form is titled as a registration. For the form it only speaks as a page hero: one top heading with nothing but steps below it,
 // no links, and no other heading before or at the form.
 function isSectionApart(section, form, veto, cache) {
-  if (veto ? takesData(section, cache) : hasFields(section, cache) || [...section.querySelectorAll('form')].some((other) => !ineligibleReason(other))) return true;
+  if (veto ? takesData(section, cache) : hasFields(section, cache) || formsIn(section, cache).length) return true;
   if (!veto) {
     const headings = headingsIn(section).filter(visible);
     const [top, ...others] = topHeadings(headings);
@@ -246,7 +273,7 @@ function nearHeadings(form, root, cache) {
 // The headings in the form, directly in its ancestors, or in a title block beside that path: one with a single top heading besides step captions.
 // `includeAllBlocks` adds those of the other blocks, and `veto` those of sections and of the whole page that can speak against the form but not for it.
 export function formHeadings(form, includeAllBlocks = false, veto = includeAllBlocks, cache = {}) {
-  const root = (veto && form.ownerDocument.body) || formContainers(form).pop();
+  const root = (veto && form.ownerDocument.body) || formContainers(form, cache).pop();
   const isTitleBlock = (block) => {
     const top = topHeadings(headingsIn(block).filter((other) => !apartFrom(other, form, veto, cache) && visible(other)));
     return top.length === 1 || top.filter((heading) => !isStepCaption(heading)).length === 1;
