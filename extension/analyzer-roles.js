@@ -1,4 +1,4 @@
-import { CONTROLS, captionSubject, formHeadings, headingRank, hiddenReason, ineligibleReason, isRegistrationCaption, isStepCaption, normalized,
+import { captionSubject, fieldsIn, formHeadings, hasFields, headingRank, hiddenReason, ineligibleReason, isRegistrationCaption, isStepCaption, normalized,
   precedes } from './analyzer-headings.js';
 export { formHeadings, headingRank, hiddenReason, ineligibleReason };
 
@@ -29,7 +29,8 @@ const AUTOCOMPLETE_ROLE = {
 for (const field of ('street-address address-line2 address-line3 address-level3 address-level4 tel-national ' +
   'tel-area-code tel-local tel-local-prefix tel-local-suffix tel-country-code tel-extension').split(' ')) AUTOCOMPLETE_ROLE[field] = 'unsupported';
 const AC_MODIFIERS = 'shipping billing home work mobile fax pager webauthn'.split(' ');
-const SCOPE_MODIFIERS = AC_MODIFIERS.slice(0, 2); // shipping and billing
+// Shipping and billing.
+const SCOPE_MODIFIERS = AC_MODIFIERS.slice(0, 2);
 export const ROLE_ORDER = ('family given fullName familyKana givenKana fullKana username birthday tel town city prefecture ' +
   'postal newPassword confirmPassword').split(' ');
 export const KANA_ROLES = ['familyKana', 'givenKana', 'fullKana'];
@@ -99,13 +100,17 @@ const PARTY_PHRASE = new RegExp(`^(?:(?:your|the) )?(?:${PARTY}|${RELATIVE})\\b|
   `${OWNED}|(?:\\b(?:of|for)\\b|[(\\[【/:]|[-–—])\\s*(?:(?:your|the|an?)\\s+)?${RELATIVE}(?:['’]?s)?\\b`);
 const PARTY_ATTRIBUTE = new RegExp(`(?:^|[^a-z0-9])(?:${PARTY}|guardian|parent|spouse|emergency|(?:ship|bill|child)(?:[^a-z0-9]|to))`);
 
+// A caption of nothing but relatives or a recipient, which no description of an offer is.
+const KIN = `(?:(?:legal)?guardian|parent|child(?:ren)?|spouse|recipient)s?(?:['’]s?)?|[おご]?(?:${JP_KIN})(?:様|の方)?`;
+const PARTY_ALONE = new RegExp(`^(?:your|the)?(?:${KIN})(?:(?:and|or|または|もしくは|及び|[/&・,、とか])(?:${KIN}))*$`);
+
 function namesOtherParty(text) {
   const subject = captionSubject(text);
   return OTHER_PARTY.test(subject.replace(/ /g, '')) || PARTY_PHRASE.test(subject);
 }
 const statesOtherOwner = (text) => {
   const phrase = normalized(text);
-  return JP_ALWAYS.test(phrase.replace(/ /g, '')) || OWNED_PHRASE.test(isRegistrationCaption(phrase) ? phrase.replace(PROMO, '') : phrase);
+  return PARTY_ALONE.test(textKey(captionSubject(text))) || JP_ALWAYS.test(phrase.replace(/ /g, '')) || OWNED_PHRASE.test(isRegistrationCaption(phrase) ? phrase.replace(PROMO, '') : phrase);
 };
 const titlesOtherParty = (text) => statesOtherOwner(text) || (!isRegistrationCaption(text) && namesOtherParty(text));
 const attributeOfOtherParty = (node) => ['name', 'id'].some((name) =>
@@ -116,18 +121,20 @@ const attributeOfOtherParty = (node) => ['name', 'id'].some((name) =>
 function underForeignHeading(el) {
   const { form } = el;
   if (!form) return false;
-  const headings = formHeadings(form, true, true);
+  const cache = {};
+  const headings = formHeadings(form, true, true, cache);
   if (!headings.some((heading) => titlesOtherParty(heading.textContent))) return false;
-  const titles = new Set(formHeadings(form, false, true));
+  const titles = new Set(formHeadings(form, false, true, cache));
+  const fields = fieldsIn(form);
   const endsPart = (heading, index) => !isStepCaption(heading) || (index > 0 &&
-    [...form.querySelectorAll(CONTROLS)].some((control) => precedes(headings[index - 1], control) && precedes(control, heading)));
+    fields.some((control) => precedes(headings[index - 1], control) && precedes(control, heading)));
   let rank = Infinity;
   for (let index = headings.length - 1; index >= 0; index--) {
     const heading = headings[index];
     const own = headingRank(heading);
     if (own >= rank || !precedes(heading, el) || hiddenReason(heading)) continue;
     let block = heading.parentElement;
-    while (block && !block.querySelector(CONTROLS)) block = block.parentElement;
+    while (block && !hasFields(block, cache)) block = block.parentElement;
     if (!block?.contains(el)) continue;
     if ((titles.has(heading) ? titlesOtherParty : statesOtherOwner)(heading.textContent)) return true;
     if (endsPart(heading, index)) rank = own;

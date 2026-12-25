@@ -21,13 +21,13 @@
 
 2026-10-18に、6サイトの見出し・タイトル・ボタン・プレースホルダー・文字種の説明を追加観測した。入力や送信はしていない。初回の入力欄だけのモデルとは分けて、6ケースを追加している。
 
-## ケース数(合計 106)
+## ケース数(合計 107)
 
 | 区分 | カテゴリ | 件数 |
 | --- | --- | --- |
 | 出典観測 | observed-structure | 14 |
 | 出典派生 | source-derived | 8 |
-| 合成 | label-fallback | 11 |
+| 合成 | label-fallback | 12 |
 | 合成 | autocomplete-precedence | 5 |
 | 合成 | attribute-conflict | 2 |
 | 合成 | unsupported-field | 5 |
