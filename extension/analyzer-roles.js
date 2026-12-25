@@ -44,13 +44,15 @@ const FORMAT_NOTE = new RegExp(`^(?:${NEED}[・、,/]?)?(?:全角(カタカナ|�
   `(?:で)?(?:入力|のみ)?(?:[・、,/]?${NEED})?$`);
 const SCRIPTS = { カタカナ: '(カナ)', カナ: '(カナ)', フリガナ: '(カナ)', ひらがな: '(ふりがな)', ふりがな: '(ふりがな)', かな: '(ふりがな)', 漢字: '(漢字)' };
 
+const NECESSITY = /[(\[【]?\s*(必須|任意|required|optional)\s*[)\]】]?/g;
+
 export function textKey(text) {
   return String(text || '').normalize('NFKC').toLowerCase()
     .replace(/[(\[【]([^()[\]【】]*)[)\]】]/g, (whole, note) => {
       const match = FORMAT_NOTE.exec(note.replace(/[*※\s]/g, ''));
       return match ? SCRIPTS[match[1]] || '' : whole;
     })
-    .replace(/[(\[【]?\s*(必須|任意|required|optional)\s*[)\]】]?/g, '')
+    .replace(NECESSITY, '')
     .replace(/[*＊※:：\s]/g, '');
 }
 const TEXT_INDEX = new Map();
@@ -156,6 +158,27 @@ export function labelTexts(el, includePlaceholder = true) {
   return out;
 }
 
+// Validation messages nested in a label come and go while the page reacts to input, so they are not part of its meaning.
+// A label holding nothing else keeps its full text: it must stay ambiguous instead of silently disappearing.
+function settledLabelText(node) {
+  if (!node) return '';
+  const copy = node.cloneNode(true);
+  for (const message of copy.querySelectorAll('[role="alert"], [role="status"], [aria-live]')) message.remove();
+  return copy.textContent.trim() ? copy.textContent : node.textContent;
+}
+
+export function settledLabels(el) {
+  return [...el.labels || []].map(settledLabelText).concat(el.getAttribute('aria-label') || '',
+    (el.getAttribute('aria-labelledby') || '').split(/\s+/).map((id) => settledLabelText(el.ownerDocument.getElementById(id)))
+  ).map((text) => text.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim()).filter(Boolean);
+}
+
+export const isEmailLabel = (text) => /^(?:(?:confirm|repeat|re-enter) )?(?:e-?mail(?: address)?|メールアドレス|電子メール)(?:[ :*(（]|確認|再入力|$)/
+  .test(text.replace(NECESSITY, ' ').trim());
+
+// A text control whose label asks for an email address is one, whatever its tokens and name say.
+export const isEmailText = (el) => el.localName === 'input' && el.type === 'text' && settledLabels(el).some(isEmailLabel);
+
 function birthdayRole(el) {
   const labels = labelTexts(el).map(textKey).filter(Boolean);
   const meanings = labels.map(label => label.replace(/\(?yyyy\/mm\/dd\)?/g, '')).filter(Boolean);
@@ -176,7 +199,7 @@ function birthdayRole(el) {
   return { role: 'birthday', source: field === 'bday' ? 'autocomplete' : 'label' };
 }
 
-export function resolveRole(el) {
+function statedRole(el) {
   const birthday = birthdayRole(el);
   if (birthday !== undefined) return birthday;
   const ac = autocompleteRole(el);
@@ -204,6 +227,12 @@ export function resolveRole(el) {
   if (roles.size > 1) return { role: null, ambiguous: true, candidates: [...roles] };
   if (roles.size === 0) return { role: null };
   return { role: [...roles][0], source: 'label', kana };
+}
+
+// `email` marks a username control that wants an address, so no generated name fits. The role still counts as signup evidence.
+export function resolveRole(el) {
+  const resolved = statedRole(el);
+  return resolved.role === 'username' && isEmailText(el) ? { ...resolved, email: true } : resolved;
 }
 
 export function hiddenReason(el) {

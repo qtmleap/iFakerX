@@ -124,6 +124,30 @@ test('the previewed phone number is the one that is written', async context => {
   assert.equal(popup.value('tel'), shown);
 });
 
+test('a phone number split over three boxes is previewed with every part that is written', async context => {
+  const now = Date.parse(JSON.parse(PHONE_DATA.payload).asOf + 'T00:00:00+09:00') + 86_400_000;
+  context.mock.method(Date, 'now', () => now);
+  const box = (name, length) => `<input id=${name} name=${name} type=tel maxlength=${length}>`;
+  const markup = `<form><label>電話番号</label>${box('tel1', 3)}-${box('tel2', 4)}-${box('tel3', 4)}${NEW_PASSWORD}</form>`;
+  const popup = await openPopup(context, { markup, policy: { fillTel: true }, phone: generatePhoneCandidate });
+  const shown = popup.text('preview-tel');
+  assert.match(shown, /^070-\d{4}-\d{4}$/);
+  await popup.click('btn-fill');
+  assert.equal(['tel1', 'tel2', 'tel3'].map(popup.value).join('-'), shown);
+  assert.equal(popup.text('preview-tel'), shown);
+});
+
+for (const [language, reason] of [['en', 'The page changed or cleared the value'], ['ja', 'ページが値を変更または消去しました']]) {
+  test(`a value the page clears while it is written is explained in ${language}`, async context => {
+    const popup = await openPopup(context, { markup: username(20), language });
+    const user = popup.page.getElementById('user');
+    user.addEventListener('input', () => { user.value = ''; });
+    await popup.click('btn-fill');
+    assert.equal(user.value, '');
+    assert.ok(popup.text('result').includes(reason), popup.text('result'));
+  });
+}
+
 test('missing phone data disables Fill instead of promising a number', async context => {
   const popup = await openPopup(context, { markup: `<form><input id=tel type=tel autocomplete=tel>${NEW_PASSWORD}</form>`, policy: { fillTel: true } });
   assert.equal(popup.text('preview-tel'), 'Not filled');

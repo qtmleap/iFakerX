@@ -113,9 +113,14 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Select latest Xcode
+      # Xcode 27+ packages a project.xcproj layout that the release scripts cannot patch yet.
+      - name: Select latest Xcode 26
         run: |
-          XCODE_APP=$(ls -d /Applications/Xcode_*.app /Applications/Xcode.app 2>/dev/null | grep -v -i beta | sort -V | tail -n 1)
+          XCODE_APP=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | grep -v -i beta | sort -V | tail -n 1)
+          if [ -z "$XCODE_APP" ]; then
+            echo "::error::Release packaging requires Xcode 26.x, but this runner has no non-beta /Applications/Xcode_26*.app"
+            exit 1
+          fi
           sudo xcode-select -s "$XCODE_APP/Contents/Developer"
           xcodebuild -version
 

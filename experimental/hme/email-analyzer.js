@@ -1,32 +1,13 @@
-import { autocompleteContext, isConcealed } from '../../extension/analyzer-roles.js';
+import { autocompleteContext, isConcealed, isEmailLabel, isEmailText, settledLabels } from '../../extension/analyzer-roles.js';
 import { matchesHtmlPattern } from '../../extension/analyzer-values.js';
 
-const VALIDATION_MESSAGES = '[role="alert"], [role="status"], [aria-live]';
 const failure = (reason) => ({ ok: false, reason });
 
-// Validation messages nested in a label come and go while the page reacts to input, so they are not part of its meaning.
-// A label holding nothing else keeps its full text: it must stay ambiguous instead of silently disappearing.
-function labelText(element) {
-  if (!element) return '';
-  const copy = element.cloneNode(true);
-  for (const message of copy.querySelectorAll(VALIDATION_MESSAGES)) message.remove();
-  return copy.textContent.trim() ? copy.textContent : element.textContent;
-}
-
-function labels(control) {
-  const document = control.ownerDocument;
-  return [...control.labels || []].map(labelText).concat(
-    control.getAttribute('aria-label') || '',
-    (control.getAttribute('aria-labelledby') || '').split(/\s+/).map((id) => labelText(document.getElementById(id)))
-  ).map((text) => text.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim()).filter(Boolean);
-}
-
 function emailRole(control) {
-  const texts = labels(control);
-  const emailLabel = (text) => /^(?:(?:confirm|repeat|re-enter) )?(?:e-?mail(?: address)?|メールアドレス|電子メール)(?:[ :*(（]|確認|再入力|$)/.test(text);
+  const texts = settledLabels(control);
   const tokens = (control.getAttribute('autocomplete') || '').toLowerCase().split(/\s+/);
-  if (control.type !== 'email' && !tokens.includes('email') && !(control.type === 'text' && texts.some(emailLabel))) return null;
-  if (texts.some((text) => !emailLabel(text))) return 'ambiguous';
+  if (control.type !== 'email' && !tokens.includes('email') && !isEmailText(control)) return null;
+  if (texts.some((text) => !isEmailLabel(text))) return 'ambiguous';
   const confirmations = texts.map((text) => /confirm|repeat|re-enter|確認|再入力/.test(text));
   if (confirmations.includes(true) && confirmations.includes(false)) return 'ambiguous';
   const confirmationName = /(?:^|[_\W])(?:confirm(?:ation)?|repeat|reenter)(?:[_\W]|$)/.test(`${control.name} ${control.id}`.toLowerCase());
@@ -74,7 +55,7 @@ function inspect(document, inspectRegistration, requireEmpty = true) {
         candidates.some(({ control }) => !writable(control, form) || requireEmpty && control.value !== '')) return failure('email-ineligible');
     const targets = [...primary, ...confirmation].map((entry) => entry.control);
     const emailSignature = JSON.stringify(targets.map((control) =>
-      [control.localName, control.type, control.id, control.name, control.getAttribute('autocomplete'), labels(control)]));
+      [control.localName, control.type, control.id, control.name, control.getAttribute('autocomplete'), settledLabels(control)]));
     return { ok: true, form, primary: targets[0], ...(targets.length > 1 ? { confirmation: targets[1] } : {}),
       href: document.location.href, formEvidenceKey: registration.formEvidenceKey, formControls: formControls(form), emailSignature };
   } catch {

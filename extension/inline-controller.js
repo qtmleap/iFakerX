@@ -18,19 +18,15 @@ export function createInlineController({ document, analyzer, generateCandidate, 
   let consumed = false;
   let confirmationShown = false;
   let revision = 0;
-  let phase = 'idle';
-  let filling = false;
-  let candidate = null;
-  let snapshot = null;
+  let phase = 'idle', filling = false;
+  let candidate = null, snapshot = null;
   let startingPolicy = null, startingPolicyKey = null;
   let currentOrigin = null, currentHref = null;
   const recorder = gestureRecorder || createGestureIntentRecorder({ document, isTrusted });
   let unsubscribe = null;
-  let hiddenInterval = false;
-  let formListenersAttached = false;
+  let hiddenInterval = false, formListenersAttached = false;
   const requests = new Set();
-  let loadWait = null;
-  let loadWaitStarted = false;
+  let loadWait = null, loadWaitStarted = false;
 
   function stopLoadWait() {
     if (!loadWait) return;
@@ -315,8 +311,12 @@ export function createInlineController({ document, analyzer, generateCandidate, 
     if (stopped || consumed || requestedRevision !== revision) return;
     if (!validPolicy(approved) || inlinePolicyKey(approved) !== startingPolicyKey) { stop(); return; }
     const hasOptedIn = inspected => inspected.ok && inspected.entries.some(optedIn);
+    const activates = (inspected, target, extras = []) => [...(inspected.ok ? inspected.entries.map(entry => entry.el) : []), ...extras]
+      .some(control => (!target || control === target) && visibleControl(control, true));
+    // An add-on may answer slowly, so it is only asked when no ordinary field starts the fill by itself.
+    const startsAlone = inspected => hasOptedIn(inspected) && activates(inspected, focus && focusedIntent());
     let extra = null;
-    if (prepareExtraFill && !hasOptedIn(analyzer.inspectDocument(document))) {
+    if (prepareExtraFill && !startsAlone(analyzer.inspectDocument(document))) {
       extra = await readExtra();
       if (stopped || consumed || requestedRevision !== revision) return;
     }
@@ -324,11 +324,10 @@ export function createInlineController({ document, analyzer, generateCandidate, 
     const target = focus ? focusedIntent() : null;
     if (!documentAllowed() || (focus && !target)) return;
     const inspected = analyzer.inspectDocument(document);
-    if (hasOptedIn(inspected)) extra = null;
-    else if (!extra?.isCurrent()) { waitForLoadForm(); return; }
-    const controls = [...(inspected.ok ? inspected.entries.map(entry => entry.el) : []), ...(extra?.controls ?? [])];
-    if (target && (!visibleControl(target, true) || !controls.includes(target))) return;
-    if (!target && !controls.some(control => visibleControl(control, true))) { waitForLoadForm(); return; }
+    const ordinary = hasOptedIn(inspected);
+    if (!extra?.isCurrent() || (ordinary && extra.form !== inspected.form)) extra = null;
+    if ((!ordinary && !extra) || !activates(inspected, target, extra?.controls)) { waitForLoadForm(); return; }
+    if (ordinary) extra = null;
     stopLoadWait();
     recorder.clear();
     phase = 'pending';

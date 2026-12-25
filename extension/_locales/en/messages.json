@@ -414,6 +414,9 @@
   "skip_incompatible": {
     "message": "Format does not match"
   },
+  "skip_rejected": {
+    "message": "The page changed or cleared the value"
+  },
   "options_title": {
     "message": "Site settings and excluded sites"
   },

@@ -33,13 +33,13 @@ const event = () => {
   return { addListener: listener => listeners.add(listener), removeListener: listener => listeners.delete(listener), emit: (...values) => [...listeners].map(listener => listener(...values)) };
 };
 
-async function open(context, script, markup, { policy = {}, eligible = true, hold = false, approved = true, email = '', language = 'en', onConfirm } = {}) {
+async function open(context, script, markup, { policy = {}, eligible = true, hold = false, approved = true, email = '', language = 'en', onConfirm, below = [] } = {}) {
   const dom = new JSDOM(markup, { url: origin + '/register', runScripts: 'outside-only', pretendToBeVisual: true });
   const { window } = dom, { document } = window;
   const confirmations = [], asked = [], held = [];
   const box = { x: 0, y: 0, top: 0, left: 0, right: 120, bottom: 24, width: 120, height: 24 };
   window.HTMLElement.prototype.getClientRects = () => [box];
-  window.HTMLElement.prototype.getBoundingClientRect = () => box;
+  window.HTMLElement.prototype.getBoundingClientRect = function () { return below.includes(this.id) ? { ...box, y: 5000, top: 5000, bottom: 5024 } : box; };
   document.querySelector('#email').value = email;
   window.browser = { i18n: { getUILanguage: () => language }, runtime: { id: 'unit', getURL: name => `safari-web-extension://unit/${name}`, onMessage: event(), connect: ({ name }) => {
     const port = { onMessage: event(), onDisconnect: event(), disconnect() {} };
@@ -186,4 +186,82 @@ test('with the focus trigger, touching the extra control asks once, and the ordi
     }
     assert.deepEqual([messages, filled], [expected ? [resolved] : [], expected], label);
   }
+});
+
+// A mixed form offers an ordinary field and the anonymous email together.
+const NAME = '<input id=name autocomplete=name>';
+const MIXED = [['password', PASSWORD, { fillPassword: true }], ['name', NAME, {}]];
+// The page script only trusts real input, which jsdom cannot produce.
+const trusting = buildHmeScripts({ profile }).inline.replaceAll('event?.isTrusted === true', 'true');
+const touchable = new vm.Script(trusting);
+
+async function touch(run, id) {
+  const target = run.document.getElementById(id);
+  target.dispatchEvent(new run.window.Event('pointerdown', { bubbles: true }));
+  target.focus();
+  await settle();
+}
+
+test('touching the email of a form with an ordinary field asks once and fills both', async context => {
+  assert.doesNotMatch(trusting, /isTrusted === true/);
+  for (const [id, field, extra] of MIXED) for (const first of ['email', id]) {
+    const run = await open(context, touchable, page(`<input id=email type=email>${field}<input id=other>`), { policy: { trigger: 'focus', ...extra } });
+    await touch(run, 'other');
+    assert.deepEqual(run.confirmations, [], 'an unrelated field asks nothing');
+    await touch(run, first);
+    assert.deepEqual([run.confirmations, run.value('email'), run.value(id) !== ''], [[DISCLOSED.en], ALIAS, true], `${id} by ${first}`);
+  }
+});
+
+test('touching the email of a mixed form asks nothing without a usable address or an empty email', async context => {
+  for (const [id, field, extra] of MIXED) for (const options of [{ eligible: false }, { email: 'typed@example.org' }]) {
+    const run = await open(context, touchable, page(`<input id=email type=email>${field}`), { ...options, policy: { trigger: 'focus', ...extra } });
+    await touch(run, 'email');
+    assert.deepEqual([run.confirmations, run.value(id)], [[], '']);
+    await touch(run, id);
+    assert.deepEqual([run.confirmations, run.value(id) !== '', run.value('email')], [[ORDINARY], true, options.email ?? '']);
+  }
+});
+
+test('a page load with only the email on screen asks once, and declining writes nothing', async context => {
+  for (const [id, field, extra] of MIXED) {
+    const markup = page(`<input id=email type=email>${field}`);
+    const run = await open(context, experiment, markup, { policy: extra, below: [id] });
+    assert.deepEqual([run.confirmations, run.value('email'), run.value(id) !== ''], [[DISCLOSED.en], ALIAS, true], id);
+    const declined = await open(context, experiment, markup, { policy: extra, below: [id], approved: false });
+    assert.deepEqual([declined.confirmations, declined.value('email'), declined.value(id)], [[DISCLOSED.en], '', ''], id);
+    for (const options of [{ below: [id], eligible: false }, { below: [id, 'email'] }]) {
+      const silent = await open(context, experiment, markup, { policy: extra, ...options });
+      assert.deepEqual([silent.confirmations, silent.value('email'), silent.value(id)], [[], '', ''], JSON.stringify(options));
+    }
+  }
+});
+
+const TOKENED = ['メールアドレス', 'メールアドレス<span>必須</span>', '【必須】メールアドレス', 'E-mail', 'Email address']
+  .map(label => `<label for=email>${label}</label><input id=email type=text autocomplete=username>`);
+
+test('a text box labelled as an email gets the address, not a username, whatever its token says', async context => {
+  for (const field of TOKENED) {
+    for (const [id, other, extra] of [['password', PASSWORD, {}], ...MIXED]) {
+      const run = await open(context, experiment, page(field + other), { policy: extra });
+      assert.deepEqual([run.confirmations, run.value('email')], [[DISCLOSED.en], ALIAS], `${field} ${id}`);
+    }
+    const focused = await open(context, touchable, page(field + NAME), { policy: { trigger: 'focus' } });
+    await touch(focused, 'email');
+    assert.deepEqual([focused.confirmations, focused.value('email')], [[DISCLOSED.en], ALIAS], field);
+  }
+});
+
+test('the popup lists such a text box once, as an email it leaves alone', async context => {
+  for (const script of [experiment, standard]) for (const field of TOKENED) {
+    const run = await open(context, script, page(field + NAME), { policy: { trigger: 'manual' } });
+    await run.act('generate');
+    const scan = await run.act('scan');
+    assert.deepEqual([Array.from(scan.fields, item => item.role), Array.from(scan.skipped, ({ role, reason, target }) => [role, reason, target])],
+      [['fullName'], [['email', 'email', 'input#email']]], field);
+    await run.act('fill', {});
+    assert.deepEqual([run.value('email'), run.value('name') !== ''], ['', true], field);
+  }
+  const pair = await open(context, experiment, page(`${TOKENED[0]}<input id=again type=email>${NAME}`), { policy: { trigger: 'manual' } });
+  assert.deepEqual(Array.from((await pair.act('scan')).skipped, ({ role, target }) => [role, target]), [['email', 'input#email'], ['email', 'input#again']]);
 });

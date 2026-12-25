@@ -686,13 +686,15 @@ const FORMAT_NOTE = new RegExp(`^(?:${NEED}[・、,/]?)?(?:全角(カタカナ|�
   `(?:で)?(?:入力|のみ)?(?:[・、,/]?${NEED})?$`);
 const SCRIPTS = { カタカナ: '(カナ)', カナ: '(カナ)', フリガナ: '(カナ)', ひらがな: '(ふりがな)', ふりがな: '(ふりがな)', かな: '(ふりがな)', 漢字: '(漢字)' };
 
+const NECESSITY = /[(\[【]?\s*(必須|任意|required|optional)\s*[)\]】]?/g;
+
 function textKey(text) {
   return String(text || '').normalize('NFKC').toLowerCase()
     .replace(/[(\[【]([^()[\]【】]*)[)\]】]/g, (whole, note) => {
       const match = FORMAT_NOTE.exec(note.replace(/[*※\s]/g, ''));
       return match ? SCRIPTS[match[1]] || '' : whole;
     })
-    .replace(/[(\[【]?\s*(必須|任意|required|optional)\s*[)\]】]?/g, '')
+    .replace(NECESSITY, '')
     .replace(/[*＊※:：\s]/g, '');
 }
 const TEXT_INDEX = new Map();
@@ -792,6 +794,24 @@ function labelTexts(el, includePlaceholder = true) {
   return out;
 }
 
+function settledLabelText(node) {
+  if (!node) return '';
+  const copy = node.cloneNode(true);
+  for (const message of copy.querySelectorAll('[role="alert"], [role="status"], [aria-live]')) message.remove();
+  return copy.textContent.trim() ? copy.textContent : node.textContent;
+}
+
+function settledLabels(el) {
+  return [...el.labels || []].map(settledLabelText).concat(el.getAttribute('aria-label') || '',
+    (el.getAttribute('aria-labelledby') || '').split(/\s+/).map((id) => settledLabelText(el.ownerDocument.getElementById(id)))
+  ).map((text) => text.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim()).filter(Boolean);
+}
+
+const isEmailLabel = (text) => /^(?:(?:confirm|repeat|re-enter) )?(?:e-?mail(?: address)?|メールアドレス|電子メール)(?:[ :*(（]|確認|再入力|$)/
+  .test(text.replace(NECESSITY, ' ').trim());
+
+const isEmailText = (el) => el.localName === 'input' && el.type === 'text' && settledLabels(el).some(isEmailLabel);
+
 function birthdayRole(el) {
   const labels = labelTexts(el).map(textKey).filter(Boolean);
   const meanings = labels.map(label => label.replace(/\(?yyyy\/mm\/dd\)?/g, '')).filter(Boolean);
@@ -811,7 +831,7 @@ function birthdayRole(el) {
   return { role: 'birthday', source: field === 'bday' ? 'autocomplete' : 'label' };
 }
 
-function resolveRole(el) {
+function statedRole(el) {
   const birthday = birthdayRole(el);
   if (birthday !== undefined) return birthday;
   const ac = autocompleteRole(el);
@@ -839,6 +859,11 @@ function resolveRole(el) {
   if (roles.size > 1) return { role: null, ambiguous: true, candidates: [...roles] };
   if (roles.size === 0) return { role: null };
   return { role: [...roles][0], source: 'label', kana };
+}
+
+function resolveRole(el) {
+  const resolved = statedRole(el);
+  return resolved.role === 'username' && isEmailText(el) ? { ...resolved, email: true } : resolved;
 }
 
 function hiddenReason(el) {
@@ -1273,9 +1298,7 @@ function isEmptyControl(el, part) {
   return PLACEHOLDER_OPTION.test(text) || (value === '0' && !/[都道府県]$/.test(text));
 }
 
-function normalizeOptionText(text) {
-  return String(text).normalize('NFKC').replace(/\s+/g, '');
-}
+const normalizeOptionText = (text) => String(text).normalize('NFKC').replace(/\s+/g, '');
 
 function findPrefectureOption(select, prefecture) {
   const target = normalizeOptionText(prefecture);
@@ -1477,9 +1500,7 @@ function fitsConstraints(el, value) {
   return matchesHtmlPattern(el.getAttribute('pattern'), value);
 }
 
-function compatibleValue(el, candidates) {
-  return candidates.find((candidate) => fitsConstraints(el, candidate)) ?? null;
-}
+const compatibleValue = (el, candidates) => candidates.find((candidate) => fitsConstraints(el, candidate)) ?? null;
 
 function toHiragana(text) {
   return text.replace(/[ァ-ヶ]/g, (character) => String.fromCharCode(character.charCodeAt(0) - 0x60));
@@ -1490,7 +1511,7 @@ function planAddress(entries, values) {
   for (const entry of entries) {
     const value = values[ADDRESS_VALUE_KEYS[entry.role]];
     if (typeof value !== 'string' || value === '') return { reason: 'no-value' };
-    if (entry.role === 'prefecture') {
+    if (entry.role === 'prefecture' && entry.el.localName === 'select') {
       const option = findPrefectureOption(entry.el, value);
       if (!option) return { reason: 'no-option' };
       plan.set(entry, { option });
@@ -1594,7 +1615,8 @@ function buildPlan(entries, values, options, skipped) {
   return plan;
 }
 
-function holdsValue({ el, role, part }, item) {
+function holdsValue({ el, role, part }, item, form) {
+  if (!el.isConnected || el.form !== form) return false;
   const option = optionFor({ el, part }, item);
   if (option) return el.options[el.selectedIndex] === option;
   return el.value === item.value || (['tel', 'postal'].includes(role) && el.value.replace(/[-\s]/g, '') === item.value.replaceAll('-', ''));
@@ -1812,6 +1834,10 @@ function analyzeForm(form, context) {
       if (reason !== 'concealed' && !foreign) (resolved.candidates ?? [resolved.role]).forEach((role) => scopedRoles.add(role));
       continue;
     }
+    if (resolved.email) {
+      skipped.push({ role: 'email', reason: reason || (el.value === '' ? 'email' : 'nonempty'), ...describe(el) });
+      continue;
+    }
     if (resolved.ambiguous) {
       if (el.type === 'text') skip(el, 'ambiguous');
       if (resolved.candidates.some((role) => ADDRESS_ROLES.includes(role))) addressBlocked = true;
@@ -1976,18 +2002,25 @@ function fillUsing(doc, values, options, scanState) {
   const groupOf = (entry) => entry.role === 'newPassword' || entry.role === 'confirmPassword' ? 'password' : entry.part && entry.role;
   const startedGroups = new Set();
   const publish = (el) => { for (const type of ['input', 'change']) el.dispatchEvent(new win.Event(type, { bubbles: true })); };
+  const holds = ({ entry, item }) => holdsValue(entry, item, state.form);
+  const isBroken = (group) => [...plan].some(([entry]) => entry.part && entry.role === group && !written.some((write) => write.entry === entry && holds(write)));
+  const retract = ({ entry, report }, reason) => {
+    filled.splice(filled.indexOf(report), 1);
+    skipped.push({ reason, ...describe(entry.el) });
+  };
   const stop = () => {
-    for (const group of startedGroups) {
-      const members = [...plan].filter(([entry]) => entry.part && entry.role === group);
-      if (members.every(([entry, item]) => written.some((write) => write.entry === entry) && holdsValue(entry, item))) continue;
-      for (const { entry, item, before, report } of written.filter((write) => write.entry.part && write.entry.role === group).reverse()) {
-        filled.splice(filled.indexOf(report), 1);
-        skipped.push({ reason: 'incomplete', ...describe(entry.el) });
-        if (!holdsValue(entry, item)) continue;
+    for (let group; (group = [...startedGroups].find(isBroken));) {
+      startedGroups.delete(group);
+      for (const write of written.filter(({ entry }) => entry.part && entry.role === group).reverse()) {
+        const { entry, before } = write;
+        retract(write, 'incomplete');
+        if (!holds(write)) continue;
         if (entry.el.localName === 'select') entry.el.selectedIndex = before; else setter.call(entry.el, '');
         publish(entry.el);
       }
     }
+    const isGone = ({ el }) => !el.isConnected || el.form !== state.form;
+    for (const write of written) if (filled.includes(write.report) && isGone(write.entry)) retract(write, 'rejected');
     return { ok: false, reason: 'stale', filled, skipped };
   };
   const contextIsCurrent = () => {
@@ -2028,7 +2061,7 @@ function fillUsing(doc, values, options, scanState) {
     const before = entry.el.selectedIndex;
     if (option) entry.el.selectedIndex = option.index; else setter.call(entry.el, item.value);
     publish(entry.el);
-    if (entry.el.isConnected && holdsValue(entry, item)) {
+    if (holds({ entry, item })) {
       const report = { role: entry.role, ...describe(entry.el) };
       written.push({ entry, item, before, report });
       filled.push(report);
@@ -2036,7 +2069,7 @@ function fillUsing(doc, values, options, scanState) {
       skipped.push({ reason: 'rejected', ...describe(entry.el) });
       if (group || ADDRESS_ROLES.includes(entry.role)) return stop();
     }
-    if (!written.every((write) => holdsValue(write.entry, write.item))) return stop();
+    if (!written.every(holds)) return stop();
   }
   return { ok: true, filled, skipped };
 }
@@ -2138,19 +2171,15 @@ function createInlineController({ document, analyzer, generateCandidate, loadAdd
   let consumed = false;
   let confirmationShown = false;
   let revision = 0;
-  let phase = 'idle';
-  let filling = false;
-  let candidate = null;
-  let snapshot = null;
+  let phase = 'idle', filling = false;
+  let candidate = null, snapshot = null;
   let startingPolicy = null, startingPolicyKey = null;
   let currentOrigin = null, currentHref = null;
   const recorder = gestureRecorder || createGestureIntentRecorder({ document, isTrusted });
   let unsubscribe = null;
-  let hiddenInterval = false;
-  let formListenersAttached = false;
+  let hiddenInterval = false, formListenersAttached = false;
   const requests = new Set();
-  let loadWait = null;
-  let loadWaitStarted = false;
+  let loadWait = null, loadWaitStarted = false;
 
   function stopLoadWait() {
     if (!loadWait) return;
@@ -2431,8 +2460,11 @@ function createInlineController({ document, analyzer, generateCandidate, loadAdd
     if (stopped || consumed || requestedRevision !== revision) return;
     if (!validPolicy(approved) || inlinePolicyKey(approved) !== startingPolicyKey) { stop(); return; }
     const hasOptedIn = inspected => inspected.ok && inspected.entries.some(optedIn);
+    const activates = (inspected, target, extras = []) => [...(inspected.ok ? inspected.entries.map(entry => entry.el) : []), ...extras]
+      .some(control => (!target || control === target) && visibleControl(control, true));
+    const startsAlone = inspected => hasOptedIn(inspected) && activates(inspected, focus && focusedIntent());
     let extra = null;
-    if (prepareExtraFill && !hasOptedIn(analyzer.inspectDocument(document))) {
+    if (prepareExtraFill && !startsAlone(analyzer.inspectDocument(document))) {
       extra = await readExtra();
       if (stopped || consumed || requestedRevision !== revision) return;
     }
@@ -2440,11 +2472,10 @@ function createInlineController({ document, analyzer, generateCandidate, loadAdd
     const target = focus ? focusedIntent() : null;
     if (!documentAllowed() || (focus && !target)) return;
     const inspected = analyzer.inspectDocument(document);
-    if (hasOptedIn(inspected)) extra = null;
-    else if (!extra?.isCurrent()) { waitForLoadForm(); return; }
-    const controls = [...(inspected.ok ? inspected.entries.map(entry => entry.el) : []), ...(extra?.controls ?? [])];
-    if (target && (!visibleControl(target, true) || !controls.includes(target))) return;
-    if (!target && !controls.some(control => visibleControl(control, true))) { waitForLoadForm(); return; }
+    const ordinary = hasOptedIn(inspected);
+    if (!extra?.isCurrent() || (ordinary && extra.form !== inspected.form)) extra = null;
+    if ((!ordinary && !extra) || !activates(inspected, target, extra?.controls)) { waitForLoadForm(); return; }
+    if (ordinary) extra = null;
     stopLoadWait();
     recorder.clear();
     phase = 'pending';

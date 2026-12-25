@@ -137,12 +137,13 @@ export function installHmePage({ document, browserApi, inspectRegistration }) {
   function reportEmails(scan) {
     try {
       const { ok, form } = inspectRegistration(document);
-      if (!ok || scan.skipped.some(item => item.role === 'email')) return scan;
+      if (!ok) return scan;
+      const listed = scan.skipped.filter(item => item.role === 'email').map(item => item.target + item.label);
       const detected = registration.capture()?.emails ?? [];
       const emails = [...form.elements].filter(control => control.localName === 'input' && (control.type === 'email' || detected.includes(control) ||
         /(?:^|\s)email$/i.test((control.getAttribute('autocomplete') || '').trim())))
         .map(control => ({ role: 'email', reason: controlIneligibleReason(control) || (control.value === '' ? 'email' : 'nonempty'), ...describe(control) }));
-      return { ...scan, skipped: [...scan.skipped, ...emails.filter(item => item.reason !== 'hidden')] };
+      return { ...scan, skipped: [...scan.skipped, ...emails.filter(item => item.reason !== 'hidden' && !listed.includes(item.target + item.label))] };
     } catch { return scan; }
   }
   async function prepareConfirm({ language, defaultMessage, signal } = {}) {

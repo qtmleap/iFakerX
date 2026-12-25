@@ -60,6 +60,10 @@ function analyzeForm(form, context) {
       if (reason !== 'concealed' && !foreign) (resolved.candidates ?? [resolved.role]).forEach((role) => scopedRoles.add(role));
       continue;
     }
+    if (resolved.email) {
+      skipped.push({ role: 'email', reason: reason || (el.value === '' ? 'email' : 'nonempty'), ...describe(el) });
+      continue;
+    }
     if (resolved.ambiguous) {
       if (el.type === 'text') skip(el, 'ambiguous');
       if (resolved.candidates.some((role) => ADDRESS_ROLES.includes(role))) addressBlocked = true;
@@ -228,19 +232,27 @@ function fillUsing(doc, values, options, scanState) {
   const groupOf = (entry) => entry.role === 'newPassword' || entry.role === 'confirmPassword' ? 'password' : entry.part && entry.role;
   const startedGroups = new Set();
   const publish = (el) => { for (const type of ['input', 'change']) el.dispatchEvent(new win.Event(type, { bubbles: true })); };
+  const holds = ({ entry, item }) => holdsValue(entry, item, state.form);
+  const isBroken = (group) => [...plan].some(([entry]) => entry.part && entry.role === group && !written.some((write) => write.entry === entry && holds(write)));
+  const retract = ({ entry, report }, reason) => {
+    filled.splice(filled.indexOf(report), 1);
+    skipped.push({ reason, ...describe(entry.el) });
+  };
   // A split value is written completely or not at all. Members the page changed since are left as they are.
   const stop = () => {
-    for (const group of startedGroups) {
-      const members = [...plan].filter(([entry]) => entry.part && entry.role === group);
-      if (members.every(([entry, item]) => written.some((write) => write.entry === entry) && holdsValue(entry, item))) continue;
-      for (const { entry, item, before, report } of written.filter((write) => write.entry.part && write.entry.role === group).reverse()) {
-        filled.splice(filled.indexOf(report), 1);
-        skipped.push({ reason: 'incomplete', ...describe(entry.el) });
-        if (!holdsValue(entry, item)) continue;
+    // Undoing one group runs page code that may break another, so every group is looked at again.
+    for (let group; (group = [...startedGroups].find(isBroken));) {
+      startedGroups.delete(group);
+      for (const write of written.filter(({ entry }) => entry.part && entry.role === group).reverse()) {
+        const { entry, before } = write;
+        retract(write, 'incomplete');
+        if (!holds(write)) continue;
         if (entry.el.localName === 'select') entry.el.selectedIndex = before; else setter.call(entry.el, '');
         publish(entry.el);
       }
     }
+    const isGone = ({ el }) => !el.isConnected || el.form !== state.form;
+    for (const write of written) if (filled.includes(write.report) && isGone(write.entry)) retract(write, 'rejected');
     return { ok: false, reason: 'stale', filled, skipped };
   };
   const contextIsCurrent = () => {
@@ -281,7 +293,7 @@ function fillUsing(doc, values, options, scanState) {
     const before = entry.el.selectedIndex;
     if (option) entry.el.selectedIndex = option.index; else setter.call(entry.el, item.value);
     publish(entry.el);
-    if (entry.el.isConnected && holdsValue(entry, item)) {
+    if (holds({ entry, item })) {
       const report = { role: entry.role, ...describe(entry.el) };
       written.push({ entry, item, before, report });
       filled.push(report);
@@ -290,7 +302,7 @@ function fillUsing(doc, values, options, scanState) {
       // The rest of a value spread over several controls makes no sense without this one.
       if (group || ADDRESS_ROLES.includes(entry.role)) return stop();
     }
-    if (!written.every((write) => holdsValue(write.entry, write.item))) return stop();
+    if (!written.every(holds)) return stop();
   }
   return { ok: true, filled, skipped };
 }

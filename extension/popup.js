@@ -134,7 +134,8 @@ export async function initPopup({ document, browser }) {
       password: password && !passwordShown ? PASSWORD_MASK : password,
       // The popup never writes an address, so this row always says so.
       email: undefined,
-      tel: valuesOf('tel')[0],
+      // Several planned phone fields are always the boxes of one split number.
+      tel: valuesOf('tel').join('-'),
     };
     for (const [name, value] of Object.entries(values)) byId(`preview-${name}`).textContent = value || say('popup_not_filled');
     byId('btn-toggle-password').hidden = !password;
