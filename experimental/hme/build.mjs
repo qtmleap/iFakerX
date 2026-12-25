@@ -70,13 +70,16 @@ export function buildHmeScripts({ profile = { kind: 'permission-scoped-https' },
     `const hmeRuntime = ${browserModule('experimental/hme/selected-background.js', repositoryRoot)};\nhmeRuntime.installHmeBackground({browserApi: globalThis.browser, installStandard: browserApi => background.installBackground({browserApi, profile: locationProfile.PROFILE})});`);
   const anchor = 'Promise.resolve(page.installPage({ document, browserApi: globalThis.browser, isAllowedLocation, createSession: session.createPageSession,\n  loadFeatures })).catch(() => {});';
   const inline = replaceOnce(buildInlineScript({ profile }), anchor,
-    `const {hmePage, hmeAnalyzer} = ${browserModule({ hmePage: 'experimental/hme/selected-page.js', hmeAnalyzer: 'extension/analyzer.js' }, repositoryRoot)};
+    `const {hmePage, hmeAnalyzer} = ${browserModule({ hmePage: 'experimental/hme/selected-page.js', hmeAnalyzer: 'extension/analyzer-signup.js' }, repositoryRoot)};
 const hmeController = (() => {
-  try { return hmePage.installHmePage({document, browserApi: globalThis.browser, inspectRegistration: hmeAnalyzer.inspectRegistrationContext}); }
-  catch { return {captureRegistration: () => null, notifyStandardFill: () => {}, prepareConfirm: ({defaultMessage}) => defaultMessage}; }
+  try { return hmePage.installHmePage({document, browserApi: globalThis.browser, inspectRegistration: hmeAnalyzer.signupContext}); }
+  catch { return {captureRegistration: () => null, notifyStandardFill: () => {}, prepareConfirm: ({defaultMessage}) => defaultMessage, prepareEmailFill: async () => null, reportEmails: scan => scan}; }
 })();
 const wrapHmeAnalyzer = (analyzer, fillSource = () => 'manual') => Object.freeze({...analyzer,
-  ...(typeof analyzer.createAnalyzerSession === 'function' ? {createAnalyzerSession: () => wrapHmeAnalyzer(analyzer.createAnalyzerSession())} : {}),
+  ...(typeof analyzer.createAnalyzerSession === 'function' ? {createAnalyzerSession: () => {
+    const manual = analyzer.createAnalyzerSession();
+    return wrapHmeAnalyzer({...manual, scanDocument: (...args) => hmeController.reportEmails(manual.scanDocument(...args))});
+  }} : {}),
   fillScanned: (...args) => {
     const captured = hmeController.captureRegistration();
     const result = analyzer.fillScanned(...args);
@@ -90,10 +93,14 @@ Promise.resolve(page.installPage({ document, browserApi: globalThis.browser, isA
     return {...features, analyzer: wrapHmeAnalyzer(features.analyzer), createController: options => {
       let confirmAsked = false;
       return features.createController({...options, analyzer: wrapHmeAnalyzer(features.analyzer, () => confirmAsked ? 'confirmed' : 'automatic'),
-        resolveConfirmMessage: details => { confirmAsked = true; return hmeController.prepareConfirm(details); }});
+        resolveConfirmMessage: details => { confirmAsked = true; return hmeController.prepareConfirm(details); },
+        prepareExtraFill: async details => {
+          const extra = await hmeController.prepareEmailFill(details);
+          return extra && {...extra, fill: () => extra.fill(confirmAsked ? 'confirmed' : 'automatic')};
+        }});
     }};
   } })).catch(() => {});`);
-  return { inline, background };
+  return { inline: inline.replace(/^[ \t]+/gm, ''), background };
 }
 
 export async function composeHmeHostSource({ standardSource, target, repositoryRoot = defaultRoot, config, artifactFlavor = 'debug-hme' }) {

@@ -97,6 +97,9 @@
   "popup_dt_password": {
     "message": "パスワード"
   },
+  "popup_dt_email": {
+    "message": "メール"
+  },
   "popup_show": {
     "message": "表示"
   },
@@ -153,7 +156,7 @@
     }
   },
   "popup_settings_open_failed": {
-    "message": "設定を開けませんでした。Safari の拡張機能設定から開いてください。"
+    "message": "設定を開けませんでした。Safari の機能拡張設定から開いてください。"
   },
   "popup_generated": {
     "message": "候補を生成しました。保存はされません。"
@@ -289,16 +292,16 @@
     "message": "ログインフォームのため入力しません"
   },
   "reason_no_signup_form": {
-    "message": "新規登録フォーム (new-password) が見つかりません"
+    "message": "パスワード欄のある新規登録フォームが見つかりません"
   },
   "reason_nothing_to_fill": {
     "message": "入力できる空の項目がありません"
   },
   "reason_stale": {
-    "message": "ページが変化しました。再解析してください"
+    "message": "ページが変化しました。再読み込みしてください"
   },
   "reason_no_scan": {
-    "message": "先にページを解析してください"
+    "message": "ページを再読み込みしてください"
   },
   "reason_bad_action": {
     "message": "内部エラー"
@@ -363,8 +366,14 @@
   "role_tel": {
     "message": "電話番号"
   },
+  "role_email": {
+    "message": "メールアドレス"
+  },
   "skip_nonempty": {
     "message": "入力済み"
+  },
+  "skip_email": {
+    "message": "ポップアップからは入力しません"
   },
   "skip_hidden": {
     "message": "非表示"
@@ -427,7 +436,7 @@
     "message": "Safariのアクセス"
   },
   "options_access_1": {
-    "message": "iFakerXが動作するのは、Safariの拡張機能設定で許可したサイトです。この画面からSafariの許可を付けたり外したりすることはありません。ホワイトリストを変更しても、Safariの許可は変わりません。"
+    "message": "iFakerXが動作するのは、Safariの機能拡張設定で許可したサイトです。この画面からSafariの許可を付けたり外したりすることはありません。ホワイトリストを変更しても、Safariの許可は変わりません。"
   },
   "options_access_2": {
     "message": "製品版はHTTPSサイトのみ、検証版はlocalhost・127.0.0.1または指定のLANページだけが対象です。サブドメインや別ポートは別のサイトとして扱います。"
@@ -617,7 +626,7 @@
     "message": "設定が変更されています。再読込して確認してください。"
   },
   "err_invalid_ui_sender": {
-    "message": "この画面からは変更できません。拡張機能の設定画面を開き直してください。"
+    "message": "この画面からは変更できません。機能拡張の設定画面を開き直してください。"
   },
   "err_invalid_change": {
     "message": "入力内容を受け付けられません。"
@@ -635,7 +644,7 @@
     "message": "保存後の設定を確認できません。再読込して確認してください。"
   },
   "err_background": {
-    "message": "拡張機能のバックグラウンド処理と通信できません。拡張機能を再読み込みしてください。"
+    "message": "機能拡張のバックグラウンド処理と通信できません。機能拡張を再読み込みしてください。"
   },
   "err_background_response": {
     "message": "バックグラウンド処理から返された設定の応答が不正です。"

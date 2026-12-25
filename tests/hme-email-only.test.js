@@ -1,0 +1,189 @@
+// Signup forms where the anonymous email is the only thing the default settings can fill.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import { JSDOM } from 'jsdom';
+import * as analyzer from '../extension/analyzer.js';
+import { buildInlineScript } from '../extension/build.js';
+import { createInlineController } from '../extension/inline-controller.js';
+import { defaultSettings, resolvePolicy } from '../extension/site-settings.js';
+import { buildHmeScripts } from '../experimental/hme/build.mjs';
+import { nameReply } from './helpers/name-reply.js';
+
+const profile = { kind: 'permission-scoped-https' };
+const standard = new vm.Script(buildInlineScript({ profile }));
+const experiment = new vm.Script(buildHmeScripts({ profile }).inline);
+const origin = 'https://signup.example.org';
+const ALIAS = 'fixture.alias@icloud.com';
+const ORDINARY = 'Fill with dummy data?';
+const DISCLOSED = { en: 'Fill with dummy data and your selected anonymous email address?', ja: 'ダミーデータと選択済みの匿名メールアドレスを入力しますか？' };
+const BINDING = { documentEpoch: 'hme-epoch', revision: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+  policyRevision: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', catalogRevision: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc' };
+const PASSWORD = '<input id=password type=password autocomplete=new-password>';
+const page = fields => `<!doctype html><title>Create account</title><form><h1>Create account</h1>${fields}<button>Create account</button></form>`;
+const FORMS = {
+  'email and password': page(`<input id=email type=email>${PASSWORD}`),
+  'email only': '<!doctype html><title>Create account</title><form><h1>Create account</h1><input id=email type=email autocomplete=email><button>Next</button></form>',
+};
+const DEFAULTS = { trigger: 'load', mode: 'confirm', autoApproved: false, nameStyle: 'any', fillPassword: false, fillTel: false };
+
+const settle = async () => { for (let turn = 0; turn < 40; turn++) await new Promise(resolve => setImmediate(resolve)); };
+const event = () => {
+  const listeners = new Set();
+  return { addListener: listener => listeners.add(listener), removeListener: listener => listeners.delete(listener), emit: (...values) => [...listeners].map(listener => listener(...values)) };
+};
+
+async function open(context, script, markup, { policy = {}, eligible = true, hold = false, approved = true, email = '', language = 'en', onConfirm } = {}) {
+  const dom = new JSDOM(markup, { url: origin + '/register', runScripts: 'outside-only', pretendToBeVisual: true });
+  const { window } = dom, { document } = window;
+  const confirmations = [], asked = [], held = [];
+  const box = { x: 0, y: 0, top: 0, left: 0, right: 120, bottom: 24, width: 120, height: 24 };
+  window.HTMLElement.prototype.getClientRects = () => [box];
+  window.HTMLElement.prototype.getBoundingClientRect = () => box;
+  document.querySelector('#email').value = email;
+  window.browser = { i18n: { getUILanguage: () => language }, runtime: { id: 'unit', getURL: name => `safari-web-extension://unit/${name}`, onMessage: event(), connect: ({ name }) => {
+    const port = { onMessage: event(), onDisconnect: event(), disconnect() {} };
+    port.postMessage = message => {
+      const base = { type: 'response', requestId: message.requestId };
+      if (name === 'ifakerx-page-v4') {
+        const reply = { ...base, protocol: 4, ok: true, origin, policy: { origin, enabled: true, excluded: false, ...DEFAULTS, ...policy },
+          revision: 'policy-revision', documentEpoch: 'core-epoch', ...(message.type === 'name' ? nameReply(message) : {}) };
+        queueMicrotask(() => port.onMessage.emit(reply));
+        return;
+      }
+      asked.push(message.type);
+      const reply = eligible ? { ...base, protocol: 1, ok: true, ...BINDING, ...(message.type === 'selected-fill' ? { alias: ALIAS } : {}) } :
+        { ...base, protocol: 1, ok: false, reason: 'hme-disabled' };
+      if (hold && message.type === 'eligibility') held.push(() => port.onMessage.emit(reply));
+      else queueMicrotask(() => port.onMessage.emit(reply));
+    };
+    return port;
+  } } };
+  window.confirm = message => { confirmations.push(message); onConfirm?.(document); return approved; };
+  context.after(() => { window.dispatchEvent(new window.Event('pagehide')); window.close(); });
+  script.runInContext(dom.getInternalVMContext());
+  await settle();
+  return { window, document, confirmations, asked, held, value: id => document.getElementById(id)?.value ?? '',
+    act: async (action, args = {}) => {
+      const [reply] = await Promise.all(window.browser.runtime.onMessage.emit({ protocol: 4, type: 'page-action', action, args, documentEpoch: 'core-epoch' },
+        { id: 'unit', url: 'safari-web-extension://unit/popup.html' }));
+      await settle();
+      return reply;
+    } };
+}
+
+test('the policy used here is the one a new installation has', () => {
+  const policy = resolvePolicy(defaultSettings(), origin, profile);
+  assert.deepEqual(Object.fromEntries(Object.keys(DEFAULTS).map(key => [key, policy[key]])), DEFAULTS);
+});
+
+for (const [name, markup] of Object.entries(FORMS)) {
+  test(`${name}: asks with the disclosure and fills only the selected address`, async context => {
+    for (const language of ['en', 'ja']) {
+      const run = await open(context, experiment, markup, { language });
+      assert.deepEqual(run.confirmations, [DISCLOSED[language]]);
+      assert.deepEqual([run.value('email'), run.value('password')], [ALIAS, '']);
+      assert.deepEqual(run.asked, ['eligibility', 'selected-fill']);
+    }
+  });
+
+  test(`${name}: nothing is asked or requested without a usable address, an empty field, or the add-on`, async context => {
+    for (const [label, script, options] of [['standard flavor', standard, {}], ['disabled', experiment, { eligible: false }],
+      ['prefilled', experiment, { email: 'existing@example.org' }], ['manual trigger', experiment, { policy: { trigger: 'manual' } }]]) {
+      const run = await open(context, script, markup, options);
+      assert.deepEqual(run.confirmations, [], label);
+      assert.equal(run.value('email'), options.email ?? '', label);
+      assert.equal(run.asked.includes('selected-fill'), false, label);
+    }
+  });
+
+  test(`${name}: declining never requests the address`, async context => {
+    const run = await open(context, experiment, markup, { approved: false });
+    assert.deepEqual([run.confirmations, run.asked, run.value('email')], [[DISCLOSED.en], ['eligibility'], '']);
+  });
+
+  test(`${name}: slow eligibility holds the question, and typing meanwhile cancels it`, async context => {
+    for (const typed of [false, true]) {
+      const run = await open(context, experiment, markup, { hold: true });
+      assert.deepEqual([run.confirmations, run.held.length], [[], 1]);
+      if (typed) run.document.querySelector('#email').dispatchEvent(new run.window.Event('input', { bubbles: true }));
+      for (const deliver of run.held) deliver();
+      await settle();
+      assert.deepEqual([run.confirmations, run.value('email')], typed ? [[], ''] : [[DISCLOSED.en], ALIAS]);
+    }
+  });
+
+  test(`${name}: a form changed while the question is open is not filled`, async context => {
+    for (const change of [document => { document.querySelector('#email').value = 'typed@example.org'; },
+      document => { document.querySelector('#email').replaceWith(document.querySelector('#email').cloneNode()); },
+      document => { document.querySelector('h1').textContent = 'Log in'; }]) {
+      const run = await open(context, experiment, markup, { onConfirm: change });
+      assert.equal(run.confirmations.length, 1);
+      assert.notEqual(run.value('email'), ALIAS);
+      assert.equal(run.asked.includes('selected-fill'), false);
+    }
+  });
+
+  test(`${name}: approved automatic mode fills without a question`, async context => {
+    const run = await open(context, experiment, markup, { policy: { mode: 'auto', autoApproved: true } });
+    assert.deepEqual([run.confirmations, run.value('email'), run.value('password')], [[], ALIAS, '']);
+  });
+
+  test(`${name}: the popup names the email it leaves alone and never fills it`, async context => {
+    const run = await open(context, experiment, markup, { policy: { trigger: 'manual' } });
+    await run.act('generate');
+    const scan = await run.act('scan');
+    assert.deepEqual(Array.from(scan.skipped, ({ role, reason, target }) => [role, reason, target]), [['email', 'email', 'input#email']]);
+    for (const [change, reasons] of [[email => { email.value = 'typed@example.org'; }, ['nonempty']], [email => { email.readOnly = true; }, ['readonly']], [email => { email.hidden = true; }, []]]) {
+      const other = await open(context, experiment, markup.replace('<form>', '<form><input id=name autocomplete=name>'), { policy: { trigger: 'manual' } });
+      change(other.document.querySelector('#email'));
+      assert.deepEqual(Array.from((await other.act('scan')).skipped, ({ reason }) => reason), reasons);
+    }
+    await run.act('fill', { fillPassword: true });
+    assert.equal(run.value('email'), '');
+    assert.equal(run.asked.includes('selected-fill'), false);
+  });
+}
+
+test('a standard field that cannot take any value falls back to the address alone', async context => {
+  const markup = page(`<input id=email type=email><input id=user autocomplete=username maxlength=2>${PASSWORD}`);
+  const run = await open(context, experiment, markup);
+  assert.deepEqual([run.confirmations, run.value('email'), run.value('user')], [[DISCLOSED.en], ALIAS, '']);
+  assert.deepEqual((await open(context, experiment, markup, { eligible: false })).confirmations, []);
+  assert.deepEqual((await open(context, standard, markup)).confirmations, []);
+});
+
+test('a name field added later is still offered when the address is not available', async context => {
+  const run = await open(context, experiment, FORMS['email and password'], { eligible: false });
+  assert.deepEqual(run.confirmations, []);
+  run.document.querySelector('#email').insertAdjacentHTML('afterend', '<input id=name autocomplete=name>');
+  await new Promise(resolve => setTimeout(resolve, 700));
+  await settle();
+  assert.deepEqual(run.confirmations, [ORDINARY]);
+  assert.deepEqual([run.value('name') !== '', run.value('email')], [true, '']);
+});
+
+test('with the focus trigger, touching the extra control asks once, and the ordinary question alone never does', async context => {
+  for (const [label, resolved, expected] of [['disclosed', 'extra question', 1], ['not disclosed', undefined, 0]]) {
+    const dom = new JSDOM(FORMS['email only'], { url: 'http://127.0.0.1:8769/register', pretendToBeVisual: true });
+    context.after(() => dom.window.close());
+    const { document } = dom.window, email = document.querySelector('#email');
+    email.getBoundingClientRect = () => ({ left: 0, top: 0, right: 120, bottom: 24, width: 120, height: 24 });
+    const messages = [];
+    let filled = 0;
+    const controller = createInlineController({ document, analyzer, language: 'en', isTrusted: () => true,
+      generateCandidate: async () => ({}), readPolicy: async () => ({ ...DEFAULTS, trigger: 'focus', origin: 'http://127.0.0.1:8769', enabled: true }),
+      confirmFill: message => { messages.push(message); return true; }, resolveConfirmMessage: () => resolved,
+      prepareExtraFill: async () => ({ form: email.form, controls: [email], isCurrent: () => true, fill: () => { filled++; } }) });
+    context.after(() => controller.destroy());
+    await controller.start();
+    assert.deepEqual(messages, []);
+    for (let touch = 0; touch < 2; touch++) {
+      email.dispatchEvent(new dom.window.Event('pointerdown', { bubbles: true }));
+      email.focus();
+      await settle();
+      email.blur();
+    }
+    assert.deepEqual([messages, filled], [expected ? [resolved] : [], expected], label);
+  }
+});

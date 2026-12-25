@@ -6,6 +6,9 @@
 "keyboard.postal" = "郵便番号";
 "keyboard.prefecture" = "都道府県";
 "keyboard.city" = "市区町村";
+"keyboard.town" = "町域";
+"keyboard.fullAccess.on" = "フルアクセスはオンです。";
+"keyboard.fullAccess.off" = "フルアクセスはオフです。";
 "keyboard.delete" = "削除";
 "keyboard.return" = "改行";
 "keyboard.unavailable" = "利用できません";

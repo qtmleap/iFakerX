@@ -234,6 +234,31 @@ test('iPad Home is centered in one column without moving its bottom actions', ()
   assert.match(source, /accessibilityIdentifier\("home-status-indicator"\)/);
 });
 
+test('Home claims only the observed extension state and asks for attention when settings are unreadable', () => {
+  const root = readHostFile('App/HostRootView.swift');
+  assert.match(root, /HostHomeState\(extensionStatus: safari\.status, settingsReady: model\.canEdit\)/);
+  assert.equal(root.split('homeState.title').length, 3, 'phone and iPad');
+  assert.equal(root.split('if homeState.isEnabled {').length, 3, 'phone and iPad');
+  assert.doesNotMatch(root, /safari\.status\.(?:isEnabled|homeTitle|homeSymbol)|home-privacy/);
+  for (const [language, copy] of [['en', 'Extension is enabled. Allow website access in Safari settings.'], ['ja', '機能拡張はオンです。Webサイトの許可はSafari設定で確認できます。']]) {
+    const strings = fs.readFileSync(new URL(`../release/host/${language}.lproj/Localizable.strings`, import.meta.url), 'utf8');
+    assert.ok(strings.includes(`"home-extension-enabled" = "${copy}";`), language);
+  }
+});
+
+test('the reload reminder is a dismissible overlay and store errors stay inline', () => {
+  const [notice, toast] = readHostFile('Settings/NativePolicyNotice.swift').split('struct NativePolicyNotice: View')[1].split('struct NativeReloadToast: View');
+  assert.doesNotMatch(notice, /reloadNeeded|reload-needed/);
+  assert.match(notice, /accessibilityIdentifier\("native-reload"\)/);
+  assert.match(notice, /accessibilityIdentifier\("native-error"\)/);
+  assert.doesNotMatch(toast, /Section/);
+  assert.match(toast, /accessibilityIdentifier\("reload-needed"\)/);
+  assert.match(toast, /model\.dismissReloadNotice\(\)[\s\S]*?accessibilityIdentifier\("native-reload-dismiss"\)/);
+  const root = readHostFile('App/HostRootView.swift');
+  assert.equal(root.split('.overlay(alignment: .bottom) { NativeReloadToast(model: model)').length, 4, 'phone Home, excluded sites and settings');
+  assert.equal(root.split('.overlay(alignment: .top) { padHomeToast }').length, 3, 'both iPad Home layouts');
+});
+
 test('native screens expose no operating-scope confirmation or hidden setup prerequisite', () => {
   const source = app() + settings();
   assert.doesNotMatch(source, /showActivation|NativeActivationView|review-scope|scope-first|review-in-app|model\.isActive/);

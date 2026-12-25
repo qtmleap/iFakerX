@@ -40,6 +40,16 @@ const POSTAL_SUFFIXES = [['1', '2'], ['0', '1'], ['a', 'b'], ['first', 'last'], 
 // A control this long can hold a whole postal code, so numbered names may mean two addresses.
 const WHOLE_POSTAL_LENGTH = 7;
 
+const PHONE_WORD = '(?:お?電話(?:番号)?|携帯(?:電話)?(?:番号)?|telephone(?:number)?|(?:mobile)?phone(?:number)?|mobile(?:number)?|tel)';
+const PHONE_TEXT = new RegExp(`^${PHONE_WORD}`);
+const PHONE_LABEL = new RegExp(`^${PHONE_WORD}*[(]?の?(?:[前中後]?[34]桁|[123]|[-ー−‐–―])?[)]?$`);
+const PHONE_STEM = /(?:^|-)(?:tel|telephone|phone|mobile|keitai|denwa)(?:-?(?:no|num|number|bangou?))?$/;
+const PHONE_SUFFIXES = [['1', '2', '3'], ['0', '1', '2'], ['a', 'b', 'c'], ['first', 'second', 'third']];
+const PHONE_PARTS = [['area', 3], ['exchange', 4], ['line', 4]];
+// A box declared this long holds the whole number, whatever follows it.
+const WHOLE_LENGTH = { postal: WHOLE_POSTAL_LENGTH, tel: 10 };
+const BOX_SEPARATOR = /^[-ー−‐–—―/.()~]+$/;
+
 const MONTH_NAMES = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 const PART_RANGE = { year: [1900, 2099], month: [1, 12], day: [1, 31] };
 
@@ -107,13 +117,13 @@ function datePart(el, following) {
   const token = explicitToken(el);
   const keys = labelTexts(el).map(textKey).filter(Boolean);
   const names = identifiers(el);
+  const firstOption = el.localName === 'select' && el.options.length ? partOf(textKey(el.options[0].text)) : undefined;
   if (token) {
     const part = DATE_PARTS.find((name) => token === `bday-${name}`);
-    return part ? { part, birthday: true, explicit: true } : null;
+    return part ? { part, birthday: true, explicit: true, conflict: [...keys.map(partOf), firstOption].some((shownPart) => shownPart && shownPart !== part) } : null;
   }
   if (keys.some((key) => !partOf(key) && !BIRTH_TEXT.test(key) && !isExample(key))) return null;
   const tokens = names.flatMap((name) => name.split('-'));
-  const firstOption = el.localName === 'select' && el.options.length ? partOf(textKey(el.options[0].text)) : undefined;
   const stated = [...keys.map(partOf), firstOption,
     ...tokens.map((name) => GENERIC_NAMES.includes(name) ? undefined : PART_TOKENS.find(([, pattern]) => pattern.test(name))?.[0])].filter(Boolean);
   if (new Set(stated).size > 1) return null;
@@ -123,7 +133,16 @@ function datePart(el, following) {
   return { part: part ?? 'day', birthday: keys.some((key) => BIRTH_MENTION.test(key)), named: tokens.some((name) => BIRTH_TOKEN.test(name)) };
 }
 
-function birthdayGroup(fields, dateParts, index) {
+// The units printed next to the controls, either all before or all after them, must name the same parts.
+function unitsDisagree(group, parts, after) {
+  const leading = group.map(({ before }) => partOf(shownKeys(before).at(-1) ?? ''));
+  const trailing = [...group.slice(1).map(({ before }) => before), after].map((chunks) => partOf(shownKeys(chunks)[0] ?? ''));
+  const [before, behind] = [leading, trailing].map((units) => units.filter(Boolean).length);
+  if (Math.max(before, behind) < 2 || before === behind) return false;
+  return (before > behind ? leading : trailing).some((unit, index) => unit && unit !== parts[index].part);
+}
+
+function birthdayGroup(fields, dateParts, index, trailing) {
   const group = fields.slice(index, index + 3);
   const parts = dateParts.slice(index, index + 3);
   if (group.length < 3 || parts.some((item) => !item) || new Set(parts.map((item) => item.part)).size !== 3) return null;
@@ -133,22 +152,24 @@ function birthdayGroup(fields, dateParts, index) {
   const previous = fields[index - 1]?.el;
   if (foreign || foreignControls(group) || (previous?.localName === 'select' && [...previous.options].some((option) => /昭和|平成/.test(option.text)))) return null;
   if (![caption, groupLabel(group)].some((key) => BIRTH_TEXT.test(key)) && !parts.some((item) => item.birthday) && !parts.every((item) => item.named)) return null;
-  return { role: 'birthday', members: DATE_PARTS.map((part) => ({ part, el: group[parts.findIndex((item) => item.part === part)].el })) };
+  const conflict = parts.some((item) => item.conflict) || unitsDisagree(group, parts, fields[index + 3]?.before ?? trailing);
+  return { role: 'birthday', foreign: conflict, members: DATE_PARTS.map((part) => ({ part, el: group[parts.findIndex((item) => item.part === part)].el })) };
 }
 
-function numberedPostal(first, second) {
-  return identifiers(first).some((head) => identifiers(second).some((tail) => POSTAL_SUFFIXES.some(([left, right]) => {
-    if (!head.endsWith(left) || !tail.endsWith(right)) return false;
-    const stem = head.slice(0, -left.length).replace(/-$/, '');
-    return stem === tail.slice(0, -right.length).replace(/-$/, '') && POSTAL_STEM.test(stem);
-  })));
+// True when the names of the controls share a stem and count up, as in zip1 and zip2.
+function numbered(controls, suffixes, pattern) {
+  const stems = (el, suffix) => identifiers(el).filter((name) => name.endsWith(suffix)).map((name) => name.slice(0, -suffix.length).replace(/-$/, ''));
+  return suffixes.some((endings) => stems(controls[0], endings[0]).some((stem) => pattern.test(stem) &&
+    controls.every((el, index) => stems(el, endings[index]).includes(stem))));
 }
+
+const isBox = (el) => el.localName === 'input' && ['text', 'tel'].includes(el.type);
 
 function postalGroup(fields, index) {
   const group = fields.slice(index, index + 2);
   if (group.length < 2) return null;
   const [first, second] = group.map(({ el }) => el);
-  if (group.some(({ el }) => el.localName !== 'input' || !['text', 'tel'].includes(el.type))) return null;
+  if (!group.every(({ el }) => isBox(el))) return null;
   const tokens = group.map(({ el }) => explicitToken(el));
   if (tokens.some((token) => token && token !== 'postal-code')) return null;
   const keys = group.flatMap(({ el }) => labelTexts(el)).map(textKey).filter(Boolean);
@@ -158,17 +179,57 @@ function postalGroup(fields, index) {
   const labelled = [caption, groupLabel(group), ...keys].some((key) => POSTAL_TEXT.test(key) && POSTAL_LABEL.test(key)) || tokens.every(Boolean);
   const exact = first.maxLength === 3 && second.maxLength === 4;
   const partial = [first, second].every((el) => el.maxLength < WHOLE_POSTAL_LENGTH);
-  if (!(labelled && exact) && !(partial && numberedPostal(first, second))) return null;
+  if (!(labelled && exact) && !(partial && numbered([first, second], POSTAL_SUFFIXES, POSTAL_STEM))) return null;
   // A foreign pair is still reported, so that neither half is filled as a lone postal code.
   return { role: 'postal', foreign: foreignControls(group), members: [{ part: 'head', el: first }, { part: 'tail', el: second }] };
 }
 
-export function splitGroups(form) {
+// A Japanese mobile number in boxes of 3, 4 and 4 digits. Boxes of other or unknown sizes need a caption and counting names.
+function phoneGroup(fields, index) {
+  const group = fields.slice(index, index + 3);
+  if (group.length < 3 || !group.every(({ el }) => isBox(el))) return null;
+  const controls = group.map(({ el }) => el);
+  const tokens = controls.map(explicitToken);
+  if (tokens.some((token) => token && token !== 'tel')) return null;
+  const keys = controls.flatMap((el) => labelTexts(el)).map(textKey).filter(Boolean);
+  if (keys.some((key) => !PHONE_LABEL.test(key) && !isExample(key)) ||
+    group.slice(1).some(({ before }) => shownKeys(before).some((key) => !PHONE_LABEL.test(key)))) return null;
+  const { caption, foreign } = captionOf(shown(group[0].before), POSTAL_NOTE);
+  const named = keys.filter((key) => PHONE_TEXT.test(key));
+  const labelled = [caption, groupLabel(group), ...named].some((key) => PHONE_TEXT.test(key) && PHONE_LABEL.test(key)) || tokens.every(Boolean);
+  const counted = numbered(controls, PHONE_SUFFIXES, PHONE_STEM);
+  const exact = controls.every((el, position) => el.maxLength === PHONE_PARTS[position][1] ||
+    (el.maxLength < 0 && new RegExp(`^\\d{${PHONE_PARTS[position][1]}}$`).test(el.placeholder.trim())));
+  const partial = controls.every((el) => el.maxLength < WHOLE_LENGTH.tel) && named.length < 2 && !tokens.some(Boolean);
+  if (!(exact && (labelled || counted)) && !(partial && labelled && counted)) return null;
+  return { role: 'tel', foreign: foreign || foreignControls(group), members: PHONE_PARTS.map(([part], position) => ({ part, el: controls[position] })) };
+}
+
+// A lone telephone or postal control followed by nameless boxes is the first box of a split that was not understood.
+function openSplit(fields, index, inspect) {
+  const { el } = fields[index];
+  const role = isBox(el) && inspect.roleOf(el);
+  if (!Object.hasOwn(WHOLE_LENGTH, role || '') || el.maxLength >= WHOLE_LENGTH[role] || el.placeholder.replace(/\D/g, '').length >= WHOLE_LENGTH[role]) return null;
+  const between = [];
+  for (let next = index + 1; next < fields.length; next++) {
+    between.push(...shownKeys(fields[next].before));
+    const box = fields[next].el;
+    if (!inspect.isVisible(box)) continue;
+    const nameless = isBox(box) && !inspect.roleOf(box) && !explicitToken(box) && labelTexts(box).map(textKey).filter(Boolean).every(isExample);
+    const separate = between.some((key) => !BOX_SEPARATOR.test(key)) || postalGroup(fields, next) || phoneGroup(fields, next);
+    return nameless && !separate ? { role, foreign: true, members: [{ el }] } : null;
+  }
+  return null;
+}
+
+// `inspect` tells the role of a control and whether it can be seen. Without it only complete groups are reported.
+export function splitGroups(form, inspect) {
   const { fields, trailing } = fieldsWithText(form);
   const dateParts = fields.map(({ el }, index) => datePart(el, () => shownKeys(fields[index + 1]?.before ?? trailing)));
   const groups = [];
   for (let index = 0; index < fields.length; index++) {
-    const group = birthdayGroup(fields, dateParts, index) || postalGroup(fields, index);
+    const group = birthdayGroup(fields, dateParts, index, trailing) || postalGroup(fields, index) || phoneGroup(fields, index) ||
+      (inspect && openSplit(fields, index, inspect));
     if (!group) continue;
     groups.push(group);
     index += group.members.length - 1;

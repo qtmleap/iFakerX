@@ -83,6 +83,31 @@ enum HostExtensionStatus {
     }
 }
 
+/// What Home may claim: the observed Safari state, or that the app settings behind it need attention.
+enum HostHomeState: Equatable {
+    case safari(HostExtensionStatus), settingsAttention
+
+    init(extensionStatus: HostExtensionStatus, settingsReady: Bool) {
+        self = settingsReady || extensionStatus == .checking ? .safari(extensionStatus) : .settingsAttention
+    }
+
+    var title: String {
+        switch self {
+        case .safari(let status): return status.homeTitle
+        case .settingsAttention: return HostStrings.text("home-settings-attention")
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .safari(let status): return status.homeSymbol
+        case .settingsAttention: return "exclamationmark.triangle.fill"
+        }
+    }
+
+    var isEnabled: Bool { self == .safari(.enabled) }
+}
+
 struct HostNavigation {
     private(set) var completed: Bool
     private(set) var step: HostGuideStep?

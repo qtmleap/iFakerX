@@ -11,6 +11,7 @@ final class KeyboardViewController: UIInputViewController {
     private let postalButton = UIButton(type: .system)
     private let prefectureButton = UIButton(type: .system)
     private let cityButton = UIButton(type: .system)
+    private let townButton = UIButton(type: .system)
     private let nextButton = UIButton(type: .system)
     private let status = UILabel()
     private var dataset: ProfileDataset?
@@ -60,7 +61,8 @@ final class KeyboardViewController: UIInputViewController {
              (givenButton, #selector(insertGiven), "ifakerxKeyboardInsertGiven")],
             [(postalButton, #selector(insertPostal), "ifakerxKeyboardInsertPostal"),
              (prefectureButton, #selector(insertPrefecture), "ifakerxKeyboardInsertPrefecture")],
-            [(cityButton, #selector(insertCity), "ifakerxKeyboardInsertCity")]
+            [(cityButton, #selector(insertCity), "ifakerxKeyboardInsertCity"),
+             (townButton, #selector(insertTown), "ifakerxKeyboardInsertTown")]
         ]
         for fields in splitRows {
             let row = UIStackView()
@@ -130,27 +132,33 @@ final class KeyboardViewController: UIInputViewController {
     private func configure(_ button: UIButton, title: String, value: String?) {
         var configuration = UIButton.Configuration.tinted()
         configuration.title = title
-        configuration.subtitle = value ?? localized("keyboard.unavailable")
+        let detail = value ?? localized("keyboard.unavailable")
+        configuration.subtitle = detail
         configuration.titleAlignment = .leading
         configuration.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12)
         button.configuration = configuration
         button.contentHorizontalAlignment = .leading
-        button.accessibilityValue = value
+        // The title alone is the label; otherwise the subtitle would be read twice.
+        button.accessibilityLabel = title
+        button.accessibilityValue = detail
         button.isEnabled = value != nil
     }
 
     private func refreshAlias() {
         alias.refresh()
         configure(emailButton, title: localized("keyboard.email"), value: alias.displayed?.address)
-        status.text = localized(profile == nil ? "keyboard.status.noData" : alias.displayed == nil ? "keyboard.status.noEmail" : "keyboard.status.ready")
-        status.accessibilityValue = "fullAccess=" + String(hasFullAccess) + ";alias=" + String(alias.displayed != nil)
+        showStatus(profile == nil ? "keyboard.status.noData" : alias.displayed == nil ? "keyboard.status.noEmail" : "keyboard.status.ready")
         nextButton.isHidden = !needsInputModeSwitchKey
     }
 
     private func showInvalidatedAlias() {
         configure(emailButton, title: localized("keyboard.email"), value: nil)
-        status.text = localized("keyboard.status.changed")
-        status.accessibilityValue = "fullAccess=" + String(hasFullAccess) + ";alias=false"
+        showStatus("keyboard.status.changed")
+    }
+
+    private func showStatus(_ key: String) {
+        status.text = localized(key)
+        status.accessibilityValue = localized(hasFullAccess ? "keyboard.fullAccess.on" : "keyboard.fullAccess.off")
     }
 
     @objc private func reloadValues() {
@@ -162,6 +170,7 @@ final class KeyboardViewController: UIInputViewController {
         configure(postalButton, title: localized("keyboard.postal"), value: profile?.postalCode)
         configure(prefectureButton, title: localized("keyboard.prefecture"), value: profile?.prefecture)
         configure(cityButton, title: localized("keyboard.city"), value: profile?.city)
+        configure(townButton, title: localized("keyboard.town"), value: profile?.town)
         refreshAlias()
     }
 
@@ -177,6 +186,7 @@ final class KeyboardViewController: UIInputViewController {
     @objc private func insertPostal() { insert(profile?.postalCode) }
     @objc private func insertPrefecture() { insert(profile?.prefecture) }
     @objc private func insertCity() { insert(profile?.city) }
+    @objc private func insertTown() { insert(profile?.town) }
     @objc private func deleteBackward() { textDocumentProxy.deleteBackward() }
     @objc private func insertReturn() { textDocumentProxy.insertText("\n") }
 
