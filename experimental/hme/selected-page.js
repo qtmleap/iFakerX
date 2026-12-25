@@ -1,3 +1,4 @@
+import { controlIneligibleReason, describe } from '../../extension/analyzer-roles.js';
 import { createEmailSession } from './email-analyzer.js';
 import { createRegistrationAdapter } from './registration-adapter.js';
 import { validSelectedAlias } from './selected-client.js';
@@ -112,12 +113,42 @@ export function installHmePage({ document, browserApi, inspectRegistration }) {
   function ready() {
     if (deferred && visible()) connectForForm();
   }
+  async function eligible(signal) {
+    connectDeferred();
+    if (eligibility) await settledOrAborted(eligibility, signal);
+    return visible() && !signal?.aborted && !!binding;
+  }
+  // Only automatic fills and disclosed confirmations carry consent. Manual or unknown sources never add the address.
+  function startFill(source, watch) {
+    if (source !== 'automatic' && !(source === 'confirmed' && confirmDisclosed)) return;
+    if (!live || started || !binding && !eligibility && !deferred || !watch()) return;
+    waiting = true;
+    connectDeferred();
+    queueMicrotask(() => { void tryFill(); });
+  }
+  // For a form where the ordinary fill has nothing to write, such as an email-only first step.
+  async function prepareEmailFill({ signal } = {}) {
+    if (started || !registration.capture() || !await eligible(signal)) return null;
+    const captured = registration.capture();
+    return captured && Object.freeze({ form: captured.form, controls: captured.emails, isCurrent: () => registration.unchanged(captured),
+      fill: source => startFill(source, () => registration.unchanged(captured) && registration.arm(captured)) });
+  }
+  // The popup never fills an address, so its scan names the email controls it leaves alone.
+  function reportEmails(scan) {
+    try {
+      const { ok, form } = inspectRegistration(document);
+      if (!ok || scan.skipped.some(item => item.role === 'email')) return scan;
+      const detected = registration.capture()?.emails ?? [];
+      const emails = [...form.elements].filter(control => control.localName === 'input' && (control.type === 'email' || detected.includes(control) ||
+        /(?:^|\s)email$/i.test((control.getAttribute('autocomplete') || '').trim())))
+        .map(control => ({ role: 'email', reason: controlIneligibleReason(control) || (control.value === '' ? 'email' : 'nonempty'), ...describe(control) }));
+      return { ...scan, skipped: [...scan.skipped, ...emails.filter(item => item.reason !== 'hidden')] };
+    } catch { return scan; }
+  }
   async function prepareConfirm({ language, defaultMessage, signal } = {}) {
     confirmDisclosed = false;
     if (!registration.capture()) return defaultMessage;
-    connectDeferred();
-    if (eligibility) await settledOrAborted(eligibility, signal);
-    if (!visible() || signal?.aborted || !binding || !registration.capture()) return defaultMessage;
+    if (!await eligible(signal) || !registration.capture()) return defaultMessage;
     confirmDisclosed = true;
     return disclosureFor(language);
   }
@@ -146,14 +177,9 @@ export function installHmePage({ document, browserApi, inspectRegistration }) {
   return Object.freeze({
     captureRegistration: registration.capture,
     prepareConfirm,
-    notifyStandardFill: (captured, result, { source } = {}) => {
-      // Only automatic fills and disclosed confirmations carry consent. Manual or unknown sources never add the address.
-      if (source !== 'automatic' && !(source === 'confirmed' && confirmDisclosed)) return;
-      if (!live || started || !binding && !eligibility && !deferred || !registration.commit(captured, result)) return;
-      waiting = true;
-      connectDeferred();
-      queueMicrotask(() => { void tryFill(); });
-    },
+    prepareEmailFill,
+    reportEmails,
+    notifyStandardFill: (captured, result, { source } = {}) => startFill(source, () => registration.commit(captured, result)),
     destroy,
     get fillResult() { return fillResult; }
   });

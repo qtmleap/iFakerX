@@ -84,6 +84,14 @@ for (status, title, symbol) in homeStates {
     require(status.homeSymbol == symbol, "Only observed enabled Safari may show a success mark")
     require(status.isEnabled == (symbol == "checkmark.circle.fill"), "Unknown, failed and checking must not appear enabled")
 }
+for status in [HostExtensionStatus.checking, .enabled, .disabled, .unknown, .failed] {
+    let ready = HostHomeState(extensionStatus: status, settingsReady: true)
+    require(ready.title == status.homeTitle && ready.symbol == status.homeSymbol && ready.isEnabled == status.isEnabled, "Readable settings must show the observed Safari state")
+    let unready = HostHomeState(extensionStatus: status, settingsReady: false)
+    require(!unready.isEnabled && unready.symbol != "checkmark.circle.fill", "Unreadable settings must never appear active")
+    require((unready == .settingsAttention) == (status != .checking), "Unreadable settings need attention once Safari was checked")
+}
+require(HostHomeState.settingsAttention.title == "home-settings-attention" && HostHomeState.settingsAttention.symbol == "exclamationmark.triangle.fill", "The attention state must be distinct")
 require(HostAppearance(rawValue: "bad") == nil, "Invalid appearance must not become a valid setting")
 require(HostAppearance.allCases.count == 3, "System, light and dark must be selectable")
 require(HostSettingsDestination.allCases == [.siteBehavior, .about], "Settings sidebar must expose only behavior and about destinations")

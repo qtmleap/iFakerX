@@ -1,4 +1,4 @@
-import { isConcealed } from '../../extension/analyzer-roles.js';
+import { autocompleteContext, isConcealed } from '../../extension/analyzer-roles.js';
 import { matchesHtmlPattern } from '../../extension/analyzer-values.js';
 
 const VALIDATION_MESSAGES = '[role="alert"], [role="status"], [aria-live]';
@@ -33,6 +33,12 @@ function emailRole(control) {
   return confirmations.includes(true) || confirmationName ? 'confirmation' : 'primary';
 }
 
+// The address of a recipient or payer is never the one being registered.
+function ownAddress(control) {
+  const { scoped, foreign } = autocompleteContext(control);
+  return !scoped && !foreign;
+}
+
 function writable(control, form) {
   if (!control.isConnected || control.form !== form || !['text', 'email'].includes(control.type) ||
       control.disabled || control.readOnly || control.closest('[hidden], [inert], fieldset[disabled]')) return false;
@@ -61,7 +67,7 @@ function inspect(document, inspectRegistration, requireEmpty = true) {
     const candidates = [...form.elements].filter((control) => control.localName === 'input')
       .map((control) => ({ control, role: emailRole(control) }))
       // A concealed trap is left alone and does not block the real field. A concealed confirmation still does: it may only appear later.
-      .filter((entry) => entry.role && (entry.role === 'confirmation' || !isConcealed(entry.control)));
+      .filter((entry) => entry.role && ownAddress(entry.control) && (entry.role === 'confirmation' || !isConcealed(entry.control)));
     const primary = candidates.filter((entry) => entry.role === 'primary');
     const confirmation = candidates.filter((entry) => entry.role === 'confirmation');
     if (primary.length !== 1 || candidates.length > 2 || confirmation.length !== candidates.length - 1 ||

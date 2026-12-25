@@ -97,6 +97,9 @@
   "popup_dt_password": {
     "message": "Password"
   },
+  "popup_dt_email": {
+    "message": "Email"
+  },
   "popup_show": {
     "message": "Show"
   },
@@ -289,16 +292,16 @@
     "message": "This is a login form, so nothing is filled"
   },
   "reason_no_signup_form": {
-    "message": "No signup form (new-password) was found"
+    "message": "No signup form with a password field was found"
   },
   "reason_nothing_to_fill": {
     "message": "There are no empty fields to fill"
   },
   "reason_stale": {
-    "message": "The page changed. Analyze it again."
+    "message": "The page changed. Reload it and try again."
   },
   "reason_no_scan": {
-    "message": "Analyze the page first"
+    "message": "Reload the page and try again"
   },
   "reason_bad_action": {
     "message": "Internal error"
@@ -363,8 +366,14 @@
   "role_tel": {
     "message": "Phone"
   },
+  "role_email": {
+    "message": "Email"
+  },
   "skip_nonempty": {
     "message": "Already filled"
+  },
+  "skip_email": {
+    "message": "Not filled from this popup"
   },
   "skip_hidden": {
     "message": "Hidden"

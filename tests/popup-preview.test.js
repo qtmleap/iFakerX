@@ -169,3 +169,10 @@ test('only the debug popup offers the policy controls', async context => {
   assert.deepEqual([debug.text('preview-password'), debug.byId('btn-toggle-password').hidden], ['Not filled', true]);
   assert.equal(debug.text('scan-text'), '1 field can be filled: Username');
 });
+
+test('an email field is shown as not filled before and after the fill', async context => {
+  const popup = await openPopup(context, { markup: `<form><input id=mail type=email autocomplete=email><input id=user autocomplete=username>${NEW_PASSWORD}</form>` });
+  assert.deepEqual([popup.text('label-email'), popup.text('preview-email')], ['Email', 'Not filled']);
+  await popup.click('btn-fill');
+  assert.deepEqual([popup.value('user'), popup.value('mail'), popup.text('preview-email')], ['mafuyu-s03m35', '', 'Not filled']);
+});

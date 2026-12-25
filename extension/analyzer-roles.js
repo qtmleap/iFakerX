@@ -1,7 +1,7 @@
 const ROLE_TEXT = {
   family: ['姓', '氏', '苗字', '名字', '姓(漢字)', 'lastname', 'familyname', 'surname'],
   given: ['名', '名(漢字)', 'firstname', 'givenname', 'forename'],
-  fullName: ['氏名', 'お名前', '氏名(漢字)', 'お名前(漢字)', 'fullname'],
+  fullName: ['氏名', '名前', 'お名前', '氏名(漢字)', 'お名前(漢字)', 'fullname'],
   familyKana: ['セイ', 'せい', 'ミョウジ', 'みょうじ', '姓(カナ)', '姓(フリガナ)', '姓(ふりがな)', '姓カナ', '姓フリガナ',
     'フリガナ(姓)', 'ふりがな(姓)', 'フリガナ(セイ)', 'ふりがな(せい)', 'カナ(セイ)', '姓(セイ)', '姓(せい)', 'セイ(カナ)', 'せい(ふりがな)', 'lastnamekana', 'familynamekana', 'lastnamefurigana'],
   givenKana: ['メイ', 'めい', '名(カナ)', '名(フリガナ)', '名(ふりがな)', '名カナ', '名フリガナ',
@@ -78,12 +78,60 @@ function autocompleteRole(el) {
   return AUTOCOMPLETE_ROLE[field] || null;
 }
 
+// Whose data a field asks for. These only count as a scope: a registration title may mention them for other reasons.
+const OTHER_PARTY = /配送(?:先|情報|住所)|届け?先|送付先|送り先|請求(?:先|情報|住所)|受取人|子供|子ども|子様|子さま|子さん|家族|保護者|勤務先/;
+const PARTY = '(?:shipping|billing|delivery|recipient)';
+const PARTY_PHRASE = new RegExp(`^(?:(?:your|the) )?(?:${PARTY}|guardian|child)\\b|\\b${PARTY}[^a-z]*$|` +
+  `\\b${PARTY}(?:'s)? (?:address|details|info|information|contact|name|first|last|e-?mail|phone|postal|zip|city)\\b`);
+const PARTY_ATTRIBUTE = new RegExp(`(?:^|[^a-z0-9])(?:${PARTY}|guardian|(?:ship|bill|child)(?:[^a-z0-9]|to))`);
+const REGISTRATION_TITLE = /会員登録|新規登録|sign ?up|create (?:an? |your )?account|registration/;
+const HEADINGS = 'h1, h2, h3, h4, h5, h6, [role=heading]';
+
+function namesOtherParty(text) {
+  const phrase = String(text || '').normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
+  return OTHER_PARTY.test(phrase.replace(/ /g, '')) || PARTY_PHRASE.test(phrase);
+}
+const titlesOtherParty = (text) => namesOtherParty(text) && !REGISTRATION_TITLE.test(String(text).normalize('NFKC').toLowerCase());
+const attributeOfOtherParty = (node) => ['name', 'id'].some((name) =>
+  PARTY_ATTRIBUTE.test((node.getAttribute(name) || '').replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase()));
+
+// A heading covers what follows it, up to the end of the block that holds its fields or the next heading of its rank.
+function underForeignHeading(el) {
+  const headings = [...el.form?.querySelectorAll(HEADINGS) ?? []];
+  if (!headings.some((heading) => titlesOtherParty(heading.textContent))) return false;
+  let rank = Infinity;
+  for (const heading of headings.reverse()) {
+    const own = Number(heading.getAttribute('aria-level') || /^h(\d)$/.exec(heading.localName)?.[1] || 2);
+    if (own >= rank || !(heading.compareDocumentPosition(el) & 4) || hiddenReason(heading)) continue;
+    let block = heading.parentElement;
+    while (block !== el.form && !block.querySelector('input:not([type=hidden]), select, textarea')) block = block.parentElement;
+    if (!block.contains(el)) continue;
+    if (titlesOtherParty(heading.textContent)) return true;
+    rank = own;
+  }
+  return false;
+}
+
+// True when a control, a group around it or the heading over it asks for the data of a recipient, payer or relative.
+function belongsToOtherParty(el) {
+  if (attributeOfOtherParty(el) || labelTexts(el).some(namesOtherParty)) return true;
+  for (let node = el.parentElement; node && node !== el.form; node = node.parentElement) {
+    const caption = node.localName === 'tr' ? node.querySelector(':scope > th') :
+      node.localName === 'dd' ? node.previousElementSibling : node.querySelector(':scope > legend');
+    if ([...labelTexts(node, false), caption?.textContent].some(titlesOtherParty)) return true;
+    if (node.localName === 'fieldset' && attributeOfOtherParty(node)) return true;
+  }
+  return underForeignHeading(el);
+}
+
+// `scoped` is stated by the tokens alone, `foreign` by the page around the control.
 export function autocompleteContext(el) {
   const autocomplete = el.getAttribute('autocomplete');
   const tokens = autocomplete === null ? [] : autocomplete.toLowerCase().split(/\s+/).filter(Boolean);
   return {
     sections: tokens.filter((token) => token.startsWith('section-')).join(','),
     scoped: tokens.some((token) => SCOPE_MODIFIERS.includes(token)),
+    foreign: belongsToOtherParty(el),
   };
 }
 
@@ -172,17 +220,52 @@ export function ineligibleReason(el) {
     (el.readOnly ? 'readonly' : null) || (el.closest('[inert]') ? 'inert' : null);
 }
 
-function offScreen(node, style) {
-  if (!['absolute', 'fixed', 'relative'].includes(style.position) || !(parseFloat(style.left) <= -999 || parseFloat(style.top) <= -999)) return false;
+const OFF_SCREEN = -500;
+const pixels = (value) => /%\s*$/.test(value) ? 0 : parseFloat(value) || 0;
+
+// The declared shift by transforms. Browsers report a matrix here, whatever the page wrote.
+function translation(style) {
+  const [, kind, list] = /(matrix3d|matrix|translate(?:3d|X|Y)?)\(([^)]*)\)/i.exec(style.transform) ?? [];
+  const values = (list ?? '').split(',').map(pixels);
+  const [x = 0, y = 0] = kind === 'matrix' ? values.slice(4) : kind === 'matrix3d' ? values.slice(12) :
+    /y$/i.test(kind ?? '') ? [0, values[0]] : values;
+  const [alongX = 0, alongY = 0] = (style.translate || '').split(' ').map(pixels);
+  return [x + alongX, y + alongY];
+}
+
+function offScreen(el, style) {
+  const positioned = ['absolute', 'fixed', 'relative'].includes(style.position);
+  const [x, y] = translation(style);
+  const before = [x, y, pixels(style.marginLeft), pixels(style.marginTop), ...(positioned ? [pixels(style.left), pixels(style.top)] : [])];
+  const beyond = [-x, ...(positioned ? [pixels(style.right)] : [])];
+  if (![...before, ...beyond].some((shift) => shift <= OFF_SCREEN)) return false;
   // A slider may shift a wide track while its current slide stays on screen. Without layout the declared position decides.
-  const { width, height, right, bottom } = node.getBoundingClientRect();
-  const { scrollX, scrollY } = node.ownerDocument.defaultView;
-  return !(width > 0 && height > 0 && right + scrollX > 0 && bottom + scrollY > 0);
+  const { width, height, left, right, bottom } = el.getBoundingClientRect();
+  const { scrollX, scrollY, innerWidth } = el.ownerDocument.defaultView;
+  return !(width > 0 && height > 0 && right + scrollX > 0 && bottom + scrollY > 0 && left < innerWidth);
 }
 
 function clippedAway(style) {
+  const sides = /^inset\(([^)]*?)(?:\s+round\b[^)]*)?\)/.exec(style.clipPath || style.webkitClipPath || '')?.[1].trim().split(/\s+/);
+  if (sides) {
+    const [first, second = first, third = first, fourth = second] = sides.map((side) => /%$/.test(side) ? parseFloat(side) : 0);
+    if (first + third >= 100 || second + fourth >= 100) return true;
+  }
   const [top, right, bottom, left] = (/^rect\(([^)]*)\)$/.exec(style.clip)?.[1] ?? '').split(/[\s,]+/).map(parseFloat);
   return ['absolute', 'fixed'].includes(style.position) && (bottom <= top || right <= left);
+}
+
+// True for a container that cuts off its content on an axis where it has no room. The overflow of the page itself does not.
+function cutsOff(node, style) {
+  if (['body', 'html'].includes(node.localName)) return false;
+  return [[style.overflowX, [style.width, style.maxWidth], style.paddingLeft, style.paddingRight],
+    [style.overflowY, [style.height, style.maxHeight], style.paddingTop, style.paddingBottom]].some(([overflow, sizes, ...paddings]) =>
+    ['hidden', 'clip'].includes(overflow || style.overflow) &&
+    sizes.some((size) => !/%$/.test(size) && parseFloat(size) <= 1) && paddings.every((padding) => pixels(padding) <= 1));
+}
+
+function inClosedDetails(el, node) {
+  return node.localName === 'details' && !node.open && node !== el && !node.querySelector(':scope > summary')?.contains(el);
 }
 
 // True for a control that is rendered but that nobody can see, as in a bot trap. Everything here relies on declared
@@ -192,18 +275,17 @@ export function isConcealed(el) {
   const unreachable = el.getAttribute('tabindex') === '-1' || !!el.closest('[aria-hidden="true"]');
   for (let node = el; node; node = node.parentElement) {
     const style = win.getComputedStyle(node);
-    if (parseFloat(style.opacity) === 0 || clippedAway(style)) return true;
+    if (parseFloat(style.opacity) === 0 || style.contentVisibility === 'hidden' || clippedAway(style) || inClosedDetails(el, node)) return true;
     if (offScreen(el, style)) return true;
-    if (unreachable && (node === el || ['hidden', 'clip'].includes(style.overflow)) &&
-      (parseFloat(style.width) <= 1 || parseFloat(style.height) <= 1)) return true;
+    if (node === el ? unreachable && (parseFloat(style.width) <= 1 || parseFloat(style.height) <= 1) : cutsOff(node, style)) return true;
   }
   return false;
 }
 
 // Only for controls that would be read or filled. Headings, buttons and payment fields keep counting against a form
 // when they are concealed, so they use ineligibleReason or hiddenReason.
-export function controlIneligibleReason(el) {
-  return ineligibleReason(el) || (isConcealed(el) ? 'hidden' : null);
+export function controlIneligibleReason(el, concealed = 'hidden') {
+  return ineligibleReason(el) || (isConcealed(el) ? concealed : null);
 }
 
 export function describe(el) {

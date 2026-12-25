@@ -52,7 +52,8 @@
 "privacy-uses" = "Do not use for payments, deliveries or identity checks. Registration is never submitted automatically.";
 "home-autofill" = "iFakerX";
 "home-on" = "Enabled";
-"home-privacy-protected" = "Your privacy is protected";
+"home-extension-enabled" = "Extension is enabled. Allow website access in Safari settings.";
+"home-settings-attention" = "Check app settings";
 "home-off" = "Disabled";
 "home-check-settings" = "Check Safari settings";
 "extension-help-footer" = "Allow access to All Websites.";

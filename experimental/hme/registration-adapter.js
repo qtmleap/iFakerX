@@ -23,17 +23,27 @@ export function createRegistrationAdapter({ document, inspectRegistration }) {
         controls: email.formControls, href: email.href };
     } catch { return null; }
   };
-  const commit = (captured, result) => {
+  const unchanged = captured => {
+    const current = capture();
+    return !!current && current.form === captured.form && current.formEvidenceKey === captured.formEvidenceKey && current.href === captured.href &&
+      sameControls(captured.emails, current.emails) && sameControls(captured.controls, current.controls);
+  };
+  // Starts watching the captured form. Used alone when the email is the only thing to fill.
+  const arm = captured => {
     clear();
     try {
-      if (!captured || result?.ok !== true || !Array.isArray(result.filled) || result.filled.length === 0 ||
-          captured.href !== document.location.href || !captured.form.isConnected ||
+      if (!captured || captured.href !== document.location.href || !captured.form.isConnected ||
           !sameControls(captured.controls, formControls(captured.form))) return false;
       witness = { ...captured, values: captured.controls.map(control => valueOf(control, captured.emails)), changed: false };
       document.addEventListener('input', input, true);
       document.addEventListener('change', input, true);
       if (inspect(document).ok === true) return true;
     } catch {}
+    clear();
+    return false;
+  };
+  const commit = (captured, result) => {
+    if (result?.ok === true && Array.isArray(result.filled) && result.filled.length > 0) return arm(captured);
     clear();
     return false;
   };
@@ -50,5 +60,5 @@ export function createRegistrationAdapter({ document, inspectRegistration }) {
     witness.changed = true;
     return { ok: false };
   };
-  return Object.freeze({ capture, commit, inspect, clear, withOwnEvent: (event, dispatch) => { ownEvent = event; try { return dispatch(); } finally { ownEvent = undefined; } } });
+  return Object.freeze({ capture, unchanged, arm, commit, inspect, clear, withOwnEvent: (event, dispatch) => { ownEvent = event; try { return dispatch(); } finally { ownEvent = undefined; } } });
 }

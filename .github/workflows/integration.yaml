@@ -30,7 +30,7 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
         with:
-          bun-version: latest
+          bun-version: "1.5.0"
 
       - name: Install commitlint (isolated)
         run: |
@@ -93,18 +93,16 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
         with:
-          bun-version: latest
+          bun-version: "1.5.0"
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
-      # The keyboard packaging tests call Homebrew's Ruby with the xcodeproj gem.
+      # The keyboard packaging tests need a Ruby that can load xcodeproj; fastlane ships one.
       - name: Install Ruby tooling
         run: |
-          brew list ruby >/dev/null 2>&1 || brew install ruby
           command -v fastlane >/dev/null || brew install fastlane
-          /opt/homebrew/opt/ruby/bin/gem install xcodeproj --no-document
-          /opt/homebrew/opt/ruby/bin/ruby -e 'require "xcodeproj"'
+          node --input-type=module -e "const { resolveKeyboardRuby } = await import('./scripts/release/keyboard-development.mjs'); resolveKeyboardRuby();"
 
       - name: Check source file size
         run: node scripts/check-source-size.mjs
@@ -134,8 +132,8 @@ jobs:
 
   hme:
     name: HME Test
-    # The native HME tests compile Swift with Xcode.
-    runs-on: macos-26
+    # The native HME tests only compile macOS binaries. Keeping this off macos-26 leaves one job per run on that runner.
+    runs-on: macos-15
     timeout-minutes: 30
     env:
       IFAKERX_SWIFTC_TIMEOUT_MS: "300000"
@@ -145,6 +143,12 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Select latest Xcode
+        run: |
+          XCODE_APP=$(ls -d /Applications/Xcode_*.app /Applications/Xcode.app 2>/dev/null | grep -v -i beta | sort -V | tail -n 1)
+          sudo xcode-select -s "$XCODE_APP/Contents/Developer"
+          xcodebuild -version
+
       - name: Setup Node
         uses: actions/setup-node@v7
         with:
@@ -153,7 +157,7 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
         with:
-          bun-version: latest
+          bun-version: "1.5.0"
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
@@ -164,7 +168,7 @@ jobs:
 
   preflight:
     name: Release Preflight
-    runs-on: macos-26
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - name: Checkout

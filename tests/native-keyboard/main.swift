@@ -175,6 +175,12 @@ do {
     _ = try writer.addAndSelect("later@icloud.com")
 }
 
+for (file, protection) in [("hme-catalog.v1.json", FileProtectionType.complete), ("hme-journal.v1.json", .complete),
+                           ("hme-settings.v1.json", .completeUntilFirstUserAuthentication),
+                           ("hme-site-rules.v1.json", .completeUntilFirstUserAuthentication), ("unknown.json", .complete)] {
+    require(HmeSystemIO.protection(for: file) == protection, "Protection class of " + file)
+}
+
 runPresenterChecks()
 runDatasetChecks()
 

@@ -20,6 +20,7 @@ const WORD_SET = DIGIT_SET | codeRange(65, 90) | codeRange(95, 95) | codeRange(9
 export function hintConstraint(text, role) {
   const compact = text.replace(/\s/g, '');
   if (role === 'username' && /^アルファベット、数字、_\(アンダースコア\)のみ使用可。?$/.test(compact)) return { kind: 'username' };
+  if (role === 'username' && /^半角英数字?(?:のみ|だけ)(?:(?:使|利)用(?:可能?|できます)|で?入力(?:して(?:くだ|下)さい)?)?。?$/.test(compact)) return { kind: 'username', plain: true };
   if (role === 'newPassword') {
     const match = /^半角英数(\d+)文字以上、(\d+)文字以内\(記号、機種依存文字をのぞく\)$/.exec(compact);
     if (match) return { kind: 'password', minimum: Number(match[1]), maximum: Number(match[2]) };
@@ -29,7 +30,7 @@ export function hintConstraint(text, role) {
 
 export function fitsHint(entry, value) {
   if (!entry.hintConstraint) return true;
-  if (entry.hintConstraint.kind === 'username') return /^[A-Za-z0-9_]+$/.test(value);
+  if (entry.hintConstraint.kind === 'username') return (entry.hintConstraint.plain ? /^[A-Za-z0-9]+$/ : /^[A-Za-z0-9_]+$/).test(value);
   return /^[A-Za-z0-9]+$/.test(value) && value.length >= entry.hintConstraint.minimum && value.length <= entry.hintConstraint.maximum;
 }
 
@@ -319,6 +320,15 @@ function planBirthday(entries, birthday) {
   return { plan };
 }
 
+function planPhone(entries, { tel }, { fillTel }) {
+  if (fillTel !== true) return { plan: new Map() };
+  if (!isPhoneCandidate(tel)) return { reason: 'phone-unavailable' };
+  const hyphenated = tel.replace(/^(...)(....)(....)$/, '$1-$2-$3');
+  const items = entries.map(({ el, part }) => [part ? [hyphenated.split('-')[['area', 'exchange', 'line'].indexOf(part)]] : [tel, hyphenated], el]);
+  const values = items.map(([candidates, el]) => compatibleValue(el, candidates));
+  return values.includes(null) ? { reason: 'incompatible' } : { plan: new Map(entries.map((entry, index) => [entry, { value: values[index], whole: tel }])) };
+}
+
 function usernameCandidates(value, maxLength) {
   const match = /^([a-z]+)([-_])([a-z0-9]{4,})$/.exec(value);
   if (!match) return [value];
@@ -354,43 +364,36 @@ export function buildPlan(entries, values, options, skipped) {
   const incompatiblePassword = options.fillPassword && passwordEntries.some(entry => typeof values.password !== 'string' || values.password === '' ||
     !fitsConstraints(entry.el, values.password) || !fitsHint(entry, values.password));
   // Each of these is filled completely or not at all.
-  for (const [roles, planGroup] of [[ADDRESS_ROLES, (group) => planAddress(group, values)], [['birthday'], (group) => planBirthday(group, values.birthday)]]) {
+  for (const [roles, planGroup] of [[ADDRESS_ROLES, (group) => planAddress(group, values)], [['birthday'], (group) => planBirthday(group, values.birthday)],
+    [['tel'], (group) => planPhone(group, values, options)]]) {
     const group = entries.filter((entry) => roles.includes(entry.role));
     const outcome = planGroup(group);
     if (outcome.plan) outcome.plan.forEach((item, entry) => plan.set(entry, item));
     else group.forEach((entry) => skipped.push({ reason: outcome.reason, ...describe(entry.el) }));
   }
   for (const entry of entries) {
-    if (ADDRESS_ROLES.includes(entry.role) || entry.role === 'birthday') continue;
+    if (ADDRESS_ROLES.includes(entry.role) || ['birthday', 'tel'].includes(entry.role)) continue;
     const isPassword = entry.role === 'newPassword' || entry.role === 'confirmPassword';
     if (isPassword && !options.fillPassword) continue;
     if (isPassword && incompatiblePassword) {
       skipped.push({ reason: 'incompatible', ...describe(entry.el) });
       continue;
     }
-    if (entry.role === 'tel') {
-      if (options.fillTel !== true) continue;
-      if (!isPhoneCandidate(values.tel)) {
-        skipped.push({ reason: 'phone-unavailable', ...describe(entry.el) });
-        continue;
-      }
-      const compatible = compatibleValue(entry.el, [values.tel, values.tel.replace(/^(...)(....)(....)$/, '$1-$2-$3')]);
-      if (compatible === null) skipped.push({ reason: 'incompatible', ...describe(entry.el) });
-      else plan.set(entry, { value: compatible });
-      continue;
-    }
     let value = isPassword ? values.password : values[entry.role];
     if (typeof value !== 'string' || value === '') continue;
     if (KANA_ROLES.includes(entry.role) && entry.kana === 'hira') value = toHiragana(value);
-    const compatible = fitsHint(entry, value) ?
+    // A generated username may be respelled to fit the hint. One given by the caller is kept or refused as it is.
+    const adapts = entry.role === 'username' && (entry.hintConstraint?.plain || options.generatedUsername === true);
+    const compatible = adapts || fitsHint(entry, value) ?
       candidateValuesFor(entry, value).find((candidate) => fitsConstraints(entry.el, candidate) && fitsHint(entry, candidate)) : undefined;
-    if (compatible === undefined) skipped.push({ reason: 'incompatible', ...describe(entry.el) });
-    else plan.set(entry, { value: compatible });
+    if (compatible === undefined) skipped.push({ reason: 'incompatible', ...describe(entry.el) }); else plan.set(entry, { value: compatible });
   }
   return plan;
 }
 
-export function holdsValue(entry, item) {
-  const option = optionFor(entry, item);
-  return option ? entry.el.options[entry.el.selectedIndex] === option : entry.el.value === item.value;
+// Input masks of a page may add hyphens to a telephone number or a postal code.
+export function holdsValue({ el, role, part }, item) {
+  const option = optionFor({ el, part }, item);
+  if (option) return el.options[el.selectedIndex] === option;
+  return el.value === item.value || (['tel', 'postal'].includes(role) && el.value.replace(/[-\s]/g, '') === item.value.replaceAll('-', ''));
 }

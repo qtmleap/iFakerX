@@ -52,6 +52,14 @@ protocol HmeFileIO {
 }
 
 struct HmeSystemIO: HmeFileIO {
+    /// Addresses and the journal are sealed while the device is locked. Only the switches and site rules stay readable after the first unlock.
+    static func protection(for filename: String) -> FileProtectionType {
+        switch filename {
+        case "hme-settings.v1.json", "hme-site-rules.v1.json": return FileProtectionType.completeUntilFirstUserAuthentication
+        default: return FileProtectionType.complete
+        }
+    }
+
     func read(_ url: URL) throws -> Data? {
         let descriptor = open(url.path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW)
         if descriptor < 0 && errno == ENOENT { return nil }
@@ -81,10 +89,9 @@ struct HmeSystemIO: HmeFileIO {
         var descriptorOpen = true
         defer { if descriptorOpen { close(descriptor) }; unlink(temporary.path) }
         #if os(iOS)
-        if url.lastPathComponent == "hme-catalog.v1.json" {
-            do { try FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: temporary.path) }
-            catch { throw HmeError("catalog-unavailable") }
-        }
+        // Set before any byte is written; the rename keeps it.
+        do { try FileManager.default.setAttributes([.protectionKey: Self.protection(for: url.lastPathComponent)], ofItemAtPath: temporary.path) }
+        catch { throw HmeError("journal-unavailable") }
         #endif
         var offset = 0
         while offset < data.count {

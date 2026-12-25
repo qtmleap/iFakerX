@@ -15,6 +15,7 @@ export const LABELS = Object.freeze({
   'label-postal': 'popup_dt_postal',
   'label-address': 'popup_dt_address',
   'label-password': 'popup_dt_password',
+  'label-email': 'popup_dt_email',
   'label-tel': 'popup_dt_tel',
   'label-name-style': 'popup_name_style_label',
   'option-any': 'name_any',
@@ -131,6 +132,8 @@ export async function initPopup({ document, browser }) {
       postal: valuesOf('postal').join('-'),
       address: preview?.addressWarning ? say('popup_address_warning') : valuesOf('prefecture', 'city', 'town').join(''),
       password: password && !passwordShown ? PASSWORD_MASK : password,
+      // The popup never writes an address, so this row always says so.
+      email: undefined,
       tel: valuesOf('tel')[0],
     };
     for (const [name, value] of Object.entries(values)) byId(`preview-${name}`).textContent = value || say('popup_not_filled');

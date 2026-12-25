@@ -21,6 +21,10 @@ final class NativeSettingsModel: ObservableObject {
     init(store: NativePolicyStore) { self.store = store }
 
     var canEdit: Bool { snapshot != nil && errorCode == nil }
+    /// A store failure has its own inline notice and outranks this reminder.
+    var showsReloadNotice: Bool { reloadNeeded && errorCode == nil }
+
+    func dismissReloadNotice() { reloadNeeded = false }
 
     func reload() {
         errorCode = nil

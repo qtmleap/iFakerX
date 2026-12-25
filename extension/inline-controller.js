@@ -10,7 +10,7 @@ const LOAD_RETRY_MS = 500;
 const LOAD_MAX_RETRIES = 10;
 
 export function createInlineController({ document, analyzer, generateCandidate, loadAddressCandidate, loadNameCandidate,
-  readPolicy, subscribeSettings, language, gestureRecorder, resolveConfirmMessage, confirmFill = message => document.defaultView.confirm(message), isTrusted = (event) => event?.isTrusted === true }) {
+  readPolicy, subscribeSettings, language, gestureRecorder, resolveConfirmMessage, prepareExtraFill, confirmFill = message => document.defaultView.confirm(message), isTrusted = (event) => event?.isTrusted === true }) {
   const window = document.defaultView;
   const listeners = [];
   let started = false;
@@ -22,10 +22,8 @@ export function createInlineController({ document, analyzer, generateCandidate, 
   let filling = false;
   let candidate = null;
   let snapshot = null;
-  let startingPolicy = null;
-  let startingPolicyKey = null;
-  let currentOrigin = null;
-  let currentHref = null;
+  let startingPolicy = null, startingPolicyKey = null;
+  let currentOrigin = null, currentHref = null;
   const recorder = gestureRecorder || createGestureIntentRecorder({ document, isTrusted });
   let unsubscribe = null;
   let hiddenInterval = false;
@@ -93,11 +91,8 @@ export function createInlineController({ document, analyzer, generateCandidate, 
   }
 
   function locationAllowed() {
-    try {
-      return !!window && window.top === window && analyzer.isAllowedLocation(new URL(document.location.href));
-    } catch {
-      return false;
-    }
+    try { return !!window && window.top === window && analyzer.isAllowedLocation(new URL(document.location.href)); }
+    catch { return false; }
   }
 
   function documentAllowed() {
@@ -163,15 +158,13 @@ export function createInlineController({ document, analyzer, generateCandidate, 
   function operationCurrent(capturedRevision) {
     if (stopped || capturedRevision !== revision) return false;
     if (document.visibilityState !== 'visible') { suspend(); return false; }
-    if (!documentAllowed() || (snapshot && (!snapshot.form.isConnected || snapshot.form.ownerDocument !== document))) {
-      stop();
-      return false;
-    }
+    if (!documentAllowed() || (snapshot && (!snapshot.form.isConnected || snapshot.form.ownerDocument !== document))) { stop(); return false; }
     return true;
   }
 
   function sameSnapshot() {
     if (!snapshot) return false;
+    if (snapshot.extra) return snapshot.extra.isCurrent();
     const inspected = analyzer.inspectDocument(document);
     return inspected.ok && inspected.form === snapshot.form && inspected.formEvidenceKey === snapshot.formEvidenceKey &&
       inspected.entries.length === snapshot.entries.length &&
@@ -190,10 +183,18 @@ export function createInlineController({ document, analyzer, generateCandidate, 
     catch { if (!stopped && capturedRevision === revision) stop(); return false; }
     if (stopped || consumed || capturedRevision !== revision) return false;
     if (!validPolicy(approved) || inlinePolicyKey(approved) !== startingPolicyKey) { stop(); return false; }
-    return operationCurrent(capturedRevision);
+    if (!operationCurrent(capturedRevision)) return false;
+    if (!sameSnapshot()) { stop(); return false; }
+    return true;
   }
 
-  function captureSnapshot(expectedForm) {
+  // An add-on may fill controls the analyzer leaves alone: { form, controls, isCurrent(), fill() }, or null when it has none.
+  async function readExtra() {
+    try { return prepareExtraFill ? await cancellableRead(prepareExtraFill) : null; } catch { return null; }
+  }
+
+  function captureSnapshot(expectedForm, extra) {
+    if (extra) { snapshot = { form: extra.form, extra, entries: [] }; return true; }
     const inspected = analyzer.inspectDocument(document);
     if (!inspected.ok || inspected.form !== expectedForm || !inspected.form.isConnected) return false;
     const scanned = analyzer.scanDocument(document);
@@ -228,36 +229,38 @@ export function createInlineController({ document, analyzer, generateCandidate, 
       if (!operationCurrent(capturedRevision)) return;
     }
     if (!await authorizeAction(capturedRevision)) return;
-    if (!sameSnapshot()) { stop(); return; }
     const options = { fillPassword: startingPolicy.fillPassword, fillTel: startingPolicy.fillTel };
+    if (!snapshot.extra && (prepareExtraFill || startingPolicy.mode === 'confirm') && analyzer.countFillable(snapshot.entries, candidate, options) === 0) {
+      const extra = await readExtra();
+      if (!operationCurrent(capturedRevision)) return;
+      if (extra?.form !== snapshot.form) { stop(); return; }
+      captureSnapshot(extra.form, extra);
+      if (!await authorizeAction(capturedRevision)) return;
+    }
     if (startingPolicy.mode === 'confirm') {
-      if (analyzer.countFillable(snapshot.entries, candidate, options) === 0) { stop(); return; }
-      let message = confirmMessageFor(language);
+      const defaultMessage = confirmMessageFor(language);
+      let message = defaultMessage;
       if (resolveConfirmMessage) {
-        const defaultMessage = message;
         try {
           const resolved = await cancellableRead(async options => resolveConfirmMessage({ language, defaultMessage, ...options }));
           if (typeof resolved === 'string' && resolved) message = resolved;
         } catch {}
         if (!await authorizeAction(capturedRevision)) return;
-        if (!sameSnapshot()) { stop(); return; }
       }
+      // The ordinary question does not cover an add-on that is the only thing left to fill.
+      if (snapshot.extra && message === defaultMessage) { stop(); return; }
       let approved = false;
       confirmationShown = true;
       try { approved = confirmFill(message) === true; } catch {}
       if (!approved) { stop(); return; }
       if (!await authorizeAction(capturedRevision)) return;
-      if (!sameSnapshot()) { stop(); return; }
     }
     if (!operationCurrent(capturedRevision)) return;
     consumed = true;
     filling = true;
-    try {
-      analyzer.fillScanned(document, { ...candidate }, options);
-    } catch {} finally {
-      filling = false;
-      stop();
-    }
+    try { if (snapshot.extra) snapshot.extra.fill(); else analyzer.fillScanned(document, { ...candidate }, options); } catch {}
+    filling = false;
+    stop();
   }
 
   function visibleControl(element, inViewport = false) {
@@ -311,20 +314,27 @@ export function createInlineController({ document, analyzer, generateCandidate, 
     catch { if (!stopped && requestedRevision === revision) stop(); return; }
     if (stopped || consumed || requestedRevision !== revision) return;
     if (!validPolicy(approved) || inlinePolicyKey(approved) !== startingPolicyKey) { stop(); return; }
+    const hasOptedIn = inspected => inspected.ok && inspected.entries.some(optedIn);
+    let extra = null;
+    if (prepareExtraFill && !hasOptedIn(analyzer.inspectDocument(document))) {
+      extra = await readExtra();
+      if (stopped || consumed || requestedRevision !== revision) return;
+    }
     phase = 'idle';
     const target = focus ? focusedIntent() : null;
     if (!documentAllowed() || (focus && !target)) return;
     const inspected = analyzer.inspectDocument(document);
-    if (!inspected.ok || !inspected.entries.some(optedIn)) { waitForLoadForm(); return; }
-    if (target && (!visibleControl(target, true) || !inspected.entries.some((entry) => entry.el === target))) return;
-    if (!target && !inspected.entries.some((entry) => visibleControl(entry.el, true))) { waitForLoadForm(); return; }
+    if (hasOptedIn(inspected)) extra = null;
+    else if (!extra?.isCurrent()) { waitForLoadForm(); return; }
+    const controls = [...(inspected.ok ? inspected.entries.map(entry => entry.el) : []), ...(extra?.controls ?? [])];
+    if (target && (!visibleControl(target, true) || !controls.includes(target))) return;
+    if (!target && !controls.some(control => visibleControl(control, true))) { waitForLoadForm(); return; }
     stopLoadWait();
     recorder.clear();
     phase = 'pending';
     const capturedRevision = ++revision;
-    if (!captureSnapshot(inspected.form)) { stop(); return; }
+    if (!captureSnapshot(inspected.form, extra)) { stop(); return; }
     await perform(capturedRevision);
-    if (capturedRevision !== revision || stopped) return;
   }
 
   function onInput(event) {
@@ -337,12 +347,8 @@ export function createInlineController({ document, analyzer, generateCandidate, 
     phase = 'policy';
     const capturedRevision = revision;
     let resolved;
-    try {
-      resolved = await cancellableRead(readPolicy);
-    } catch {
-      if (operationCurrent(capturedRevision)) stop();
-      return;
-    }
+    try { resolved = await cancellableRead(readPolicy); }
+    catch { if (operationCurrent(capturedRevision)) stop(); return; }
     if (!operationCurrent(capturedRevision)) return;
     if (!validPolicy(resolved)) { stop(); return; }
     if (resolved.trigger === 'load' && hiddenInterval) { stop(); return; }
@@ -352,17 +358,13 @@ export function createInlineController({ document, analyzer, generateCandidate, 
     attachFormListeners();
     if (startingPolicy.trigger === 'manual') { recorder.clear(); return; }
     if (startingPolicy.trigger === 'focus') { void begin(true); return; }
-    if (startingPolicy.trigger === 'load') {
-      if (document.readyState === 'loading') {
-        const ready = () => {
-          if (document.readyState === 'loading') return;
-          document.removeEventListener('DOMContentLoaded', ready);
-          void begin();
-        };
-        listen(document, 'DOMContentLoaded', ready);
-      } else await begin();
-      if (capturedRevision !== revision || stopped) return;
-    }
+    if (document.readyState !== 'loading') { await begin(); return; }
+    const ready = () => {
+      if (document.readyState === 'loading') return;
+      document.removeEventListener('DOMContentLoaded', ready);
+      void begin();
+    };
+    listen(document, 'DOMContentLoaded', ready);
   }
 
   async function start() {

@@ -7,6 +7,7 @@ import { passwordSignals, signupContext } from './analyzer-signup.js';
 import { passwordConstraintsFor } from './password-form.js';
 
 const STATE = new WeakMap();
+const SUPPORTED_ROLES = [...ADDRESS_ROLES, 'tel', 'birthday'];
 
 export function isAllowedLocation(loc) {
   return isProfileLocation(loc);
@@ -26,42 +27,64 @@ function analyzeForm(form, context) {
     map.get(role).push({ el, role, source: resolved.source, kana: resolved.kana, line1: resolved.line1, part: resolved.part });
   };
   const splitControls = new Set();
-  for (const { role, members, foreign } of splitGroups(form)) {
-    const blocked = members.map(({ el }) => foreign || autocompleteContext(el).scoped ? 'unsupported' : controlIneligibleReason(el));
+  // Roles claimed by a field whose tokens alone say that it is for shipping or billing.
+  const scopedRoles = new Set();
+  const inspect = { roleOf: (el) => resolveRole(el).role, isVisible: (el) => controlIneligibleReason(el) !== 'hidden' };
+  for (const { role, members, foreign } of splitGroups(form, inspect)) {
+    const contexts = members.map(({ el }) => autocompleteContext(el));
+    const reasons = members.map(({ el }) => controlIneligibleReason(el, 'concealed'));
+    // A group that nobody can see or that is clearly about someone else says nothing about the other address fields.
+    const separate = contexts.every((item) => item.foreign) || reasons.every((reason) => reason === 'concealed');
+    const blocked = reasons.map((reason, index) => reason === 'concealed' ? 'hidden' :
+      foreign || contexts[index].scoped || contexts[index].foreign ? 'unsupported' : reason);
     members.forEach(({ el, part }, index) => {
       splitControls.add(el);
       if (blocked.some(Boolean)) skip(el, blocked[index] || 'incomplete');
       else collect(role === 'postal' ? addressByRole : byRole, role, el, { source: 'label', part });
     });
-    if (role === 'postal' && blocked.some(Boolean)) addressBlocked = true;
+    if (role === 'postal' && blocked.some(Boolean) && !separate) addressBlocked = true;
   }
   for (const el of form.elements) {
     const isInput = el.localName === 'input' && ['text', 'tel', 'date'].includes(el.type);
     if ((!isInput && el.localName !== 'select') || splitControls.has(el)) continue;
     const resolved = resolveRole(el);
     if (el.type === 'date' && resolved.role !== 'birthday') continue;
+    if (!resolved.role && !resolved.ambiguous) continue;
+    const reason = controlIneligibleReason(el, 'concealed');
+    const { scoped, foreign } = autocompleteContext(el);
+    // Traps and fields about someone else are dropped here, so that they never compete with a field of the registrant.
+    if (reason === 'concealed' || foreign || scoped) {
+      if (resolved.role ? resolved.role === 'unsupported' || SUPPORTED_ROLES.includes(resolved.role) || controlFits(el, resolved.role) : el.type === 'text') {
+        skip(el, reason === 'concealed' ? 'hidden' : 'unsupported');
+      }
+      if (reason !== 'concealed' && !foreign) (resolved.candidates ?? [resolved.role]).forEach((role) => scopedRoles.add(role));
+      continue;
+    }
     if (resolved.ambiguous) {
       if (el.type === 'text') skip(el, 'ambiguous');
       if (resolved.candidates.some((role) => ADDRESS_ROLES.includes(role))) addressBlocked = true;
       continue;
     }
     const role = resolved.role;
-    if (!role) continue;
     const isAddress = ADDRESS_ROLES.includes(role);
     if (role === 'unsupported') { skip(el, 'unsupported'); continue; }
-    const supportedRole = isAddress || role === 'tel' || role === 'birthday';
+    const supportedRole = SUPPORTED_ROLES.includes(role);
     if (!controlFits(el, role)) {
       if (supportedRole) { skip(el, 'unsupported'); if (isAddress) addressBlocked = true; }
       continue;
     }
-    if (supportedRole && autocompleteContext(el).scoped) {
-      skip(el, 'unsupported');
-      if (isAddress) addressBlocked = true;
-      continue;
-    }
-    const ineligible = controlIneligibleReason(el);
-    if (ineligible) { skip(el, ineligible); if (isAddress) addressBlocked = true; continue; }
+    if (reason) { skip(el, reason); if (isAddress) addressBlocked = true; continue; }
     collect(isAddress ? addressByRole : byRole, role, el, resolved);
+  }
+
+  // Tokens do not show where a shipping block starts, so a twin recognized only by its label may be part of it.
+  for (const role of scopedRoles) {
+    if (role === 'tel' || role === 'birthday') continue;
+    const isAddress = ADDRESS_ROLES.includes(role);
+    const twins = (isAddress ? addressByRole : byRole).get(role) ?? [];
+    if (twins.length > 0 && twins.every((entry) => entry.source === 'autocomplete')) continue;
+    if (isAddress) addressBlocked = true;
+    else { twins.forEach((entry) => skip(entry.el, 'duplicate')); byRole.delete(role); }
   }
 
   const present = (...roles) => roles.some((role) => byRole.has(role));
@@ -204,6 +227,22 @@ function fillUsing(doc, values, options, scanState) {
   if (state.outcomes && [...plan].some(([entry, item]) => plannedText(item) !== state.outcomes.get(entry)?.value)) return { ok: false, reason: 'stale' };
   const groupOf = (entry) => entry.role === 'newPassword' || entry.role === 'confirmPassword' ? 'password' : entry.part && entry.role;
   const startedGroups = new Set();
+  const publish = (el) => { for (const type of ['input', 'change']) el.dispatchEvent(new win.Event(type, { bubbles: true })); };
+  // A split value is written completely or not at all. Members the page changed since are left as they are.
+  const stop = () => {
+    for (const group of startedGroups) {
+      const members = [...plan].filter(([entry]) => entry.part && entry.role === group);
+      if (members.every(([entry, item]) => written.some((write) => write.entry === entry) && holdsValue(entry, item))) continue;
+      for (const { entry, item, before, report } of written.filter((write) => write.entry.part && write.entry.role === group).reverse()) {
+        filled.splice(filled.indexOf(report), 1);
+        skipped.push({ reason: 'incomplete', ...describe(entry.el) });
+        if (!holdsValue(entry, item)) continue;
+        if (entry.el.localName === 'select') entry.el.selectedIndex = before; else setter.call(entry.el, '');
+        publish(entry.el);
+      }
+    }
+    return { ok: false, reason: 'stale', filled, skipped };
+  };
   const contextIsCurrent = () => {
     const context = signupContext(doc);
     return context.ok && context.form === state.form && context.formEvidenceKey === state.formEvidenceKey;
@@ -212,7 +251,8 @@ function fillUsing(doc, values, options, scanState) {
     const isPassword = entry.role === 'newPassword' || entry.role === 'confirmPassword';
     const currentDescription = describe(entry.el);
     const sameRole = isPassword || (entry.part ? isSplitMember(state.form, entry) : resolveRole(entry.el).role === entry.role && controlFits(entry.el, entry.role));
-    return entry.el.isConnected && entry.el.form === state.form && isEmptyControl(entry.el, entry.part) &&
+    const { scoped, foreign } = autocompleteContext(entry.el);
+    return entry.el.isConnected && entry.el.form === state.form && !scoped && !foreign && isEmptyControl(entry.el, entry.part) &&
       !controlIneligibleReason(entry.el) && sameRole && !passwordSignals(state.form).current &&
       (!isPassword || (entry.el.type === 'password' && (entry.passwordSource === 'signup-context' || !!autocompleteTokens(entry.el)?.includes('new-password')))) &&
       (item.number === undefined || !!optionFor(entry, item)) &&
@@ -227,25 +267,30 @@ function fillUsing(doc, values, options, scanState) {
   for (const entry of state.entries) {
     const item = plan.get(entry);
     if (!item) continue;
-    if (entry.role === 'tel' && !isPhoneCandidate(item.value)) {
+    if (entry.role === 'tel' && !startedGroups.has('tel') && !isPhoneCandidate(item.whole)) {
       skipped.push({ reason: 'phone-unavailable', ...describe(entry.el) });
       continue;
     }
-    if (!contextIsCurrent() || !isWritable(entry, item)) return { ok: false, reason: 'stale', filled, skipped };
+    if (!contextIsCurrent() || !isWritable(entry, item)) return stop();
     const group = groupOf(entry);
     if (group && !startedGroups.has(group)) {
-      if (![...plan].every(([other, otherItem]) => groupOf(other) !== group || isWritable(other, otherItem))) return { ok: false, reason: 'stale', filled, skipped };
+      if (![...plan].every(([other, otherItem]) => groupOf(other) !== group || isWritable(other, otherItem))) return stop();
       startedGroups.add(group);
     }
     const option = optionFor(entry, item);
+    const before = entry.el.selectedIndex;
     if (option) entry.el.selectedIndex = option.index; else setter.call(entry.el, item.value);
-    entry.el.dispatchEvent(new win.Event('input', { bubbles: true }));
-    entry.el.dispatchEvent(new win.Event('change', { bubbles: true }));
-    written.push([entry, item]);
-    filled.push({ role: entry.role, ...describe(entry.el) });
-    if (!written.every(([previous, previousItem]) => holdsValue(previous, previousItem))) {
-      return { ok: false, reason: 'stale', filled, skipped };
+    publish(entry.el);
+    if (entry.el.isConnected && holdsValue(entry, item)) {
+      const report = { role: entry.role, ...describe(entry.el) };
+      written.push({ entry, item, before, report });
+      filled.push(report);
+    } else {
+      skipped.push({ reason: 'rejected', ...describe(entry.el) });
+      // The rest of a value spread over several controls makes no sense without this one.
+      if (group || ADDRESS_ROLES.includes(entry.role)) return stop();
     }
+    if (!written.every((write) => holdsValue(write.entry, write.item))) return stop();
   }
   return { ok: true, filled, skipped };
 }

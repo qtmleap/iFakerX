@@ -52,7 +52,8 @@
 "privacy-uses" = "決済・配送・本人確認には使わないでください。登録ボタンは自動で押しません。";
 "home-autofill" = "iFakerX";
 "home-on" = "有効";
-"home-privacy-protected" = "あなたのプライバシーは保護されています";
+"home-extension-enabled" = "機能拡張はオンです。Webサイトの許可はSafari設定で確認できます。";
+"home-settings-attention" = "アプリの設定を確認";
 "home-off" = "無効";
 "home-check-settings" = "Safariの設定を確認";
 "extension-help-footer" = "「すべてのWebサイト」へのアクセスを許可。";

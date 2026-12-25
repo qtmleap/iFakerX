@@ -179,7 +179,7 @@ test('a repeat Fill that finds only disabled fields keeps the filled preview, an
 
 for (const [name, reply, expected] of [
   ['a partial fill', { ok: false, reason: 'stale', filled: [{ role: 'fullName' }], skipped: [] }, 'The page changed after 1 field was filled, so it stopped. Check what was filled.'],
-  ['a stale page', { ok: false, reason: 'stale' }, 'The page changed. Analyze it again.'],
+  ['a stale page', { ok: false, reason: 'stale' }, 'The page changed. Reload it and try again.'],
   ['a denial', { ok: false, reason: 'policy-changed' }, 'The settings changed. Reload the page and try again.'],
   ['a reason without a translation', { ok: false, reason: 'operation-unavailable' }, 'Filling failed'],
 ]) {
@@ -314,6 +314,27 @@ test('Fill is disabled when only fields turned off by the policy were found', as
   assert.deepEqual([popup.text('preview-password'), popup.byId('btn-toggle-password').hidden], ['Not filled', true]);
   assert.equal(popup.text('scan-text'), '0 fields can be filled: (none)');
   assert.deepEqual(disabled(popup, 'btn-fill', 'btn-regenerate'), [true, false]);
+});
+
+test('email controls the page leaves alone are named in the skipped list, and the preview always has an email row', async context => {
+  const emails = [{ role: 'email', reason: 'email', target: 'input#mail', label: '' }, { role: 'email', reason: 'nonempty', target: 'input#mail2', label: '' }];
+  for (const [language, lines, empty] of [['en', ['Skipped: Email (Not filled from this popup)', 'Skipped: Email (Already filled)'], 'Not filled'],
+    ['ja', ['対象外: メールアドレス (ポップアップからは入力しません)', '対象外: メールアドレス (入力済み)'], '入力しません']]) {
+    for (const scan of [{ ...SCAN, skipped: emails }, { ok: false, reason: 'nothing-to-fill', fields: [], skipped: emails }]) {
+      const popup = await openPopup(context, { language, page: { scan: () => scan } });
+      assert.deepEqual([...popup.document.querySelectorAll('#scan-skipped li')].map(row => row.textContent), lines);
+      assert.equal(popup.text('preview-email'), empty);
+      context.mock.restoreAll();
+    }
+  }
+});
+
+test('messages avoid markup jargon and use the same Japanese name for the extension as the app', () => {
+  for (const catalog of Object.values(catalogs)) for (const [key, { message }] of Object.entries(catalog))
+    assert.doesNotMatch(message, /new-password|再解析|拡張機能|Analyze it again/, key);
+  assert.equal(catalogs.ja.reason_stale.message, 'ページが変化しました。再読み込みしてください');
+  assert.match(catalogs.ja.reason_no_signup_form.message, /パスワード/);
+  assert.match(catalogs.ja.popup_settings_open_failed.message, /機能拡張/);
 });
 
 test('page labels and candidate values are shown as text, never as markup', async context => {
