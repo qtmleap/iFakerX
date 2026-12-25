@@ -1,5 +1,5 @@
 import { captionSubject, fieldsIn, formHeadings, hasFields, headingRank, hiddenReason, ineligibleReason, isRegistrationCaption, isStepCaption, normalized,
-  precedes } from './analyzer-headings.js';
+  precedes, readPage, takesData } from './analyzer-headings.js';
 export { formHeadings, headingRank, hiddenReason, ineligibleReason };
 
 const ROLE_TEXT = {
@@ -84,8 +84,8 @@ const JP_DATA = '(?:配送|請求)(?:情報|住所)';
 const JP_KIN = '保護者|親権者|両親|家族|配偶者|子(?:供|ども|様|さ[まん])';
 const JP_PARALLEL = '(?:配送情報|配送住所|請求情報|請求住所|電話番号|お?名前|氏名|メールアドレス)';
 // Data that the title says is not needed is not asked for. A waiver of only a part of it (建物名のみ不要) still asks for the rest.
-const JP_ALWAYS = new RegExp(`${JP_DESTINATION}|${JP_DATA}(?!(?:・${JP_PARALLEL})?(?:のご?(?:入力|登録))?[はの]?不要)|` +
-  `(?:${JP_KIN})様?の(?:ご?(?:連絡先|住所|情報)|お?(?:氏名|名前|電話)|メール)`);
+const JP_WAIVED = `(?!(?:・${JP_PARALLEL})?(?:のご?(?:入力|登録))?[はの]?不要)`;
+const JP_ALWAYS = new RegExp(`${JP_DESTINATION}|${JP_DATA}${JP_WAIVED}|(?:${JP_KIN})様?の?(?:ご?(?:連絡先|住所|情報)|お?(?:氏名|名前|電話(?:番号)?)|メール(?:アドレス)?)${JP_WAIVED}`);
 // Whose data a field asks for. These only count as a scope: a registration title may mention them for other reasons.
 const OTHER_PARTY = new RegExp(`${JP_DESTINATION}|${JP_DATA}|${JP_KIN}`);
 const PARTY = '(?:shipping|billing|delivery|recipient)';
@@ -95,8 +95,8 @@ const OWNED = `\\b(?:${PARTY}|${RELATIVE})(?:['’]?s)? ${PARTY_NOUN}\\b|\\bemer
 const OWNED_PHRASE = new RegExp(`${OWNED}|\\b(?:${PARTY}|${RELATIVE})['’]s\\b|[-–—:(/] ?${PARTY}(?: ?(?:and|&|/) ?${PARTY})?[ *]*(?:[()]|$)`);
 // A registration title may offer or waive these without asking for them.
 const PROMO = /\b(?:free|no|without|save) (?:shipping|billing|delivery)(?: (?:info|information|details|address(?:es)?))?\b/g;
-// In order: the caption's subject, a trailing shipping/billing, a possessive or noun phrase, an owner named after of/for or a delimiter.
-const PARTY_PHRASE = new RegExp(`^(?:(?:your|the) )?(?:${PARTY}|${RELATIVE})\\b|\\b${PARTY}[^a-z]*$|` +
+// In order: the caption's subject, what it registers, a trailing shipping/billing, a possessive or noun phrase, an owner named after of/for or a delimiter.
+const PARTY_PHRASE = new RegExp(`^(?:(?:your|the) )?(?:${PARTY}|${RELATIVE})\\b|^register (?:(?:an?|the|your|my|new) )*(?:${PARTY}|${RELATIVE})\\b|\\b${PARTY}[^a-z]*$|` +
   `${OWNED}|(?:\\b(?:of|for)\\b|[(\\[【/:]|[-–—])\\s*(?:(?:your|the|an?)\\s+)?${RELATIVE}(?:['’]?s)?\\b`);
 const PARTY_ATTRIBUTE = new RegExp(`(?:^|[^a-z0-9])(?:${PARTY}|guardian|parent|spouse|emergency|(?:ship|bill|child)(?:[^a-z0-9]|to))`);
 
@@ -116,34 +116,41 @@ const titlesOtherParty = (text) => statesOtherOwner(text) || (!isRegistrationCap
 const attributeOfOtherParty = (node) => ['name', 'id'].some((name) =>
   PARTY_ATTRIBUTE.test((node.getAttribute(name) || '').replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase()));
 
-// A heading covers what follows it, up to the end of the block that holds its fields or the next heading of its rank.
+// The headings that may cover fields of the form, last first, each with the block that holds its fields, or none when no heading is foreign.
 // One of several top headings in a block may only advertise, so it must name whose data it is. A step caption ends nothing but earlier fields.
-function underForeignHeading(el) {
-  const { form } = el;
-  if (!form) return false;
-  const cache = {};
+function headingParts(form) {
+  const cache = { page: readPage(form.ownerDocument) };
   const headings = formHeadings(form, true, true, cache);
-  if (!headings.some((heading) => titlesOtherParty(heading.textContent))) return false;
+  if (!headings.some((heading) => titlesOtherParty(heading.textContent))) return { cache, parts: [] };
   const titles = new Set(formHeadings(form, false, true, cache));
   const fields = fieldsIn(form);
-  const endsPart = (heading, index) => !isStepCaption(heading) || (index > 0 &&
-    fields.some((control) => precedes(headings[index - 1], control) && precedes(control, heading)));
-  let rank = Infinity;
-  for (let index = headings.length - 1; index >= 0; index--) {
-    const heading = headings[index];
-    const own = headingRank(heading);
-    if (own >= rank || !precedes(heading, el) || hiddenReason(heading)) continue;
-    let block = heading.parentElement;
-    while (block && !hasFields(block, cache)) block = block.parentElement;
-    if (!block?.contains(el)) continue;
-    if ((titles.has(heading) ? titlesOtherParty : statesOtherOwner)(heading.textContent)) return true;
-    if (endsPart(heading, index)) rank = own;
+  const parts = headings.map((heading, index) => {
+    let block = hiddenReason(heading) ? null : heading.parentElement;
+    while (block && !(form.contains(block) ? hasFields : takesData)(block, cache)) block = block.parentElement;
+    return block && { heading, block, rank: headingRank(heading), foreign: (titles.has(heading) ? titlesOtherParty : statesOtherOwner)(heading.textContent),
+      ends: !isStepCaption(heading) || (index > 0 && fields.some((control) => precedes(headings[index - 1], control, cache) && precedes(control, heading, cache))) };
+  });
+  return { cache, parts: parts.filter(Boolean).reverse() };
+}
+
+// A heading covers what follows it, up to the end of the block that holds its fields or the next heading of its rank.
+// `scan` keeps the headings of each form while the page is read once, so it must not outlive a write.
+function underForeignHeading(el, scan = new Map()) {
+  const { form } = el;
+  if (!form) return false;
+  if (!scan.has(form)) scan.set(form, headingParts(form));
+  const { cache, parts } = scan.get(form);
+  let least = Infinity;
+  for (const { heading, block, rank, foreign, ends } of parts) {
+    if (rank >= least || !precedes(heading, el, cache) || !block.contains(el)) continue;
+    if (foreign) return true;
+    if (ends) least = rank;
   }
   return false;
 }
 
 // True when a control, a group around it or the heading over it asks for the data of a recipient, payer or relative.
-function belongsToOtherParty(el) {
+function belongsToOtherParty(el, scan) {
   if (attributeOfOtherParty(el) || labelTexts(el).some(namesOtherParty)) return true;
   if (el.form && (attributeOfOtherParty(el.form) || labelTexts(el.form, false).some(titlesOtherParty))) return true;
   for (let node = el.parentElement; node && node !== el.form; node = node.parentElement) {
@@ -152,14 +159,14 @@ function belongsToOtherParty(el) {
     if ([...labelTexts(node, false), caption?.textContent].some(titlesOtherParty)) return true;
     if (node.localName === 'fieldset' && attributeOfOtherParty(node)) return true;
   }
-  return underForeignHeading(el);
+  return underForeignHeading(el, scan);
 }
 
 // `scoped` is stated by the tokens alone, `foreign` by the page around the control.
-export function autocompleteContext(el) {
+export function autocompleteContext(el, scan) {
   const tokens = (el.getAttribute('autocomplete') || '').toLowerCase().split(/\s+/).filter(Boolean);
   const sections = tokens.filter((token) => token.startsWith('section-')).join(',');
-  return { sections, scoped: tokens.some((token) => SCOPE_MODIFIERS.includes(token)), foreign: belongsToOtherParty(el) };
+  return { sections, scoped: tokens.some((token) => SCOPE_MODIFIERS.includes(token)), foreign: belongsToOtherParty(el, scan) };
 }
 
 // The choices of a select wrapped in its own label are not part of the label.

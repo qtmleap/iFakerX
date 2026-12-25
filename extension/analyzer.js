@@ -18,6 +18,7 @@ function analyzeForm(form, context) {
   const skipped = [];
   const skip = (el, reason) => skipped.push({ reason, ...describe(el) });
   const fresh = context.passwordControls;
+  const scan = new Map();
 
   const byRole = new Map();
   const addressByRole = new Map();
@@ -31,7 +32,7 @@ function analyzeForm(form, context) {
   const scopedRoles = new Set();
   const inspect = { roleOf: (el) => resolveRole(el).role, isVisible: (el) => controlIneligibleReason(el) !== 'hidden' };
   for (const { role, members, foreign } of splitGroups(form, inspect)) {
-    const contexts = members.map(({ el }) => autocompleteContext(el));
+    const contexts = members.map(({ el }) => autocompleteContext(el, scan));
     const reasons = members.map(({ el }) => controlIneligibleReason(el, 'concealed'));
     // A group that nobody can see or that is clearly about someone else says nothing about the other address fields.
     const separate = contexts.every((item) => item.foreign) || reasons.every((reason) => reason === 'concealed');
@@ -51,7 +52,7 @@ function analyzeForm(form, context) {
     if (el.type === 'date' && resolved.role !== 'birthday') continue;
     if (!resolved.role && !resolved.ambiguous) continue;
     const reason = controlIneligibleReason(el, 'concealed');
-    const { scoped, foreign } = autocompleteContext(el);
+    const { scoped, foreign } = autocompleteContext(el, scan);
     // Traps and fields about someone else are dropped here, so that they never compete with a field of the registrant.
     if (reason === 'concealed' || foreign || scoped) {
       if (resolved.role ? resolved.role === 'unsupported' || SUPPORTED_ROLES.includes(resolved.role) || controlFits(el, resolved.role) : el.type === 'text') {
@@ -114,7 +115,7 @@ function analyzeForm(form, context) {
       else if (!isEmptyControl(entry.el)) reasons.set(entry, 'nonempty');
     }
   }
-  const sections = new Set(addressEntries.map((entry) => autocompleteContext(entry.el).sections));
+  const sections = new Set(addressEntries.map((entry) => autocompleteContext(entry.el, scan).sections));
   if (addressBlocked || reasons.size || sections.size > 1) {
     addressEntries.forEach((entry) => skip(entry.el, reasons.get(entry) || 'incomplete'));
   } else {
@@ -123,8 +124,13 @@ function analyzeForm(form, context) {
 
   const passwords = [];
   let incomplete = false;
+  const others = fresh.filter((el) => autocompleteContext(el, scan).foreign);
+  // A form without any field of the registrant is left to the check before a write, which refuses all of it.
+  const foreign = entries.length || others.length < fresh.length ? others : [];
   for (const el of fresh) {
-    const ineligible = controlIneligibleReason(el);
+    if (foreign.includes(el)) { skip(el, 'unsupported'); continue; }
+    // After the password of someone else, the next one may be its confirmation.
+    const ineligible = controlIneligibleReason(el) || (foreign.length && fresh.indexOf(foreign[0]) < fresh.indexOf(el) ? 'incomplete' : null);
     if (ineligible) { skip(el, ineligible); incomplete = true; } else passwords.push(el);
   }
   if (incomplete) passwords.forEach((el) => skip(el, 'incomplete'));
@@ -136,7 +142,7 @@ function analyzeForm(form, context) {
   for (const entry of entries) {
     const hint = context.hints.find((item) => item.control === entry.el);
     entry.hintConstraint = hint?.constraint;
-    if (entry.role === 'confirmPassword' && !entry.hintConstraint) entry.hintConstraint = context.hints.find((item) => item.control === fresh[0])?.constraint;
+    if (entry.role === 'confirmPassword' && !entry.hintConstraint) entry.hintConstraint = context.hints.find((item) => item.control === passwords[0])?.constraint;
   }
 
   entries.sort((left, right) => ROLE_ORDER.indexOf(left.role) - ROLE_ORDER.indexOf(right.role));

@@ -190,3 +190,73 @@ test('a step ends the fields before it, but not the heading it follows', context
   const fields = '<h2>Emergency contact</h2><input><h2>Step 2 of 2</h2>';
   assert.equal(fillName(context, `<main><h1>Create an account</h1>${form(fields + NAME + EMAIL + NEW)}</main>`, REGISTRATION), FULL_NAME);
 });
+
+const RESET = '<h1>Reset password</h1>';
+const YOURS = '<h2>Create your account</h2>';
+const PLAIN_FORM = `<form>${EMAIL}${PLAIN}<button>Sign up</button></form>`;
+const page = (...parts) => `<main>${parts.join('')}</main>`;
+function assertDetected(context, ok, target, markups) {
+  for (const markup of markups) assert.equal(detect(context, markup, target).ok, ok, markup);
+}
+
+test('the fields of a form end what its heading may offer', context => {
+  assertDetected(context, true, UNTITLED, [
+    page(`<form>${YOURS}<label>Email</label><input type=email autocomplete=email><button type=button>Sign up</button></form>`),
+    page(`<form>${YOURS}<input type=email autocomplete=email><button>Next</button><a href="/signup">Sign up</a></form>`)]);
+});
+
+test('a form that registers with a password needs no registration elsewhere', context => {
+  const calls = ['<p><a href="/login">Log in</a> / <a href="/signup">Sign up</a></p>', '<a href="/d">Join our Discord</a>', LINK];
+  assertDetected(context, true, UNTITLED, calls.map(call => page('<h1>Create your account</h1>', call, PLAIN_FORM)));
+  assertDetected(context, false, UNTITLED, [page('<h1>Create your account</h1>', LINK, form(EMAIL + PLAIN))]);
+});
+
+test('a switch, a link within the page or a text about members is no call to register', context => {
+  const calls = ['<a href="/d">Join our Discord</a>', '<a href="/m">会員登録のメリット</a>', '<a href="/l">会員登録がお済みの方はこちら</a>', '<button type=button aria-selected=true>Sign up</button>',
+    '<button type=button aria-pressed=true>Sign up</button>', '<a href="#form">Sign up</a>', '<a href="/x">Sign up with Google</a>', '<a href="/x">LINEで会員登録</a>'];
+  assertDetected(context, true, UNTITLED, calls.map(call => page(YOURS, call, form(EMAIL))));
+});
+
+test('a call to register counts by its name and wherever it comes before the fields', context => {
+  const calls = ['<input type="button" value="Register now">', '<a href="/signup" aria-label="Register now"><svg></svg></a>', '<a href="/signup"><img alt="Register now"></a>',
+    '<a href="/signup">Register with us</a>', '<a href="/signup">無料で会員登録</a>', '<a href="/signup">Join Acme</a>'];
+  assertDetected(context, false, CONTACT_PAGE, [LINK, ...calls].flatMap(call => [page(YOURS, call, contact()), page(`<div>${YOURS}${call}</div>`, contact()),
+    page(contact(YOURS + call)), page(YOURS, `<div>${call}${contact()}</div>`), page(YOURS, contact(`<p>${call}</p>`))]));
+});
+
+test('a form that takes no data of a person claims no heading before another form', context => {
+  for (const utility of ['<form><button>Language</button></form>', '<form><input type=search><button>Go</button></form>', '<form action="/search"><input name=term></form>',
+    '<form><input name=q></form>', '<form role=search><input name=term></form>', '<form><select><option>English</select></form>', '<form><input type=hidden name=token><button>Log out</button></form>']) {
+    const layouts = title => [`<div>${title}</div>${utility}<div>${form(NAME + EMAIL + NEW)}</div>`, `<div>${title}${utility}</div><div>${form(NAME + EMAIL + NEW)}</div>`,
+      page(`<section>${title}${utility}</section><section>${form(NAME + EMAIL + NEW)}</section>`)];
+    assertDetected(context, false, REGISTRATION, layouts(RESET));
+    for (const markup of layouts('<h1>Emergency contact</h1>')) assert.equal(fillName(context, markup, REGISTRATION), '', markup);
+  }
+  assertDetected(context, false, REGISTRATION, [page(`<section>${RESET}</section><section><form>${OFFER}<button>Go</button></form>${form(EMAIL + NEW)}</section>`)]);
+});
+
+test('the header of a card speaks for a form in a section or an article of it', context => {
+  assertDetected(context, false, REGISTRATION, ['section', 'article'].map(tag => `<div class=card><header>${RESET}</header><${tag}>${form(EMAIL + NEW)}</${tag}></div>`));
+});
+
+test('a heading on the way to the fields replaces the registration title before it', context => {
+  const hero = '<section><h1>Create an account</h1></section>', title = '<h2>Contact us</h2>';
+  assertDetected(context, false, CONTACT_PAGE, [title, `<div>${title}</div>`].flatMap(between =>
+    [page(hero, between, contact()), page(`<div>${hero}</div>`, between, contact()), page(`<div>${hero}${between}</div>`, contact())]));
+  assertDetected(context, false, CONTACT_PAGE, [`<h2>Your details</h2>${title}`, `<h3>Welcome</h3>${title}`, title + LINK].map(opening => page(OFFER, contact(opening))));
+  assertDetected(context, true, UNTITLED, [page(hero, '<aside><h2>News</h2></aside><nav><h2>Menu</h2></nav><h2>Step 1 of 2</h2>', form(EMAIL))]);
+});
+
+test('a heading after the first field may speak against the form but not for it', context => {
+  assertDetected(context, false, CONTACT_PAGE, [page(`<form action="/contact">${EMAIL}${OFFER}<textarea></textarea><button>Continue</button></form>`)]);
+  assertDetected(context, false, REGISTRATION, [page(form(`${EMAIL}${NEW}<h2>Reset password</h2>`))]);
+});
+
+test('a promotion in the form does not turn the title before it into a menu', context => {
+  const promotions = [`<div class=promo>${OFFER}</div>`, `<aside>${OFFER}</aside>`, `<div class=promo>${OFFER}${LINK}</div>`];
+  for (const below of ['<h2>Step 2 of 2</h2>', '<h2>Enter your new password</h2>', '<h2>Step 2 of 2</h2><a href="/help">Help</a>']) {
+    assertDetected(context, false, REGISTRATION, promotions.flatMap(promotion =>
+      [form(EMAIL + NEW, promotion), form(EMAIL + NEW + promotion)].map(fields => page(`<header>${RESET}${below}</header>`, fields))));
+  }
+  assertDetected(context, false, REGISTRATION, promotions.slice(1).map(promotion => page(`<header>${RESET}<h2>Log in</h2></header>`, form(EMAIL + NEW, promotion))));
+});

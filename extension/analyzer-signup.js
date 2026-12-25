@@ -1,5 +1,5 @@
 import { CONTROLS, HEADINGS, NAV_FOOTER, advertises, captionSubject, formHeadings, headingRank, hiddenReason, ineligibleReason, isAside, isLinked,
-  isStepCaption, isTitle, memo, normalized, opens, precedes, registers, registrationText } from './analyzer-headings.js';
+  isRegistrationAction, isStepCaption, isTitle, memo, normalized, opens, precedes, readPage, registers, registrationText } from './analyzer-headings.js';
 import { autocompleteTokens, controlIneligibleReason, labelTexts, resolveRole, textKey } from './analyzer-roles.js';
 import { controlFits, hintConstraint } from './analyzer-values.js';
 
@@ -18,7 +18,7 @@ export function passwordSignals(form) {
 // Expects a caption without its step number.
 function negativeText(text) {
   return /^(?:log[ -]?in\b|sign[ -]?in\b|ログイン|(?:reset|change|forgot)(?: your)? password\b|password (?:reset|recovery|change)\b|パスワード(?:の)?(?:再設定|変更|リセット)|(?:お)?支払い|決済|購入手続き|checkout\b|payment\b|pay now\b|支払う)/.test(text) ||
-    /^(?:account (?:settings|preferences|security)\b|(?:edit|update|manage)(?: your)? (?:account|profile)\b|(?:アカウント|会員|メンバー|ユーザー)(?:情報)?(?:の)?(?:設定|編集|変更))/.test(text);
+    /^(?:account (?:settings|preferences|security)\b|(?:edit|update|manage)(?: your)? (?:account|profile)\b|(?:アカウント|会員|メンバー|ユーザー)(?:登録)?(?:情報|内容)?(?:の)?(?:設定|編集|変更|更新))/.test(text);
 }
 
 function applicableForm(form) {
@@ -30,19 +30,17 @@ const HEADER = 'header, [role="banner"]';
 const visibleTitles = (node) => [...node.querySelectorAll(HEADINGS)].filter((heading) => isTitle(heading) && !ineligibleReason(heading));
 const subject = (heading) => captionSubject(heading.textContent);
 
+// The headings a form opens with, before its first field. Menus, asides, offers and step captions in the form do not open it.
+const openingTitles = (form, cache) => memo(cache, 'opening', form, () => visibleTitles(form).filter((heading) => opens(heading, form, cache) &&
+  !heading.closest(NAV_FOOTER) && !isStepCaption(heading) && !isAside(heading, form) && !(registers(heading) && advertises(heading, form, cache))));
+
 // Several headings in a header beside the form are a site menu when all are links, or when the form has a registration title of its own
-// and they come with links or only name other pages. Any other header may be the title of the form.
+// and they only name other pages, or come with links and do not open with another purpose. Any other header may be the title of the form.
 function isMasthead(header, form, cache) {
   const titles = visibleTitles(header);
-  return titles.length > 1 && (titles.every(isLinked) || (memo(cache, 'registers', form, () => visibleTitles(form).some(registers)) &&
-    (!!header.querySelector('nav, a, [role="link"]') || titles.every((title) => negativeText(subject(title))))));
-}
-
-// The heading a form opens with, before its first field. Menus, asides, offers and step captions in the form do not open it.
-function openingTitle(form, cache) {
-  const first = visibleTitles(form).find((heading) => !heading.closest(NAV_FOOTER) && !isStepCaption(heading) && !isAside(heading, form) &&
-    !advertises(heading, form, cache));
-  return first && opens(first, form, cache) ? [first] : [];
+  const names = titles.map((title) => negativeText(subject(title)));
+  return titles.length > 1 && (titles.every(isLinked) || (openingTitles(form, cache).some(registers) &&
+    (!!header.querySelector(names[0] ? 'nav' : 'nav, a, [role="link"]') || names.every(Boolean))));
 }
 
 // A caption of the registrant's own data divides a registration instead of replacing its title.
@@ -66,19 +64,19 @@ function lastingTitles(headings, form) {
 }
 
 // The headings before or in the form, and those the page names it by. Any may speak against a registration, but only a title for one.
-function scopedHeadings(form) {
-  const cache = {};
+function scopedHeadings(form, page) {
+  const cache = { page };
   const leads = (heading) => {
-    if (!precedes(heading, form)) return false;
+    if (!precedes(heading, form, cache)) return false;
     const header = heading.closest(HEADER);
     return !(header && !header.contains(form) && memo(cache, 'masthead', header, () => isMasthead(header, form, cache)));
   };
   const named = (form.getAttribute('aria-labelledby') || '').split(/\s+/).map((id) => form.ownerDocument.getElementById(id))
     .filter((heading) => heading?.matches(HEADINGS) && !ineligibleReason(heading));
   const around = formHeadings(form, true, true, cache).filter((heading) => (form.contains(heading) || leads(heading)) && !ineligibleReason(heading));
-  const lasting = lastingTitles([...around.filter((heading) => !form.contains(heading)), ...openingTitle(form, cache)], form);
+  const lasting = lastingTitles([...around.filter((heading) => !form.contains(heading)), ...openingTitles(form, cache)], form);
   const titles = formHeadings(form, false, false, cache).filter((heading) => registers(heading) && !ineligibleReason(heading) &&
-    (form.contains(heading) ? !isAside(heading, form) : lasting.has(heading)) && !advertises(heading, form, cache));
+    (form.contains(heading) ? !isAside(heading, form) && opens(heading, form, cache) : lasting.has(heading)) && !advertises(heading, form, cache));
   const texts = (list) => [...new Set(list.map((heading) => normalized(heading.textContent)).filter(Boolean))];
   return { headings: texts([...around, ...named]), positiveHeadings: texts([...titles, ...named.filter(registers)]) };
 }
@@ -119,7 +117,7 @@ function adjacentHint(control) {
   return hints.length === 1 ? hints[0] : '';
 }
 
-function formContext(form, forms, doc) {
+function formContext(form, forms, doc, page) {
   const signals = passwordSignals(form);
   const controls = [...form.elements].filter((control) => ['input', 'select', 'textarea'].includes(control.localName));
   const reasons = new Map(controls.map((control) => [control, controlIneligibleReason(control)]));
@@ -130,25 +128,25 @@ function formContext(form, forms, doc) {
   const identityRoles = visible.map((control) => resolveRole(control).role);
   const identity = usernames.length > 0 || emails.length > 0 || identityRoles.includes('fullName') ||
     (identityRoles.includes('family') && identityRoles.includes('given'));
-  const { headings, positiveHeadings } = scopedHeadings(form);
+  const { headings, positiveHeadings } = scopedHeadings(form, page);
   const actionEvidence = formActions(form);
   const actions = actionEvidence.map((action) => action.text);
   const registrationActions = actionEvidence.filter((action) => action.kind === 'control').map((action) => action.text);
   const continuationActions = actionEvidence.filter((action) => action.kind === 'control' || action.text === '次へ進む').map((action) => action.text);
-  const title = normalized(doc.title);
+  const title = normalized(doc.title), pageSubject = captionSubject(title);
   const pathname = doc.location.pathname;
   const actionPath = formActionPath(form);
-  const registerAction = registrationActions.some((text) => registrationText(text) || /(?:^|\s|&)sign[ -]?up$/.test(text) || text === '登録');
+  const registerAction = registrationActions.some(isRegistrationAction);
   const nextAction = continuationActions.some((text) => /^(?:次へ(?:進む)?|next|continue|認証コードを(?:送る|送信))$/.test(text));
   const registrationHeading = positiveHeadings.length > 0;
   const purposes = headings.map(captionSubject);
-  const registrationTitle = registrationText(title) && !/(?:\blog[ -]?in\b|\bsign[ -]?in\b|ログイン)/.test(title);
+  const registrationTitle = registrationText(pageSubject) && !/(?:\blog[ -]?in\b|\bsign[ -]?in\b|ログイン)/.test(title);
   const credentialSetup = purposes.some((text) => /^(?:choose|set|enter)(?: (?:a|your))? new password\b/.test(text));
   const payment = controls.some((control) => !hiddenReason(control) && autocompleteTokens(control)?.some((token) => token.startsWith('cc-')));
-  const negative = signals.current || purposes.some(negativeText) || actions.some(negativeText) ||
+  const negative = signals.current || purposes.some(negativeText) || actions.some((text) => negativeText(captionSubject(text))) ||
     payment || (credentialSetup && !(registrationHeading && registerAction)) ||
     /(?:^|\/)(?:log[_-]?in|sign[_-]?in|checkout|payments?|reset[_-]?password|password[_-]?reset)(?:[/.]|$)|\/passwords?\/(?:reset|change)(?:[/.]|$)/i.test(actionPath) ||
-    (forms.length === 1 && !registrationText(title) && negativeText(title));
+    (forms.length === 1 && !registrationText(pageSubject) && negativeText(pageSubject));
   const passwords = controls.filter((control) => control.type === 'password');
   const paired = passwords.length === 2 && !confirmationPassword(passwords[0]) && confirmationPassword(passwords[1]);
   const unique = forms.length === 1;
@@ -176,7 +174,8 @@ function formContext(form, forms, doc) {
 
 export function signupContext(doc) {
   const forms = [...doc.forms].filter(applicableForm);
-  const contexts = forms.map((form) => formContext(form, forms, doc));
+  const page = forms.length > 1 ? readPage(doc) : {};
+  const contexts = forms.map((form) => formContext(form, forms, doc, page));
   const candidates = contexts.filter((context) => context.candidate);
   if (candidates.length > 1) return { ok: false, reason: 'ambiguous-forms' };
   if (!candidates.length) return { ok: false, reason: contexts.some((context) => passwordSignals(context.form).current) ? 'login-form' : 'no-signup-form' };
