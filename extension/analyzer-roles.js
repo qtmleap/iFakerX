@@ -1,4 +1,4 @@
-import { NECESSITY, PLACE, callTexts, captionSubject, formHeadings, hasFields, headingRank, hiddenReason, ineligibleReason, isBrand, isField, isPartCaption, isRegistrationCaption,
+import { NECESSITY, PLACE, callTexts, captionSubject, formHeadings, hasFields, headingRank, hiddenReason, ineligibleReason, isBrand, isData, isField, isPartCaption, isRegistrationCaption,
   isStepCaption, joined, labelledNames, legends, normalized, precedes, readPage, takesData } from './analyzer-headings.js';
 export { formHeadings, headingRank, hiddenReason, ineligibleReason };
 
@@ -86,7 +86,7 @@ const JP_FOR = '様?(?:の方|用)?';
 const JP_PARALLEL = '(?:配送情報|配送住所|請求情報|請求住所|電話番号|お?名前|氏名|メールアドレス)';
 // Data that the title says is not needed is not asked for. A waiver of only a part of it (建物名のみ不要) still asks for the rest.
 const JP_WAIVED = `(?!(?:・${JP_PARALLEL})?(?:のご?(?:入力|登録))?[はの]?不要)`;
-const JP_ALWAYS = new RegExp(`${JP_DESTINATION}|${JP_DATA}${JP_WAIVED}|(?:${JP_KIN})様?の?(?:ご?(?:連絡先|住所|情報)|お?(?:氏名|名前|電話(?:番号)?)|メール(?:アドレス)?)${JP_WAIVED}|` +
+const JP_ALWAYS = new RegExp(`${JP_DESTINATION}|${JP_DATA}${JP_WAIVED}|(?:${JP_KIN})様?の?(?:ご?(?:連絡先|住所|(?:基本|個人|会員|登録|ユーザー?|アカウント|ログイン)?情報)|プロフィール|生年月日|パスワード|お?(?:氏名|名前|電話(?:番号)?)|メール(?:アドレス)?)${JP_WAIVED}|` +
   `(?:[([【/:]|[-–—])[おご]?(?:${JP_KIN})${JP_FOR}(?=[)\\]】]|$)`);
 // Whose data a field asks for. These only count as a scope: a registration title may mention them for other reasons.
 const OTHER_PARTY = new RegExp(`${JP_DESTINATION}|${JP_DATA}|${JP_KIN}`);
@@ -94,7 +94,8 @@ const PARTY = '(?:shipping|billing|delivery|recipient)';
 const RELATIVE = '(?:(?:legal )?guardian|parent|child(?:ren)?|spouse)';
 const ANYONE = `(?:${PARTY}|${RELATIVE})`;
 const DETERMINERS = '(?:(?:an?|the|your|my|new|another) )*';
-const OWNED = `\\b${ANYONE}(?:['’]?s)? ${PARTY_NOUN}\\b|\\bemergency[- ]contacts?\\b`;
+const WARD = '(?:child(?:ren)?|guardian|spouse)';
+const OWNED = `\\b${ANYONE}(?:['’]?s)? ${PARTY_NOUN}\\b|\\b${WARD}(?:['’]?s)? (?:profile|account|birth(?:day|date)?(?! cent)|date of birth)\\b|\\bemergency[- ]contacts?\\b`;
 // Stated ownership, which a registration title does not override: any possessive, or a party that ends it after a delimiter.
 const OWNED_PHRASE = new RegExp(`${OWNED}|\\b${ANYONE}['’]s\\b|[-–—:(/] ?${ANYONE}s?(?: ?(?:and|or|&|/) ?${ANYONE}s?)?[ *]*(?:[()]|$)`);
 // A possessive with what belongs to its owner, which speaks of someone else wherever a registration names it.
@@ -109,8 +110,8 @@ const PARTY_PHRASE = new RegExp(`^(?:(?:your|the) )?${ANYONE}\\b|^register ${DET
   `${OWNED}|(?:\\b(?:of|for)\\b|[(\\[【/:]|[-–—])\\s*(?:(?:your|the|an?)\\s+)?${RELATIVE}(?:['’]?s)?\\b`);
 const PARTY_ATTRIBUTE = new RegExp(`(?:^|[^a-z0-9])(?:${PARTY}|guardian|parent|spouse|emergency|(?:ship|bill|child)(?:[^a-z0-9]|to))`);
 
-// A caption of nothing but relatives or a recipient, which no description of an offer is.
-const KIN = `(?:(?:legal)?guardian|parent|child(?:ren)?|spouse|recipient)s?(?:['’]s?)?|[おご]?(?:${JP_KIN})${JP_FOR}`;
+// A caption of nothing but relatives, a recipient, shipping or billing, which no description of an offer is.
+const KIN = `(?:(?:legal)?guardian|parent|child(?:ren)?|spouse|recipient|shipping|billing|delivery)s?(?:['’]s?)?|[おご]?(?:${JP_KIN})${JP_FOR}`;
 const PARTY_ALONE = new RegExp(`^(?:your|the)?(?:${KIN})(?:(?:and|or|または|もしくは|及び|[/&・,、とか])(?:${KIN}))*$`);
 
 function namesOtherParty(text) {
@@ -119,7 +120,6 @@ function namesOtherParty(text) {
 }
 // A registration of someone else, in a heading, a page title or a submit button.
 // A parent may register for themselves, so only what a registration is of or for counts, or the party that ends its caption.
-const WARD = '(?:child(?:ren)?|guardian|spouse)';
 const REGISTERS_PARTY = new RegExp(`^(?:register|enroll?|sign[ -]?up) ${DETERMINERS}(?!parent account)(?:${ANYONE}|emergency contact)\\b(?! portal)|` +
   `^${WARD} registration\\b|^create ${DETERMINERS}${WARD}(?:['’]?s)? account\\b|` +
   `^(?:regist(?:er|ration)|enroll?|sign[ -]?up|create ${DETERMINERS}(?:free )?account) (?:of|for) (?:(?:the )?${WARD}\\b(?!['’])|(?:(?:an?|your|my|new|another) )+${WARD}\\b)(?! (?:portal|care))|` +
@@ -151,7 +151,7 @@ function headingParts(form) {
   const grouped = legends(form, cache.page).some(titlesOtherParty);
   if (grouped || !headings.some((heading) => callTexts(heading).some(titlesOtherParty))) return { cache, grouped, parts: [] };
   const titles = new Set(formHeadings(form, false, true, cache));
-  const fields = [...form.elements].filter(isField);
+  const fields = [...form.elements].filter((control) => isField(control) && isData(control));
   const parts = headings.map((heading, index) => {
     let block = ineligibleReason(heading) ? null : heading.parentElement;
     while (block && !(form.contains(block) ? hasFields : takesData)(block, cache)) block = block.parentElement;

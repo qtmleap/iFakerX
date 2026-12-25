@@ -1,5 +1,6 @@
-import { CONTROLS, HEADINGS, NAV_FOOTER, NOTE, PART_CAPTION, advertises, applicableForm, callTexts, captionSubject, formHeadings, hiddenReason, imagesOf, ineligibleReason, isAside, isData, isField,
-  isIdleNote, isLinked, isRegistrationAction, isStepCaption, isTitle, joined, labelledNames, lastingTitles, legends, memo, normalized, opens, precedes, readPage, registers, registrationText } from './analyzer-headings.js';
+import { CHANGE, CHANGES, CONTROLS, HEADINGS, JP_CHANGE, NAV_FOOTER, NOTE, PART_CAPTION, advertises, applicableForm, callTexts, captionSubject, formHeadings, hiddenReason, imagesOf, ineligibleReason, isAside, isData, isField,
+  isIdleNote, isLinked, isRegistrationAction, isStepCaption, isTitle, joined, labelledNames, lastingTitles, legends, memo, normalized, opens, precedes, readPage, registers, registrationText,
+  withoutNecessity } from './analyzer-headings.js';
 import { autocompleteTokens, controlIneligibleReason, isScoped, labelTexts, registersOther, resolveRole, tails, textKey } from './analyzer-roles.js';
 import { controlFits, hintConstraint } from './analyzer-values.js';
 
@@ -16,14 +17,10 @@ export function passwordSignals(form) {
   return { current, marked, fresh: marked.filter((el) => !isScoped(el)) };
 }
 
-// What is done to login data or an account that exists. An advice not to forget it is no recovery.
-const JP_CHANGE = '変更|編集|更新|再[設発登作通取]|リセット|忘れ(?!な|ず)|削除|解除|退会';
-const CHANGE = '(?:reset|chang|updat|edit|recover|forgot|delet)';
-const CHANGES = new RegExp(`${JP_CHANGE}|\\b${CHANGE}|^(?:settings|preferences|security)$`);
 const NEGATIVE = new RegExp('^(?:(?:log|sign)[ -]?in\\b(?! (?:details|info|credentials|id\\b)(?!.*\\b' + CHANGE + '))|ログイン(?! ?(?:情報|id|用|パスワード)(?!.*(?:' + JP_CHANGE + ')))|' +
   '(?:reset|change|update|edit|recover|forgot(?:ten)?)(?: (?!password)[\\w-]+){0,3} (?:password\\b|(?:log|sign)[ -]?in (?:details|info|credentials|id\\b))|create (?:a |your )?new password\\b|password (?:reset|recovery|change)\\b|' +
   '(?:新しい|(?:メールアドレス|id)[・と/])?パスワード[のを]?(?:再[設発登作通取]|変更|リセット|お?忘れ(?!な|ず))|新しいパスワード[のを](?:設定|入力|登録)|お?支払[いう]|決済|購入手続き|checkout\\b|payment\\b|pay now\\b|' +
-  'account (?:settings|preferences|security)\\b|(?:edit|update|manage|delete)(?: (?:your|my))? (?:account|profile)\\b|(?:アカウント|会員|メンバー|ユーザー?|プロフィール)(?:登録)?(?:情報|内容)?(?:の?設定|[のを]?(?:編集|変更|更新|削除))|' +
+  '(?:(?:your|my) )?account (?:settings|preferences|security)\\b|security settings\\b|(?:edit|update|manage|delete|recover)(?: (?:your|my))? (?:account|profile)\\b|(?:アカウント|会員|メンバー|ユーザー?|プロフィール)(?:登録)?(?:情報|内容)?(?:の?設定|[のを]?(?:編集|変更|更新|削除))|(?:アカウント|会員)の?退会|' +
   'ご?(?:登録|お客様|個人)(?:情報|内容)[のを]?ご?(?:編集|変更|更新)|退会の?お?手続)');
 
 // Expects a caption without its step number. A note behind the first words only counts when it speaks of a change: with these words, by itself, or
@@ -32,11 +29,13 @@ function negativeText(text) {
   const notes = [];
   const whole = text.replace(NOTE, (_, inner, behind) => {
     const note = captionSubject(inner ?? behind);
+    // To set up login data is part of a registration, but not to set up an account.
+    if (note === '設定') return note;
     if (!CHANGES.test(note) || isIdleNote(note)) return '';
     notes.push(note);
     return ` ${note} `;
   });
-  const caption = joined(text.replace(NOTE, '')).replace(/[ *:]+$/, '');
+  const caption = withoutNecessity(joined(text.replace(NOTE, '')));
   return [whole, ...notes.filter((note) => !/^(?:(?:log|sign)[ -]?in (?:to|and|or)|ログイン[し後])/.test(note))].some((part) => NEGATIVE.test(joined(part))) ||
     (notes.length > 0 && (PART_CAPTION.test(caption) || /^(?:(?:your|my) )?(?:account|password|profile|アカウント|パスワード|プロフィール)$/.test(caption)));
 }
