@@ -83,8 +83,11 @@ function autocompleteRole(el) {
 // Whose data a field asks for. These only count as a scope: a registration title may mention them for other reasons.
 const OTHER_PARTY = /配送(?:先|情報|住所)|届け?先|送付先|送り先|請求(?:先|情報|住所)|受取人|子供|子ども|子様|子さま|子さん|家族|保護者|勤務先/;
 const PARTY = '(?:shipping|billing|delivery|recipient)';
-const PARTY_PHRASE = new RegExp(`^(?:(?:your|the) )?(?:${PARTY}|guardian|child)\\b|\\b${PARTY}[^a-z]*$|` +
-  `\\b${PARTY}(?:'s)? (?:address|details|info|information|contact|name|first|last|e-?mail|phone|postal|zip|city)\\b`);
+const RELATIVE = "(?:parent|guardian|child(?:ren)?|spouse|emergency(?: contact)?)(?:['’]?s)?";
+// The last branch is a bracketed or trailing note naming a relative: `(parent or guardian)`, not `(used in an emergency)`.
+const PARTY_PHRASE = new RegExp(`^(?:(?:your|the) )?(?:${PARTY}|guardian|child|emergency contact)\\b|\\b${PARTY}[^a-z]*$|` +
+  `\\b(?:${PARTY}|guardian|parent|child|spouse)(?:['’]s)? (?:address|details|info|information|contact|name|first|last|e-?mail|phone|postal|zip|city)\\b|` +
+  `(?:[(\\[【/]| [-–—]) ?(?:(?:your|the|an?) )?${RELATIVE}(?: ?(?:or|and|[/&]) ?${RELATIVE})*(?: ?[)\\]】,]|[^a-z]*$)`);
 const PARTY_ATTRIBUTE = new RegExp(`(?:^|[^a-z0-9])(?:${PARTY}|guardian|(?:ship|bill|child)(?:[^a-z0-9]|to))`);
 const REGISTRATION_TITLE = /会員登録|新規登録|sign ?up|create (?:an? |your )?account|registration/;
 const HEADINGS = 'h1, h2, h3, h4, h5, h6, [role=heading]';
@@ -182,8 +185,10 @@ const isTextInput = (el) => el.localName === 'input' && el.type === 'text';
 // A text control whose label asks for an email address is one, whatever its tokens and name say.
 export const isEmailText = (el) => isTextInput(el) && settledLabels(el).some(isEmailLabel);
 
-export const CODE_TEXT = /verification|verify|otp|code|確認(?:コード|番号)|認証(?:コード|番号)/;
-export const USERNAME_TEXT = /user ?name|user ?id|ユーザー? ?(?:名|id)/;
+export const CODE_TEXT = /verification|verify|otp|code|確認(?:コード|番号)|認証(?:コード|番号)|ワンタイムパスワード/;
+const USER_NAME = /user ?name|user ?id|ユーザー? ?(?:名|id)/;
+// A login ID is another identity too, but `ログインID（メールアドレス）` still asks for the address.
+export const USERNAME_TEXT = new RegExp(`${USER_NAME.source}|login ?id|ログイン ?id`);
 export const ALTERNATIVE_TEXT = /\bor\b|\/|または|もしくは/;
 export const unmarked = (text) => text.replace(NECESSITY, ' ').replace(/^[\s*※:・]+/, '');
 
@@ -196,7 +201,7 @@ const withoutPurpose = (text) => unmarked(text).replace(PURPOSE_NOTE,
 function mentionsEmail(el) {
   const texts = labelTexts(el).map((text) => text.normalize('NFKC').toLowerCase().replace(/\s+/g, ' '));
   return isTextInput(el) && texts.some((text) => /e-?mail|メール/.test(text)) &&
-    !texts.some((text) => CODE_TEXT.test(text) || USERNAME_TEXT.test(withoutPurpose(text)));
+    !texts.some((text) => CODE_TEXT.test(text) || USER_NAME.test(withoutPurpose(text)));
 }
 
 function birthdayRole(el) {

@@ -298,9 +298,30 @@ test('a declared email control may carry notes after its heading', async context
 });
 
 test('a declared email control asking for a code or offering a username is left alone', async context => {
-  for (const label of ['Email verification code', 'Email OTP', 'Email or username', 'メールアドレス または ユーザー名']) for (const attributes of DECLARED) {
+  for (const label of ['Email verification code', 'Email OTP', 'Email or username', 'メールアドレス または ユーザー名',
+    'Email or login ID', 'メールアドレス または ログインID', 'メールアドレス（ワンタイムパスワード）']) for (const attributes of DECLARED) {
     const run = await open(context, experiment, page(declared(label, attributes) + NAME + PASSWORD));
     assert.deepEqual([run.confirmations, run.value('email'), run.asked.includes('selected-fill')], [[ORDINARY], '', false], `${label} ${attributes}`);
+  }
+});
+
+const FOREIGN = ['Email (guardian)', 'Email address (parent or guardian)', 'Email (child)', 'Email (Parent/Guardian)', 'Email - Spouse',
+  'Email (emergency contact) *', "Parent's email", 'Emergency contact email'];
+
+test('a declared email of a relative or another party is left alone, next to the registrant\'s too', async context => {
+  for (const label of FOREIGN) for (const attributes of DECLARED) {
+    const other = `<label for=other>${label}</label><input id=other ${attributes}>`;
+    const alone = await open(context, experiment, page(declared(label, attributes) + NAME + PASSWORD));
+    assert.deepEqual([alone.confirmations, alone.value('email'), alone.asked.includes('selected-fill')], [[ORDINARY], '', false], `${label} ${attributes}`);
+    const both = await open(context, experiment, page(declared('Email', attributes) + other + PASSWORD));
+    assert.deepEqual([both.confirmations, both.value('email'), both.value('other')], [[DISCLOSED.en], ALIAS, ''], `${label} ${attributes}`);
+  }
+});
+
+test('a note about an emergency or a relative in passing does not make the address foreign', async context => {
+  for (const label of ['Email (used in an emergency)', 'Email (for emergency notifications)', 'Email (we never share it with your parents)']) {
+    const run = await open(context, experiment, page(declared(label, DECLARED[0]) + PASSWORD));
+    assert.deepEqual([run.confirmations, run.value('email')], [[DISCLOSED.en], ALIAS], label);
   }
 });
 
