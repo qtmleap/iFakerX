@@ -285,4 +285,8 @@ test('date and number inputs: a value off the step is not written', () => {
   for (const year of ['min=1900 step=5', 'step=any', 'step=0', 'min=1990 step=0.1', 'min=1989.7 step=0.1']) {
     assert.equal(run(parts(year)).read('y'), '1990', year);
   }
+  const dateBase = run(single('value=1990-01-01 step=7'), { prepare: document => { document.getElementById('a').value = ''; } });
+  assert.deepEqual([dateBase.read('a'), dateBase.reasons.a], ['', 'incompatible']);
+  const numBase = run(parts('value=1901 step=5'), { prepare: document => { document.getElementById('y').value = ''; } });
+  assert.deepEqual([numBase.all('y', 'm', 'd'), numBase.reasons.y], [['', '', ''], 'incompatible']);
 });
