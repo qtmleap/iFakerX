@@ -53,7 +53,7 @@ export const STATE_SCENARIOS = [
     html: BASIC_FORM, options: { fillPassword: true },
     arrange: (doc) => doc.getElementById('given').addEventListener('change', () => { doc.getElementById('family').value = ''; }),
     expect: {
-      scan: { ok: true, roles: ['family', 'given', 'newPassword', 'username'] }, fill: STALE, filled: ['family', 'given'],
+      scan: { ok: true, roles: ['family', 'given', 'newPassword', 'username'] }, fill: STALE, filled: ['given'],
       values: { family: '', given: '太郎', username: '', password: '' },
     },
   },

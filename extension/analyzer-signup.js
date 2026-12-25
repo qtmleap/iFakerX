@@ -92,7 +92,7 @@ function formContext(form, forms, doc) {
   const visible = controls.filter((control) => !reasons.get(control));
   const usernames = visible.filter((control) => controlFits(control, 'username') && resolveRole(control).role === 'username');
   const emails = visible.filter((control) => control.type === 'email' || autocompleteTokens(control)?.includes('email') ||
-    labelTexts(control).some((text) => /^(?:email(?: address)?|メールアドレス)(?:[ (（]|$)/i.test(String(text).trim())));
+    resolveRole(control).emailLabel);
   const identityRoles = visible.map((control) => resolveRole(control).role);
   const identity = usernames.length > 0 || emails.length > 0 || identityRoles.includes('fullName') ||
     (identityRoles.includes('family') && identityRoles.includes('given'));
