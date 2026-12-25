@@ -85,13 +85,13 @@ func exerciseConflict(reloadBeforeConfirm: Bool) throws {
     var setup = HmeSetupState(revision: pinned)
     setup.receive("mine@icloud.com")
     setup.requestUse(canAdd: true)
-    let newer = try store.replaceSelectedAddress("newer@icloud.com", expectedRevision: pinned)
+    let newer = try store.replaceSelectedAddress("newer@icloud.com", expectedRevision: pinned.catalog)
     if reloadBeforeConfirm { model.reload() }
     require(setup.expectedRevision == pinned, "A background change must not move an open setup")
     require(!confirm(&setup, model), "A changed catalog refuses the save")
     require(try store.readCatalog() == newer, "A refused save keeps the newer address")
     require(model.catalogErrorCode == "settings-changed", "The conflict is reported")
-    require(setup.candidate == nil && !setup.confirming && setup.attempt == 1 && setup.expectedRevision == newer.revision, "A conflict restarts on the current revision")
+    require(setup.candidate == nil && !setup.confirming && setup.attempt == 1 && setup.expectedRevision?.catalog == newer.revision, "A conflict restarts on the current revision")
     setup.receive("mine@icloud.com")
     setup.requestUse(canAdd: true)
     require(confirm(&setup, model) && model.selectedAddress == "mine@icloud.com" && model.catalogErrorCode == nil, "The next explicit confirmation succeeds")
@@ -209,6 +209,33 @@ func exerciseExternalDisable() throws {
     require(confirm(&crossed, model) && model.selectedAddress == "crossed@icloud.com", "The next explicit confirmation succeeds")
 }
 
+/// A reload after an external OFF and ON again must not let the open setup adopt the new settings revision.
+@MainActor
+func exerciseToggleCycleThenReload() throws {
+    let (store, model) = try fixture("toggle-reload")
+    let directory = root.appendingPathComponent("toggle-reload")
+    let writer = NativeHmeStore(directory: directory)
+    let file = directory.appendingPathComponent("hme-catalog.v1.json")
+    let before = try Data(contentsOf: file)
+    let pinned = model.setupRevision!
+    var setup = HmeSetupState(revision: pinned)
+    setup.receive("cycled@icloud.com")
+    setup.requestUse(canAdd: model.canAddAddress)
+    let off = try writer.setEnabled(false, expectedRevision: writer.readPreferences().revision)
+    _ = try writer.setEnabled(true, expectedRevision: off.revision)
+    model.reload()
+    require(model.canAddAddress && model.setupRevision?.catalog == pinned.catalog && model.setupRevision?.preferences != pinned.preferences, "Only the settings revision moved")
+    require(setup.expectedRevision == pinned, "A reload must not move an open setup")
+    require(!confirm(&setup, model), "A setup from before the toggle cycle cannot save after a reload")
+    require(model.catalogErrorCode == "settings-changed", "The toggle cycle is reported")
+    require(try Data(contentsOf: file) == before, "The refused save leaves the catalog file byte for byte")
+    require(setup.candidate == nil && !setup.confirming && setup.attempt == 1 && setup.expectedRevision == model.setupRevision, "The setup restarts on fresh revisions")
+    setup.receive("cycled@icloud.com")
+    setup.requestUse(canAdd: model.canAddAddress)
+    require(confirm(&setup, model) && model.catalogErrorCode == nil, "A confirmation on fresh revisions saves")
+    require(try store.readCatalog().selectedAddress == "cycled@icloud.com", "The confirmed address is stored")
+}
+
 try MainActor.assumeIsolated {
     try exerciseSetup()
     try exerciseConflict(reloadBeforeConfirm: false)
@@ -217,5 +244,6 @@ try MainActor.assumeIsolated {
     try exerciseAvailabilityRestored()
     try exerciseReplacement()
     try exerciseExternalDisable()
+    try exerciseToggleCycleThenReload()
 }
 print("Native HME setup checks passed")

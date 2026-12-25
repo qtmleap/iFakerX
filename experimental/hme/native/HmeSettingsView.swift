@@ -29,7 +29,10 @@ final class HmeSettingsModel: ObservableObject {
     @Published private(set) var catalogErrorCode: String?
     var selectedAddress: String? { entries.first { $0.id == selectedId }?.address }
     var canAddAddress: Bool { enabled && canEdit && catalogRevision != nil }
-    var setupRevision: String? { canAddAddress ? catalogRevision : nil }
+    var setupRevision: HmeSetupRevision? {
+        guard canAddAddress, let catalogRevision, let revision else { return nil }
+        return HmeSetupRevision(catalog: catalogRevision, preferences: revision)
+    }
     private var revision: String?
     private var catalogRevision: String?
     private let store: NativeHmeStore
@@ -78,13 +81,16 @@ final class HmeSettingsModel: ObservableObject {
         reloadPreferences()
     }
 
-    func addAndSelect(_ address: String, expectedRevision: String? = nil) -> Bool {
+    func addAndSelect(_ address: String, expectedRevision: HmeSetupRevision? = nil) -> Bool {
         guard canAddAddress, let catalogRevision, let revision else { return false }
-        if let expectedRevision, expectedRevision != catalogRevision {
+        let current = HmeSetupRevision(catalog: catalogRevision, preferences: revision)
+        let pinned = expectedRevision ?? current
+        // A reload may have refreshed the model while the setup stayed open.
+        guard pinned == current else {
             catalogErrorCode = "settings-changed"
             return false
         }
-        if apply({ try store.replaceSelectedAddress(address, expectedRevision: catalogRevision, expectedPreferencesRevision: revision) }) { return true }
+        if apply({ try store.replaceSelectedAddress(address, expectedRevision: pinned.catalog, expectedPreferencesRevision: pinned.preferences) }) { return true }
         if catalogErrorCode != "invalid-address" { refreshAfterFailure() }
         return false
     }

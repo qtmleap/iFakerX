@@ -109,6 +109,11 @@ jobs:
           python3 -m unittest discover -s scripts -p 'test_phone_data.py'
           python3 scripts/prepare-phone-data.py --check --allow-expired
 
+      - name: SwiftLint
+        run: |
+          command -v swiftlint >/dev/null || brew install swiftlint
+          swiftlint lint --strict
+
       - name: Unit tests
         run: |
           mkdir -p artifacts
