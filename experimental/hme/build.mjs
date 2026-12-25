@@ -69,7 +69,7 @@ export function buildHmeScripts({ profile = { kind: 'permission-scoped-https' },
   if (!fsSync.readFileSync(path.join(repositoryRoot, 'extension/build.js')).equals(fsSync.readFileSync(path.join(defaultRoot, 'extension/build.js')))) throw new Error('Unknown standard builder source');
   const background = replaceOnce(buildBackgroundScript({ profile }), 'background.installBackground();',
     `const hmeRuntime = ${browserModule('experimental/hme/selected-background.js', repositoryRoot)};\nhmeRuntime.installHmeBackground({browserApi: globalThis.browser, installStandard: browserApi => background.installBackground({browserApi, profile: locationProfile.PROFILE})});`);
-  const anchor = 'Promise.resolve(page.installPage({ document, browserApi: globalThis.browser, isAllowedLocation, createSession: session.createPageSession,\n  loadFeatures })).catch(() => {});';
+  const anchor = 'Promise.resolve(page.installPage({ document, browserApi: globalThis.browser, isAllowedLocation, createSession: session.createPageSession,\nloadFeatures })).catch(() => {});';
   // The standard and HME parts share one copy of the stateless role module, which keeps the page script within its budget.
   const standard = buildInlineScript({ profile });
   const [start, end] = ['const analyzerRoles = ', 'const analyzerSplit = '].map(marker => standard.indexOf(marker));
