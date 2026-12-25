@@ -20,14 +20,15 @@ export function passwordSignals(form) {
 const NEGATIVE = new RegExp('^(?:(?:log|sign)[ -]?in\\b(?! (?:details|info|credentials|id\\b)(?!.*\\b' + CHANGE + '))|ログイン(?! ?(?:情報|id|用|パスワード)(?!.*(?:' + JP_CHANGE + ')))|' +
   '(?:reset|change|update|edit|recover|forgot(?:ten)?)(?: (?!password)[\\w-]+){0,3} (?:password\\b|(?:log|sign)[ -]?in (?:details|info|credentials|id\\b))|create (?:a |your )?new password\\b|password (?:reset|recovery|change)\\b|' +
   '(?:新しい|(?:メールアドレス|id)[・と/])?パスワード[のを]?(?:再[設発登作通取]|変更|リセット|お?忘れ(?!な|ず))|新しいパスワード[のを](?:設定|入力|登録)|お?支払[いう]|決済|購入手続き|checkout\\b|payment\\b|pay now\\b|' +
-  '(?:(?:your|my) )?account (?:settings|preferences|security)\\b|security settings\\b|(?:edit|update|manage|delete|recover)(?: (?:your|my))? (?:account|profile)\\b|(?:アカウント|会員|メンバー|ユーザー?|プロフィール)(?:登録)?(?:情報|内容)?(?:の?設定|[のを]?(?:編集|変更|更新|削除))|(?:アカウント|会員)の?退会|' +
+  '(?:(?:your|my) )?account (?:settings|preferences|security|recovery)\\b|security settings\\b|(?:edit|update|manage|delete|recover)(?: (?:your|my))? (?:account|profile)\\b|(?:アカウント|会員|メンバー|ユーザー?|プロフィール)(?:登録)?(?:情報|内容)?(?:の?設定|[のを]?(?:編集|変更|更新|削除|復旧(?!用)))|(?:アカウント|会員)の?退会|' +
   'ご?(?:登録|お客様|個人)(?:情報|内容)[のを]?ご?(?:編集|変更|更新)|退会の?お?手続)');
 
-// Expects a caption without its step number. A note behind the first words only counts when it speaks of a change: with these words, by itself, or
-// on the account or the data they name. A login before something else, as `log in to update`, is none.
+// Expects a caption without its step number. A badge before it, as `(Required)`, says nothing. A note beside the first words only counts when it
+// speaks of a change: with these words, by itself, or on the account or the data they name. A login before something else, as `log in to update`, is none.
 function negativeText(text) {
   const notes = [];
-  const whole = text.replace(NOTE, (_, inner, behind) => {
+  const badged = ` ${text}`, bare = (part) => captionSubject(joined(part).replace(/^[ *※]*(?:必須|任意|required|optional)[ :]*/, ''));
+  const whole = badged.replace(NOTE, (_, inner, behind) => {
     const note = captionSubject(inner ?? behind);
     // To set up login data is part of a registration, but not to set up an account.
     if (note === '設定') return note;
@@ -35,8 +36,8 @@ function negativeText(text) {
     notes.push(note);
     return ` ${note} `;
   });
-  const caption = withoutNecessity(joined(text.replace(NOTE, '')));
-  return [whole, ...notes.filter((note) => !/^(?:(?:log|sign)[ -]?in (?:to|and|or)|ログイン[し後])/.test(note))].some((part) => NEGATIVE.test(joined(part))) ||
+  const caption = bare(withoutNecessity(joined(badged.replace(NOTE, ''))));
+  return [whole, ...notes.filter((note) => !/^(?:(?:log|sign)[ -]?in (?:to|and|or)|ログイン[し後])/.test(note))].some((part) => NEGATIVE.test(bare(part))) ||
     (notes.length > 0 && (PART_CAPTION.test(caption) || /^(?:(?:your|my) )?(?:account|password|profile|アカウント|パスワード|プロフィール)$/.test(caption)));
 }
 

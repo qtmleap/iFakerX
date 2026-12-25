@@ -41,24 +41,32 @@ export const joined = (text) => normalized(text).replace(/([ぁ-ヿ一-鿿]) (?=
 // A note behind the first words of a caption, in brackets or after a mark.
 export const NOTE = /(?!^)(?:[([【]([^)\]】]*)[)\]】]?|※(.*))/g;
 // What is done to login data or an account that exists. An advice not to forget it is no recovery.
-export const JP_CHANGE = '変更|編集|更新|再[設発登作通取]|リセット|忘れ(?!な|ず)|削除|解除|退会';
+export const JP_CHANGE = '変更|編集|更新|再[設発登作通取]|復旧(?!用)|リセット|忘れ(?!な|ず)|削除|解除|退会';
 export const CHANGE = '(?:reset|chang|updat|edit|recover|forgot|delet)';
-export const CHANGES = new RegExp(`${JP_CHANGE}|\\b${CHANGE}|^(?:(?:account |security )*settings|preferences|security)$`);
+export const CHANGES = new RegExp(`${JP_CHANGE}|(?:アカウント|会員|プロフィール)(?:情報)?の?設定|\\b(?:${CHANGE}|manage\\b)|^(?:(?:your|my) )?(?:(?:account|security) )*(?:settings|preferences|security)[.!]?$`);
 // A note that something cannot be changed, or that news are sent, offers no change.
 const NO_CHANGE = /(?:変更|編集|更新)(?:は?不可|.{0,5}(?:でき|出来)ません)|\bcan(?:not| not|['’]t) be (?:changed|edited|updated|modified)\b|\b(?:for|send|get|receive|e-?mail|order|news)(?: (?!password|log|sign)\w+){0,2} updates\b(?! (?:to|of)\b)/g;
 // One about what the data serves, about later or about a change elsewhere asks for nothing, unless it offers a change on this page. Who forgot
 // something is here to recover it.
 const SERVES = /[にで](?:使用|使い|利用|必要)[^のな]*$|定期的に|^used\b/;
-const LATER = /(?:後|あと)(?:から|で)|登録後|\blater\b|\bafter (?:sign|regist)/;
+const LATER = /(?:後|あと)(?:から|で)|登録後(?!の[^はがも可]*$)|\blater\b|\bafter (?:sign|regist)/;
 const ELSEWHERE = /いつでも|\balways\b|any ?time|マイページ(?:から|で|に)|(?:合わ?せ|連絡|知らせ)(?:$|[、。]|くだ|下さ|から|へ|フォーム|窓口)|\b(?:in|from|via) (?:(?:your|the|my) )?(?:\w+ )?(?:account|profile|settings|dashboard)\b|\bcontact (?:us|support)\b/;
 const NOW = /今すぐ|この(?:ページ|画面|フォーム)|\b(?:now|this (?:page|form|screen))\b/;
 const HERE = /こちら|ここ|下記|以下(?:の|から)|\b(?:here|below)\b/;
-const RECOVERS = /再[設発]|リセット|忘れ(?!な|ず)|\b(?:reset|recover|forgot)/;
+const RECOVERS = /再[設発]|復旧|リセット|忘れ(?!な|ず)|\b(?:reset|recover|forgot)/;
+// Where a note goes on to something else. A condition or topic before a comma belongs to what follows.
+const CLAUSE = /[.!?;。]|(?<!は|場合|際|時|後|とき|方)、|,? (?:and )?(?:then|always (?:use|choose|keep)|(?<=and )(?:sign|log)[ -]?in)\b/;
+const DEMANDS = /^ ?(?:please )?(?:change|update|edit|delete) (?:your|the|my|password|account|log|sign)|[のを](?:変更|編集|更新|削除)(?:する|し|して(?:ください|下さい)?)?$/;
+const isIdle = (text) => SERVES.test(text) || (!/忘れ(?!な|ず)|\bforgot/.test(text) && (LATER.test(text) || ELSEWHERE.test(text)));
+// No caption is longer than this, and to look for its ends would take long.
+const CAPTION_LENGTH = 512;
 export function isIdleNote(note) {
+  if (note.length > CAPTION_LENGTH) return false;
   const rest = note.replace(NO_CHANGE, '');
   if (!CHANGES.test(rest)) { if (rest !== note) return true; }
-  else if (NOW.test(rest) || (HERE.test(rest) && (RECOVERS.test(rest) || !LATER.test(rest)))) return false;
-  return SERVES.test(rest) || (!/忘れ(?!な|ず)|\bforgot/.test(rest) && (LATER.test(rest) || ELSEWHERE.test(rest)));
+  else if (NOW.test(rest) || (HERE.test(rest) && (RECOVERS.test(rest) || !LATER.test(rest))) ||
+    rest.split(CLAUSE).some((part) => (RECOVERS.test(part) || DEMANDS.test(part) || (CHANGES.test(part) && HERE.test(part))) && !isIdle(part))) return false;
+  return isIdle(rest);
 }
 export const captionSubject = (text) => normalized(text).replace(CAPTION_PREFIX, '');
 export const registrationText = (text) => REGISTRATION.test(text) && !NO_ACCOUNT.test(text) && !REGISTERS_OTHER.test(text.replace(OWN_OR_OFFERED, ''));
@@ -113,11 +121,17 @@ export const headingRank = (heading) => Number(/^\s*(\d+)\s*$/.exec(heading.getA
   Number(/^h([1-6])$/.exec(heading.localName)?.[1] || 2);
 
 // The name or logo of a site, which often tells what it sells: a top heading outside the form that is a link to a page or has no words of its own.
-// It must state an owner. One without words over the data of the form in its section titles that instead, unless it is a link.
+// It must state an owner. One without words over the data of the form in its section titles that instead, unless it is a link or a registration
+// heading follows, and one that names the form is no logo. A link beside what the heading shows, such as one for help, makes none.
 const PAGE_LINK = 'a[href]:not([href^="#"])';
-export const isBrand = (heading, form) => headingRank(heading) === 1 && !form.contains(heading) && (!!heading.closest(PAGE_LINK) ||
-  [...heading.querySelectorAll(PAGE_LINK)].some((link) => normalized(link.textContent) === normalized(heading.textContent)) ||
-  (!hasWords(heading.textContent) && ![...form.elements].some((control) => heading.closest(SECTION)?.contains(control) && isField(control) && isData(control))));
+export function isBrand(heading, form) {
+  if (headingRank(heading) !== 1 || form.contains(heading) || labelledNames(form, (node) => node).includes(heading)) return false;
+  const words = hasWords(heading.textContent), links = [...heading.querySelectorAll(PAGE_LINK)], section = heading.closest(SECTION);
+  const shown = (node) => words ? normalized(node.textContent) : node.querySelectorAll('img, svg').length;
+  const isTitledBy = (other) => precedes(heading, other) && opens(other, form, {}) && registers(other) && !ineligibleReason(other) && (other.closest('form') ?? other.closest(SECTION)).contains(form);
+  return !!heading.closest(PAGE_LINK) || links.some((link) => shown(link) === shown(heading)) || (!words && !links.length &&
+    (![...form.elements].some((control) => section?.contains(control) && isField(control) && isData(control)) || headingsIn(section).some(isTitledBy)));
+}
 
 function topHeadings(headings) {
   const ranks = headings.map(headingRank);
@@ -142,7 +156,7 @@ function beside(node, selector, form) {
 }
 
 // The outermost block around the node that does not hold the form, or null for a node directly in an ancestor of the form.
-function blockBeside(node, form) {
+export function blockBeside(node, form) {
   let block = node.parentElement;
   if (block.contains(form)) return null;
   while (!block.parentElement.contains(form)) block = block.parentElement;
@@ -244,12 +258,11 @@ export const PART_CAPTION = /^(?:(?:your|account|basic|personal|user|member|cont
 // That its fields are required or optional, or may be changed later, makes a caption no other.
 // Only for text whose spaces are collapsed, as it looks for the end of each run of them from every space.
 export const NECESSITY = /[(\[【]?\s*(必須|任意|required|optional)\s*[)\]】]?/g;
-// No caption is longer than this, and to look for its ends would take long.
-const CAPTION_LENGTH = 512;
 export const withoutNecessity = (text) => text.length > CAPTION_LENGTH ? text : text.replace(NECESSITY, '').replace(/^[ *※:]+|[ *※:]+$/g, '');
-const NECESSITY_NOTE = /^[ *※]*(?:(?:全て|すべて|全)?[のがは項目]*(?:入力)?(?:必須|任意)(?:入力)?(?:項目|事項)?(?:です)?|(?:(?:all|these|the|fields?|items?|are|is) )*(?:required|optional)(?: (?:fields?|items?|information))?)[ *.。]*$/;
-export const isPartCaption = (heading) => captionsOf(heading).some((text) => PART_CAPTION.test(withoutNecessity(` ${captionSubject(text)}`
-  .replace(NOTE, (note, inner, behind) => NECESSITY_NOTE.test(inner ?? behind) || isIdleNote(inner ?? behind) ? '' : note))));
+// A note made up of nothing but these words. Any other, such as whose data it is, makes another caption.
+const NECESSITY_NOTE = /^(?=.*(?:必須|任意|required|optional))(?:[ *※:=.,。のがはにを]|全て|すべて|全|入力|必須|任意|項目|事項|欄|印|マーク|です|all|these|the|an?|fields?|items?|information|are|is|marked|with|by|indicates?|denotes?|means|asterisks?|required|optional)+$/;
+export const isPartCaption = (heading) => captionsOf(heading).some((text) => PART_CAPTION.test(captionSubject(withoutNecessity(` ${captionSubject(text)}`
+  .replace(NOTE, (note, inner, behind) => NECESSITY_NOTE.test(inner ?? behind) || isIdleNote(inner ?? behind) ? '' : note)))));
 
 // The headings that still title the form: a later one of the same or a higher rank starts a part that an earlier one does not cover, unless
 // it only counts the steps, or is a part caption of its rank in the form, its section, or the block of the earlier one.

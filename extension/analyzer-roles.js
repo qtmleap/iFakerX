@@ -1,4 +1,4 @@
-import { NECESSITY, PLACE, callTexts, captionSubject, formHeadings, hasFields, headingRank, hiddenReason, ineligibleReason, isBrand, isData, isField, isPartCaption, isRegistrationCaption,
+import { NECESSITY, PLACE, blockBeside, callTexts, captionSubject, formHeadings, hasFields, headingRank, hiddenReason, ineligibleReason, isBrand, isData, isField, isPartCaption, isRegistrationCaption,
   isStepCaption, joined, labelledNames, legends, normalized, precedes, readPage, takesData } from './analyzer-headings.js';
 export { formHeadings, headingRank, hiddenReason, ineligibleReason };
 
@@ -85,8 +85,8 @@ const JP_KIN = '保護者|親権者|両親|家族|配偶者|子(?:供|ども|様
 const JP_FOR = '様?(?:の方|用)?';
 const JP_PARALLEL = '(?:配送情報|配送住所|請求情報|請求住所|電話番号|お?名前|氏名|メールアドレス)';
 // Data that the title says is not needed is not asked for. A waiver of only a part of it (建物名のみ不要) still asks for the rest.
-const JP_WAIVED = `(?!(?:・${JP_PARALLEL})?(?:のご?(?:入力|登録))?[はの]?不要)`;
-const JP_ALWAYS = new RegExp(`${JP_DESTINATION}|${JP_DATA}${JP_WAIVED}|(?:${JP_KIN})様?の?(?:ご?(?:連絡先|住所|(?:基本|個人|会員|登録|ユーザー?|アカウント|ログイン)?情報)|プロフィール|生年月日|パスワード|お?(?:氏名|名前|電話(?:番号)?)|メール(?:アドレス)?)${JP_WAIVED}|` +
+const JP_WAIVED = `(?!(?:情報|id|名)?(?:・${JP_PARALLEL})?(?:の?ご?(?:入力|登録|作成))?[はの]?不要)`;
+const JP_ALWAYS = new RegExp(`${JP_DESTINATION}|${JP_DATA}${JP_WAIVED}|(?:${JP_KIN})様?の?(?:ご?(?:連絡先|住所|(?:基本|個人|会員|登録|ユーザー?|アカウント|ログイン)?情報)|アカウント(?![もは])|(?:ログイン|ユーザー?)?(?:id|名(?![義札入簿]))|プロフィール|生年月日|パスワード|お?(?:氏名|名前|電話(?:番号)?)|メール(?:アドレス)?)${JP_WAIVED}|` +
   `(?:[([【/:]|[-–—])[おご]?(?:${JP_KIN})${JP_FOR}(?=[)\\]】]|$)`);
 // Whose data a field asks for. These only count as a scope: a registration title may mention them for other reasons.
 const OTHER_PARTY = new RegExp(`${JP_DESTINATION}|${JP_DATA}|${JP_KIN}`);
@@ -95,7 +95,7 @@ const RELATIVE = '(?:(?:legal )?guardian|parent|child(?:ren)?|spouse)';
 const ANYONE = `(?:${PARTY}|${RELATIVE})`;
 const DETERMINERS = '(?:(?:an?|the|your|my|new|another) )*';
 const WARD = '(?:child(?:ren)?|guardian|spouse)';
-const OWNED = `\\b${ANYONE}(?:['’]?s)? ${PARTY_NOUN}\\b|\\b${WARD}(?:['’]?s)? (?:profile|account|birth(?:day|date)?(?! cent)|date of birth)\\b|\\bemergency[- ]contacts?\\b`;
+const OWNED = `\\b${ANYONE}(?:['’]?s)? ${PARTY_NOUN}\\b|\\b${WARD}(?:['’]?s)? (?:profile|account|birth(?:day|date)?(?! cent)|date[ -]of[ -]birth|(?:full|legal|user) ?name|(?:user ?)?id|(?:log|sign)[ -]?in|password)\\b|\\bemergency[- ]contacts?\\b`;
 // Stated ownership, which a registration title does not override: any possessive, or a party that ends it after a delimiter.
 const OWNED_PHRASE = new RegExp(`${OWNED}|\\b${ANYONE}['’]s\\b|[-–—:(/] ?${ANYONE}s?(?: ?(?:and|or|&|/) ?${ANYONE}s?)?[ *]*(?:[()]|$)`);
 // A possessive with what belongs to its owner, which speaks of someone else wherever a registration names it.
@@ -113,6 +113,9 @@ const PARTY_ATTRIBUTE = new RegExp(`(?:^|[^a-z0-9])(?:${PARTY}|guardian|parent|s
 // A caption of nothing but relatives, a recipient, shipping or billing, which no description of an offer is.
 const KIN = `(?:(?:legal)?guardian|parent|child(?:ren)?|spouse|recipient|shipping|billing|delivery)s?(?:['’]s?)?|[おご]?(?:${JP_KIN})${JP_FOR}`;
 const PARTY_ALONE = new RegExp(`^(?:your|the)?(?:${KIN})(?:(?:and|or|または|もしくは|及び|[/&・,、とか])(?:${KIN}))*$`);
+const isAlone = (text) => PARTY_ALONE.test(textKey(captionSubject(text)));
+// In a panel of several offers these name a benefit, not an owner.
+const isOffer = (text) => /^(?:(?:shipping|billing|delivery)(?:and|or|[/&・,、])?)+$/.test(textKey(captionSubject(text)));
 
 function namesOtherParty(text) {
   const subject = captionSubject(text).replace(PLACES, '');
@@ -126,7 +129,7 @@ const REGISTERS_PARTY = new RegExp(`^(?:register|enroll?|sign[ -]?up) ${DETERMIN
   `^[おご]?(?:${JP_KIN}|${JP_DESTINATION})${JP_FOR}(?:情報)?[のを]?(?:(?:新規|会員)*登録|(?:新規|無料)*アカウント[のを]?(?:新規)?(?:登録|作成))(?!は?不要)`);
 const ownsFields = (text) => {
   const phrase = joined(text).replace(PLACES, ''), subject = captionSubject(phrase);
-  return REGISTERS_PARTY.test(subject) || PARTY_ALONE.test(textKey(subject)) || JP_ALWAYS.test(phrase.replace(/ /g, '')) || OWNED_PHRASE.test(isRegistrationCaption(phrase) ? phrase.replace(PROMO, '') : phrase);
+  return REGISTERS_PARTY.test(subject) || isAlone(subject) || JP_ALWAYS.test(phrase.replace(/ /g, '')) || OWNED_PHRASE.test(isRegistrationCaption(phrase) ? phrase.replace(PROMO, '') : phrase);
 };
 const SITE_NAME = new RegExp(` ?\\| ?| [-–—] (?=[^|–—:-]*(?<!\\b${ANYONE})['’]s (?!${PARTY_NOUN}\\b))`);
 // A title from each of its parts on, for the name of a site before it. Only the start of a title is read, as each part repeats the rest.
@@ -144,7 +147,8 @@ const attributeOfOtherParty = (node) => ['name', 'id'].some((name) =>
   PARTY_ATTRIBUTE.test((node.getAttribute(name) || '').replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase()));
 
 // The headings that may cover fields of the form, last first, each with the block that holds its fields, or none when no heading is foreign.
-// One of several top headings in a block may only advertise, so it must name whose data it is. A caption of a step or a part ends nothing but earlier fields.
+// One of several top headings in a block may only advertise, so it must name whose data it is. One that does looks past controls that take no data
+// for its fields, unless it says nothing else over a choice. A caption of a step or a part ends nothing but earlier fields.
 function headingParts(form) {
   const cache = { page: readPage(form.ownerDocument) };
   const headings = formHeadings(form, true, true, cache);
@@ -152,10 +156,14 @@ function headingParts(form) {
   if (grouped || !headings.some((heading) => callTexts(heading).some(titlesOtherParty))) return { cache, grouped, parts: [] };
   const titles = new Set(formHeadings(form, false, true, cache));
   const fields = [...form.elements].filter((control) => isField(control) && isData(control));
+  const isPanel = (heading) => !form.contains(heading) && callTexts(heading).every(isOffer) && headings.some((other) => blockBeside(heading, form)?.contains(other) &&
+    headingRank(other) === headingRank(heading) && !callTexts(other).some((text) => isOffer(text) || isRegistrationCaption(text)) && !isStepCaption(other) && !isPartCaption(other));
   const parts = headings.map((heading, index) => {
+    const texts = callTexts(heading), owner = texts.some(statesOtherOwner);
+    const holds = (node) => takesData(node, cache) || (form.contains(node) && hasFields(node, cache) && (!owner || (texts.some(isAlone) && !!node.querySelector('select, [type=radio]'))));
     let block = ineligibleReason(heading) ? null : heading.parentElement;
-    while (block && !(form.contains(block) ? hasFields : takesData)(block, cache)) block = block.parentElement;
-    return block && { heading, block, rank: headingRank(heading), foreign: callTexts(heading).some(titles.has(heading) && !isBrand(heading, form) ? titlesOtherParty : statesOtherOwner),
+    while (block && !holds(block)) block = block.parentElement;
+    return block && { heading, block, rank: headingRank(heading), foreign: !isPanel(heading) && (owner || (titles.has(heading) && !isBrand(heading, form) && texts.some(titlesOtherParty))),
       ends: !(isStepCaption(heading) || isPartCaption(heading)) || (index > 0 && fields.some((control) => precedes(headings[index - 1], control, cache) && precedes(control, heading, cache))) };
   });
   return { cache, parts: parts.filter(Boolean).reverse() };
