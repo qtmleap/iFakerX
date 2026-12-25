@@ -21,6 +21,9 @@ func runDatasetChecks() {
     func requireValid(_ label: String) {
         let profile = try? dataset.generate(prefectureIndex: 0, rowIndex: 0)
         require(profile?.completeAddress == address && profile?.postalCode == "100-0001" && profile?.fullJapaneseName == "山田 太郎", label)
+        require(profile?.familyName == "山田" && profile?.givenName == "太郎", label + " name parts")
+        require(profile?.prefecture == "東京都" && profile?.city == "千代田区" && profile?.town == "千代田", label + " address parts")
+        require(profile?.townAddress == "東京都千代田区千代田", label + " joined address")
         require(dataset.containsAddress(address), label + " lookup")
     }
     requireValid("Baseline row")

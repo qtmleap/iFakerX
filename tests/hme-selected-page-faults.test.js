@@ -256,13 +256,14 @@ test('the real background refuses a sender from another origin without blocking 
     let disclosures = 0;
     const tab = { id: 1, url: origin + '/register', active: true, incognito: false };
     const preferences = { schemaVersion: 1, revision: BINDING.revision, enabled: true };
+    const siteRules = { schemaVersion: 1, revision: crypto.randomUUID(), excludedOrigins: [] };
     const background = { runtime: { id: 'unit', onConnect: event() }, permissions: { contains: async () => true },
       tabs: { get: async () => ({ ...tab }), onUpdated: event(), onRemoved: event() } };
     installHmeBackground({ browserApi: background, profile, nativeClient: {
-      readPreferences: async () => ({ context: { profileId: 'default' }, preferences }),
+      readPreferences: async () => ({ context: { profileId: 'default' }, preferences, siteRules }),
       readSelected: async pinned => {
         if (pinned) disclosures += 1;
-        return { context: { profileId: 'default' }, selection: { revision: BINDING.catalogRevision, preferences, alias } };
+        return { context: { profileId: 'default' }, selection: { revision: BINDING.catalogRevision, preferences, siteRules, alias } };
       }
     }, nativeSettings: { read: async () => ({ state: 'ok', settings: defaultSettings(), nativeRevision: BINDING.policyRevision }) } });
     const connectHme = openPort => {

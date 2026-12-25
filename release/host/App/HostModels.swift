@@ -19,6 +19,10 @@ enum HostGuideStep: Int, CaseIterable {
         guard self == .extensionSettings else { return true }
         return canCheckState ? extensionStatus.isEnabled : extensionStatus == .unknown && manualConfirmed
     }
+
+    func canSkipFallback(extensionStatus: HostExtensionStatus, canCheckState: Bool) -> Bool {
+        self == .extensionSettings && canCheckState && extensionStatus == .failed
+    }
 }
 
 enum HostSettingsDestination: String, CaseIterable, Hashable {
@@ -96,6 +100,17 @@ struct HostNavigation {
         } else {
             completed = true
             self.step = nil
+            tab = settingsPending ? .settings : .home
+            settingsPending = false
+        }
+    }
+
+    mutating func skipGuideFallback(allowed: Bool) {
+        guard allowed, step == .extensionSettings else { return }
+        let wasCompleted = completed
+        completed = true
+        step = nil
+        if !wasCompleted {
             tab = settingsPending ? .settings : .home
             settingsPending = false
         }

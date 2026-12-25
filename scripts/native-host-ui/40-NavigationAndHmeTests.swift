@@ -100,6 +100,8 @@ extension NativeHostFlowTests {
         let candidate = app.staticTexts["hme-candidate-address"]
         let use = app.buttons["hme-use"]
         restoreHmeSettingOnTeardown()
+        // Saved addresses would otherwise pile up to the limit on a reused simulator.
+        removeHmeEntriesOnTeardown(["hme-alias-delete-\(address)"])
         openHmeSettings("en")
         setSwitch("hme-enabled", on: true)
         openHmeSetup()

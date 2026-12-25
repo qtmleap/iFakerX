@@ -179,10 +179,21 @@ test('plist and entitlements pin the keyboard identity without Full Access', () 
 test('accessibility identifiers are unique, new and exact', () => {
   const text = read('KeyboardViewController.swift');
   const ids = [...text.matchAll(/"(ifakerx[A-Za-z]+)"/g)].map(match => match[1]);
-  assert.deepEqual(ids.sort(), ['ifakerxKeyboardInsertAddress', 'ifakerxKeyboardInsertEmail', 'ifakerxKeyboardInsertName', 'ifakerxKeyboardReload', 'ifakerxKeyboardStatus', 'ifakerxNextKeyboard']);
+  assert.deepEqual(ids.sort(), [
+    'ifakerxKeyboardDelete',
+    'ifakerxKeyboardInsertAddress', 'ifakerxKeyboardInsertCity', 'ifakerxKeyboardInsertEmail', 'ifakerxKeyboardInsertFamily',
+    'ifakerxKeyboardInsertGiven', 'ifakerxKeyboardInsertName', 'ifakerxKeyboardInsertPostal', 'ifakerxKeyboardInsertPrefecture',
+    'ifakerxKeyboardReload', 'ifakerxKeyboardReturn', 'ifakerxKeyboardStatus', 'ifakerxNextKeyboard',
+  ]);
   assert.doesNotMatch(text, /"probe|"keyboardInsert/);
   assert.match(read('KeyboardEnvironment.swift'), /group\.jp\.qleap\.ifakerx/);
   assert.match(read('KeyboardEnvironment.swift'), /KeyboardData/);
+});
+
+test('editing keys only delete backward and insert a line break', () => {
+  const source = read('KeyboardViewController.swift');
+  assert.match(source, /textDocumentProxy\.deleteBackward\(\)/);
+  assert.match(source, /textDocumentProxy\.insertText\("\\n"\)/);
 });
 
 test('ja and en localizations have identical keys and every used key exists', () => {

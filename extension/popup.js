@@ -1,6 +1,304 @@
-try {
-  const version = browser.runtime.getManifest()?.version;
-  if (typeof version === 'string' && /^\d+(?:\.\d+){0,3}$/.test(version)) {
-    document.getElementById('version').textContent = `v${version}`;
+import { applyTranslations, createTranslator, interfaceLanguage, loadCatalogs, pickLanguage } from './i18n.js';
+
+const PROTOCOL = 4;
+const PASSWORD_MASK = '••••••••';
+const PASSWORD_ROLES = ['newPassword', 'confirmPassword'];
+export const LABELS = Object.freeze({
+  'btn-fill': 'popup_fill',
+  'btn-regenerate': 'popup_regenerate',
+  'btn-toggle-password': 'popup_show',
+  'btn-open-settings': 'popup_open_settings',
+  'label-name': 'popup_dt_name',
+  'label-kana': 'popup_dt_kana',
+  'label-username': 'popup_dt_username',
+  'label-birthday': 'popup_dt_birthday',
+  'label-postal': 'popup_dt_postal',
+  'label-address': 'popup_dt_address',
+  'label-password': 'popup_dt_password',
+  'label-tel': 'popup_dt_tel',
+  'label-name-style': 'popup_name_style_label',
+  'option-any': 'name_any',
+  'option-male': 'name_male',
+  'option-female': 'name_female',
+  'option-neutral': 'name_neutral',
+  'label-fill-password': 'popup_fill_password',
+  'label-fill-tel': 'popup_fill_tel',
+  'readonly-note': 'popup_readonly_note',
+});
+// Both mean that no page script is reachable, so they share the advice to allow the site and reload.
+const REASON_ALIASES = { 'needs-permission': 'site-not-allowed', 'no-live-document': 'site-not-allowed' };
+
+const list = value => Array.isArray(value) ? value : [];
+const keyOf = (prefix, code) => prefix + String(code ?? '').replaceAll('-', '_');
+
+function showVersion({ document, browser }) {
+  try {
+    const version = browser.runtime.getManifest()?.version;
+    if (typeof version === 'string' && /^\d+(?:\.\d+){0,3}$/.test(version)) {
+      document.getElementById('version').textContent = `v${version}`;
+    }
+  } catch {}
+}
+
+export async function initPopup({ document, browser }) {
+  showVersion({ document, browser });
+  if (!browser) return;
+  const byId = identifier => document.getElementById(identifier);
+  const language = interfaceLanguage({ browser, window: document.defaultView });
+  const t = createTranslator({ language, catalogs: await loadCatalogs({ getURL: name => browser.runtime.getURL(name) }) });
+  // The translator echoes unknown keys. An empty string lets callers fall back instead of showing a key.
+  const say = (key, substitutions) => {
+    const text = t(key, substitutions);
+    return text === key ? '' : text;
+  };
+  const setLabel = (identifier, key) => {
+    const text = say(key);
+    if (text) byId(identifier).textContent = text;
+  };
+  const reasonText = (reason, fallback) => say(keyOf('reason_', REASON_ALIASES[reason] ?? reason)) || say(fallback);
+
+  let tabId = null;
+  let epoch = null;
+  let readOnly = true;
+  let status = null;
+  let policy = null;
+  let candidate = null;
+  let addressWarning = false;
+  let passwordShown = false;
+  let scan = null;
+  // True only while the page still holds the previewed candidate together with a matching scan.
+  let fresh = false;
+  let busy = false;
+
+  const choices = () => ({ fillPassword: byId('fill-password').checked, fillTel: byId('fill-tel').checked });
+
+  function isSelected(field) {
+    const { fillPassword, fillTel } = choices();
+    if (PASSWORD_ROLES.includes(field?.role)) return fillPassword;
+    return field?.role === 'tel' ? fillTel : true;
   }
-} catch {}
+
+  const fillableFields = () => scan?.ok === true ? list(scan.fields).filter(isSelected) : [];
+
+  function updateControls() {
+    const ready = status === 'ready';
+    byId('btn-fill').disabled = busy || !ready || (scan !== null && fillableFields().length === 0);
+    // Stays available on an unreachable page, where it reconnects first.
+    byId('btn-regenerate').disabled = busy || tabId === null || status === 'excluded';
+    const locked = readOnly || busy || !ready;
+    byId('name-style').disabled = locked;
+    // The page also requires its own policy to allow these, so an override can only turn them off.
+    byId('fill-password').disabled = locked || policy?.fillPassword !== true;
+    byId('fill-tel').disabled = locked || policy?.fillTel !== true;
+  }
+
+  function setStatus(next) {
+    status = next;
+    const badge = byId('site-status');
+    badge.textContent = say(`popup_status_${next}`);
+    badge.dataset.status = next;
+    badge.hidden = !badge.textContent;
+  }
+
+  function showResult(message, failed = false) {
+    const result = byId('result');
+    result.textContent = message;
+    result.dataset.error = String(failed);
+    result.hidden = !message;
+  }
+
+  function fieldName(item) {
+    return (item?.role && say(`role_${item.role}`)) || item?.label || item?.target || say('popup_none');
+  }
+
+  const skipReason = item => say(keyOf('skip_', item?.reason)) || say('skip_unsupported');
+
+  function renderCandidate() {
+    byId('preview').hidden = candidate === null;
+    if (candidate === null) return;
+    const none = say('popup_none');
+    const address = [candidate.prefecture, candidate.city, candidate.town].filter(Boolean).join('');
+    const values = {
+      name: candidate.fullName,
+      kana: candidate.fullKana,
+      username: candidate.username,
+      birthday: candidate.birthday,
+      postal: candidate.postalCode,
+      address: addressWarning ? say('popup_address_warning') : address,
+      password: passwordShown ? candidate.password : PASSWORD_MASK,
+      tel: say(choices().fillTel ? 'popup_tel_hint' : 'popup_not_filled'),
+    };
+    for (const [name, value] of Object.entries(values)) byId(`preview-${name}`).textContent = value || none;
+    setLabel('btn-toggle-password', passwordShown ? 'popup_hide' : 'popup_show');
+  }
+
+  function renderScan() {
+    byId('scan-summary').hidden = scan === null;
+    const lines = [];
+    let text = '';
+    if (scan?.ok === true) {
+      const fields = fillableFields();
+      text = say('popup_scan_summary', [fields.length, fields.map(fieldName).join(', ') || say('popup_none')]);
+      for (const field of list(scan.fields)) if (!isSelected(field)) lines.push(`${fieldName(field)} ${say('popup_not_filled')}`);
+    } else if (scan) text = reasonText(scan.reason, 'popup_scan_failed');
+    for (const item of list(scan?.skipped)) lines.push(say('popup_skipped_item', [fieldName(item), skipReason(item)]));
+    byId('scan-text').textContent = text;
+    byId('scan-skipped').replaceChildren(...lines.map(line => {
+      const row = document.createElement('li');
+      row.textContent = line;
+      return row;
+    }));
+  }
+
+  function adoptPolicy(next) {
+    if (!next || typeof next !== 'object') return;
+    const mirror = readOnly || policy === null;
+    policy = next;
+    if (mirror) byId('name-style').value = next.nameStyle;
+    for (const [identifier, allowed] of [['fill-password', next.fillPassword === true], ['fill-tel', next.fillTel === true]]) {
+      byId(identifier).checked = allowed && (mirror || byId(identifier).checked);
+    }
+  }
+
+  async function askBackground(message) {
+    try { return await browser.runtime.sendMessage({ protocol: PROTOCOL, ...message }) ?? { ok: false }; }
+    catch { return { ok: false }; }
+  }
+
+  async function askPage(action, args) {
+    let response;
+    try { response = await browser.tabs.sendMessage(tabId, { protocol: PROTOCOL, type: 'page-action', action, args, documentEpoch: epoch }); }
+    catch {}
+    // The page removes its listener when it stops, so silence means that this document is gone.
+    response ??= { ok: false, reason: 'stale-document' };
+    if (['stale-document', 'site-excluded'].includes(response.reason)) epoch = null;
+    if (response.reason === 'site-excluded') setStatus('excluded');
+    if (response.reason === 'stale-document') {
+      setStatus('unavailable');
+      passwordShown = false;
+      renderCandidate();
+    }
+    return response;
+  }
+
+  function deny(reason) {
+    epoch = null;
+    setStatus(reason === 'site-excluded' ? 'excluded' : 'unavailable');
+    showResult(reasonText(reason, 'popup_scan_unavailable'), true);
+    return false;
+  }
+
+  async function connect() {
+    const target = await askBackground({ type: 'popup-target', tabId });
+    if (target.ok !== true || typeof target.documentEpoch !== 'string') return deny(target.reason);
+    epoch = target.documentEpoch;
+    const current = await askPage('state', {});
+    if (current.ok !== true) return deny(current.reason);
+    adoptPolicy(current.policy);
+    setStatus('ready');
+    return true;
+  }
+
+  // The page drops its scan whenever it generates, so the order is always generate, then scan.
+  async function preparePreview({ keepPreview = false } = {}) {
+    fresh = false;
+    scan = null;
+    renderScan();
+    if (epoch === null && !await connect()) return false;
+    const generated = await askPage('generate', { nameStyle: byId('name-style').value });
+    if (generated.ok !== true || !generated.candidate) {
+      showResult(reasonText(generated.reason, 'popup_scan_unavailable'), true);
+      return false;
+    }
+    adoptPolicy(generated.policy);
+    scan = await askPage('scan', {});
+    // A repeat Fill with nothing to fill keeps showing what was filled, so the unused candidate is never fresh.
+    const adopt = !keepPreview || fillableFields().length > 0;
+    fresh = adopt && scan.ok === true;
+    if (adopt) {
+      candidate = generated.candidate;
+      addressWarning = generated.addressWarning === true;
+      passwordShown = false;
+      renderCandidate();
+    }
+    renderScan();
+    return fresh;
+  }
+
+  async function regenerate() {
+    showResult('');
+    await preparePreview();
+  }
+
+  function showFillResult(result) {
+    const filled = list(result.filled).length;
+    if (result.ok !== true) {
+      if (result.reason === 'stale' && filled > 0) showResult(say('popup_partial', [filled]), true);
+      else showResult(reasonText(result.reason, 'popup_fill_error'), true);
+      return;
+    }
+    const summary = say('popup_filled', [filled]);
+    const skipped = list(result.skipped);
+    const details = skipped.map(item => `${fieldName(item)}: ${skipReason(item)}`).join(', ');
+    showResult(skipped.length ? say('popup_skipped_summary', [summary, skipped.length, details]) : summary);
+  }
+
+  async function fill() {
+    showResult('');
+    // Keep showing what was filled last when the page has nothing left to fill.
+    if (!fresh && !await preparePreview({ keepPreview: true })) return;
+    if (fillableFields().length === 0) return;
+    const result = await askPage('fill', choices());
+    // The page forgets the candidate and the scan on every fill, so the next one starts over.
+    fresh = false;
+    scan = null;
+    renderScan();
+    showFillResult(result);
+  }
+
+  async function run(task) {
+    if (busy) return;
+    busy = true;
+    updateControls();
+    try { await task(); }
+    finally { busy = false; updateControls(); }
+  }
+
+  async function openSettings() {
+    try { await browser.runtime.openOptionsPage(); }
+    catch { showResult(say('popup_settings_open_failed'), true); }
+  }
+
+  function applyChoice() {
+    renderCandidate();
+    renderScan();
+    updateControls();
+  }
+
+  document.documentElement.lang = pickLanguage(language);
+  applyTranslations(document, t);
+  for (const [identifier, key] of Object.entries(LABELS)) setLabel(identifier, key);
+  byId('btn-fill').addEventListener('click', () => { void run(fill); });
+  byId('btn-regenerate').addEventListener('click', () => { void run(regenerate); });
+  byId('btn-open-settings').addEventListener('click', () => { void openSettings(); });
+  byId('btn-toggle-password').addEventListener('click', () => { passwordShown = !passwordShown; renderCandidate(); });
+  byId('name-style').addEventListener('change', () => { void run(regenerate); });
+  byId('fill-password').addEventListener('change', applyChoice);
+  byId('fill-tel').addEventListener('change', applyChoice);
+
+  await run(async () => {
+    try {
+      const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
+      // The URL is absent on pages without permission, so only the ID is used.
+      if (Number.isInteger(tab?.id)) tabId = tab.id;
+    } catch {}
+    const uiState = await askBackground({ type: 'ui-state' });
+    readOnly = uiState.readOnly !== false;
+    byId('readonly-note').hidden = !readOnly;
+    if (readOnly) setLabel('btn-open-settings', 'options_open_app');
+    if (tabId === null) deny();
+    else await preparePreview();
+  });
+}
+
+if (globalThis.document) void initPopup({ document: globalThis.document, browser: globalThis.browser });

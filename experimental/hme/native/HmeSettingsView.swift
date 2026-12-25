@@ -1,123 +1,4 @@
 import Foundation
-#if canImport(Combine)
-import Combine
-
-enum HmeAvailability {
-    static var supported: Bool {
-        #if os(iOS)
-        if #available(iOS 17.0, *) { return true }
-        #endif
-        return false
-    }
-}
-
-enum HmeStrings {
-    static func text(_ key: String, bundle: Bundle = .main) -> String {
-        let language = Bundle.preferredLocalizations(from: ["en", "ja"], forPreferences: Locale.preferredLanguages).first ?? "en"
-        guard let path = bundle.path(forResource: language, ofType: "lproj"), let localized = Bundle(path: path) else { return key }
-        return localized.localizedString(forKey: key, value: key, table: "ExperimentalHme")
-    }
-}
-
-@MainActor
-final class HmeSettingsModel: ObservableObject {
-    @Published private(set) var enabled = false
-    @Published private(set) var canEdit = false
-    @Published private(set) var errorCode: String?
-    @Published private(set) var entries: [HmeCatalogEntry] = []
-    @Published private(set) var selectedId: String?
-    @Published private(set) var catalogErrorCode: String?
-    var selectedAddress: String? { entries.first { $0.id == selectedId }?.address }
-    var canAddAddress: Bool { enabled && canEdit && catalogRevision != nil }
-    var setupRevision: HmeSetupRevision? {
-        guard canAddAddress, let catalogRevision, let revision else { return nil }
-        return HmeSetupRevision(catalog: catalogRevision, preferences: revision)
-    }
-    private var revision: String?
-    private var catalogRevision: String?
-    private let store: NativeHmeStore
-    private let supported: Bool
-
-    init(store: NativeHmeStore, supported: Bool = HmeAvailability.supported) {
-        self.store = store
-        self.supported = supported
-        reload()
-    }
-
-    func reload() {
-        guard supported else {
-            enabled = false; canEdit = false; revision = nil; catalogRevision = nil
-            entries = []; selectedId = nil; errorCode = "unsupported"
-            return
-        }
-        if !apply({ try store.readCatalog() }) { entries = []; selectedId = nil; catalogRevision = nil }
-        reloadPreferences()
-    }
-
-    private func reloadPreferences() {
-        do {
-            let value = try store.readPreferences()
-            enabled = value.enabled; revision = value.revision; canEdit = true; errorCode = nil
-        } catch {
-            enabled = false; canEdit = false; revision = nil; errorCode = "settings-unavailable"
-        }
-    }
-
-    @discardableResult
-    private func apply(_ action: () throws -> HmeCatalog) -> Bool {
-        do {
-            let value = try action()
-            entries = value.entries; selectedId = value.selectedId; catalogRevision = value.revision; catalogErrorCode = nil
-            return true
-        } catch let error as HmeError {
-            catalogErrorCode = error.code
-        } catch { catalogErrorCode = "catalog-unavailable" }
-        return false
-    }
-
-    private func refreshAfterFailure() {
-        let code = catalogErrorCode
-        if apply({ try store.readCatalog() }) { catalogErrorCode = code }
-        reloadPreferences()
-    }
-
-    func addAndSelect(_ address: String, expectedRevision: HmeSetupRevision? = nil) -> Bool {
-        guard canAddAddress, let catalogRevision, let revision else { return false }
-        let current = HmeSetupRevision(catalog: catalogRevision, preferences: revision)
-        let pinned = expectedRevision ?? current
-        // A reload may have refreshed the model while the setup stayed open.
-        guard pinned == current else {
-            catalogErrorCode = "settings-changed"
-            return false
-        }
-        if apply({ try store.replaceSelectedAddress(address, expectedRevision: pinned.catalog, expectedPreferencesRevision: pinned.preferences) }) { return true }
-        if catalogErrorCode != "invalid-address" { refreshAfterFailure() }
-        return false
-    }
-
-    func select(_ id: String) {
-        guard supported, !apply({ try store.select(id) }) else { return }
-        refreshAfterFailure()
-    }
-
-    func remove(_ id: String) {
-        guard supported, !apply({ try store.remove(id) }) else { return }
-        refreshAfterFailure()
-    }
-
-    func setEnabled(_ value: Bool) {
-        guard canEdit, let revision else { return }
-        do {
-            let saved = try store.setEnabled(value, expectedRevision: revision)
-            self.revision = saved.revision; enabled = saved.enabled; errorCode = nil
-        } catch {
-            reload()
-            errorCode = "settings-unavailable"
-            canEdit = false
-        }
-    }
-}
-
 #if canImport(UIKit)
 import SwiftUI
 import UIKit
@@ -152,24 +33,53 @@ struct HmeSettingsView: View {
                 } else {
                     Text(HmeStrings.text("hme-no-addresses")).foregroundStyle(.secondary)
                 }
-                Button(HmeStrings.text(model.selectedAddress == nil ? "hme-setup" : "hme-change")) { adding = true }
-                    .disabled(!model.canAddAddress)
+                ForEach(model.entries, id: \.id) { entry in
+                    HmeAliasRow(model: model, entry: entry)
+                }
+                Button(HmeStrings.text(model.entries.isEmpty ? "hme-setup" : "hme-add")) { adding = true }
+                    .disabled(!model.canAddMoreAddresses)
                     .accessibilityIdentifier("hme-setup-address")
             } header: {
                 Text(HmeStrings.text("hme-selected"))
             } footer: {
-                if let code = model.catalogErrorCode {
-                    Text(HmeStrings.text(code == "invalid-address" ? "hme-invalid-address" : "hme-catalog-error"))
-                } else {
-                    Text(HmeStrings.text("hme-scope"))
-                }
+                Text(HmeStrings.text(model.catalogMessageKey ?? (model.isFull ? "hme-alias-limit" : model.entries.isEmpty ? "hme-scope" : "hme-alias-note")))
             }
+            HmeSiteRulesSection(model: model)
         }
         .sheet(isPresented: $adding) { HmeAppleSetupSheet(model: model, isPresented: $adding) }
         .onChange(of: model.canAddAddress) { canAdd in if !canAdd { adding = false } }
         .onChange(of: scenePhase) { phase in if phase == .active { model.reload() } }
         .navigationTitle(HmeStrings.text("hme-navigation"))
         .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// One saved address. Both buttons carry an explicit style, otherwise a tap anywhere on the row triggers both.
+struct HmeAliasRow: View {
+    @ObservedObject var model: HmeSettingsModel
+    let entry: HmeCatalogEntry
+    private var selected: Bool { entry.id == model.selectedId }
+    var body: some View {
+        HStack {
+            Button { model.select(entry.id) } label: {
+                HStack {
+                    Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                        .foregroundStyle(selected ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                        .accessibilityHidden(true)
+                    Text(entry.address).multilineTextAlignment(.leading)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(entry.address)
+            .accessibilityAddTraits(selected ? .isSelected : [])
+            .accessibilityIdentifier("hme-alias-select-\(entry.address)")
+            Button(role: .destructive) { model.remove(entry.id) } label: { Image(systemName: "trash") }
+                .buttonStyle(.borderless)
+                .accessibilityLabel(HmeStrings.text("hme-alias-delete") + " " + entry.address)
+                .accessibilityIdentifier("hme-alias-delete-\(entry.address)")
+        }
     }
 }
 
@@ -224,8 +134,8 @@ struct HmeAppleSetupSheet: View {
                         Text(HmeStrings.text("hme-no-suggestion"))
                             .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
                     }
-                    if model.catalogErrorCode != nil {
-                        Text(HmeStrings.text("hme-catalog-error")).foregroundStyle(.secondary)
+                    if let message = model.catalogMessageKey {
+                        Text(HmeStrings.text(message)).foregroundStyle(.secondary)
                             .accessibilityIdentifier("hme-catalog-error")
                     }
                 }
@@ -363,5 +273,4 @@ struct HmeSettingsLink: View {
             .lineLimit(1)
     }
 }
-#endif
 #endif

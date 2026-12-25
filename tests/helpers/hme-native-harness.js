@@ -5,7 +5,8 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { hostSourceFiles, repositoryRoot } from './native-sources.js';
 
-export const HME_SOURCES = ['HmeStore.swift', 'HmeBridge.swift', 'HmeSetupState.swift', 'HmeSettingsView.swift'];
+export const HME_SOURCES = ['HmeStore.swift', 'HmeSiteRules.swift', 'HmeBridge.swift', 'HmeSetupState.swift', 'HmeSettingsModel.swift',
+  'HmeSiteRulesView.swift', 'HmeSettingsView.swift'];
 
 // Compiles the HME native sources with one Swift script as main.swift and returns what it printed.
 export function runHmeHarness(script) {

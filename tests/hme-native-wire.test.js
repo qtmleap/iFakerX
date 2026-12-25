@@ -14,7 +14,7 @@ function compileBridge(directory) {
   // Top-level code must live in main.swift. The settings view is not needed to serve the bridge.
   const main = path.join(directory, 'main.swift'), binary = path.join(directory, 'hme-wire');
   fs.copyFileSync(path.join(repositoryRoot, 'scripts/hme-native-wire.swift'), main);
-  const sources = [...hostSourceFiles('policy'), ...['HmeStore.swift', 'HmeBridge.swift'].map(name => path.join(repositoryRoot, 'experimental/hme/native', name))];
+  const sources = [...hostSourceFiles('policy'), ...['HmeStore.swift', 'HmeSiteRules.swift', 'HmeBridge.swift'].map(name => path.join(repositoryRoot, 'experimental/hme/native', name))];
   const compile = spawnSync('xcrun', ['swiftc', ...sources, main, '-o', binary], { encoding: 'utf8', timeout: 45000 });
   assert.equal(compile.status, 0, `${compile.stdout}\n${compile.stderr}`);
   return binary;
@@ -45,7 +45,8 @@ function startBridge(context, binary, directory) {
     stop: async () => { child.stdin.end(); assert.equal(await exited, 0, stderr); } };
 }
 
-const pinOf = reply => ({ catalogRevision: reply.selection.revision, preferencesRevision: reply.selection.preferences.revision });
+const pinOf = reply => ({ catalogRevision: reply.selection.revision, preferencesRevision: reply.selection.preferences.revision,
+  siteRulesRevision: reply.selection.siteRules.revision });
 
 async function assertPinRefused(bridge, pin, reason = 'settings-changed') {
   await assert.rejects(bridge.client.readSelected(pin), error => {
@@ -94,6 +95,34 @@ test('production HME client and the real Swift bridge agree on pinned selections
     await bridge.stop();
   });
 
+  await context.test('site exclusions reach the client and invalidate a pinned read', async sub => {
+    const bridge = startBridge(sub, binary, path.join(root, 'site-rules'));
+    await bridge.control('set-enabled', { enabled: true });
+    await bridge.control('add-address', { address: FIRST });
+    const saved = await bridge.client.readSelected(), pin = pinOf(saved);
+    assert.deepEqual(saved.selection.siteRules.excludedOrigins, []);
+    await bridge.control('add-excluded-origin', { origin: 'https://Bank.example.org/login' });
+    await assertPinRefused(bridge, pin);
+    const { siteRules } = await bridge.client.readPreferences(), fresh = await bridge.client.readSelected();
+    assert.deepEqual(siteRules.excludedOrigins, ['https://bank.example.org']);
+    assert.deepEqual(fresh.selection.siteRules, siteRules);
+    assert.deepEqual({ ...pinOf(fresh), siteRulesRevision: null }, { ...pin, siteRulesRevision: null }, 'Only the site rules changed');
+    assert.equal((await bridge.client.readSelected(pinOf(fresh))).selection.alias, FIRST);
+    await bridge.control('remove-excluded-origin', { origin: 'https://bank.example.org' });
+    await assertPinRefused(bridge, pinOf(fresh));
+    assert.deepEqual((await bridge.client.readPreferences()).siteRules.excludedOrigins, []);
+    await bridge.stop();
+  });
+
+  await context.test('the client accepts every origin form the native store writes', async sub => {
+    const bridge = startBridge(sub, binary, path.join(root, 'origins'));
+    const inputs = ['https://a.example.org:8443', 'https://xn--bcher-kva.example', 'https://b\u00fccher.example.org', 'https://UPPER.example.org/'];
+    for (const origin of inputs) await bridge.control('add-excluded-origin', { origin });
+    const { siteRules } = await bridge.client.readPreferences();
+    assert.deepEqual(siteRules.excludedOrigins, inputs.map(input => new URL(input).origin).sort());
+    await bridge.stop();
+  });
+
   for (const [name, operation, address] of [['reselecting the same address', 'add-address', FIRST], ['replacing the address', 'replace-address', SECOND]]) {
     await context.test(`a catalog-only change invalidates a pinned read: ${name}`, async sub => {
       const bridge = startBridge(sub, binary, path.join(root, operation));
@@ -109,7 +138,8 @@ test('production HME client and the real Swift bridge agree on pinned selections
       assert.equal(fresh.selection.preferences.revision, pin.preferencesRevision, 'Only the catalog changed');
       assert.notEqual(fresh.selection.revision, pin.catalogRevision);
       assert.equal((await bridge.client.readSelected(pinOf(fresh))).selection.alias, address);
-      await assertPinRefused(bridge, { catalogRevision: pinOf(fresh).catalogRevision }, 'invalid-request');
+      const { siteRulesRevision, ...partial } = pinOf(fresh);
+      for (const pins of [partial, { catalogRevision: partial.catalogRevision }, { siteRulesRevision }]) await assertPinRefused(bridge, pins, 'invalid-request');
       await bridge.stop();
     });
   }

@@ -100,7 +100,8 @@ export async function composeHmeHostSource({ standardSource, target, repositoryR
   if (!['debug-hme', 'public-hme'].includes(artifactFlavor)) throw new Error('Unsupported HME artifact flavor');
   if (!['app', 'extension'].includes(target)) throw new Error('Unsupported HME assembly target');
   config ||= JSON.parse(await fs.readFile(path.join(repositoryRoot, 'release/config.json'), 'utf8'));
-  const files = ['HmeStore.swift', 'HmeBridge.swift', ...(target === 'app' ? ['HmeSetupState.swift', 'HmeSettingsView.swift'] : [])];
+  const files = ['HmeStore.swift', 'HmeSiteRules.swift', 'HmeBridge.swift',
+    ...(target === 'app' ? ['HmeSetupState.swift', 'HmeSettingsModel.swift', 'HmeSiteRulesView.swift', 'HmeSettingsView.swift'] : [])];
   const addition = (await Promise.all(files.map(file => fs.readFile(path.join(repositoryRoot, 'experimental/hme/native', file), 'utf8')))).join('\n')
     .replaceAll('__APP_GROUP_IDENTIFIER__', `group.${config.bundleId}`);
   let result = standardSource;

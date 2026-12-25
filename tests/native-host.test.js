@@ -145,6 +145,17 @@ test('guide shares observed Safari state and pins one footer outside fitting con
   assert.match(guideView, /frame\(maxWidth: usesCenteredLayout \? 320 : 480\)/);
 });
 
+test('guide offers a fallback in page content without adding a second footer action', () => {
+  const guideView = readHostFile('App/HostGuideView.swift');
+  const copy = guideView.slice(guideView.indexOf('@ViewBuilder private func guideCopy('));
+  assert.match(copy, /canSkipFallback\(extensionStatus: safari\.status, canCheckState: HostSafariState\.canCheckState\)[\s\S]*?navigation\.skipGuideFallback\(allowed: true\)[\s\S]*?accessibilityIdentifier\("guide-skip-fallback"\)[\s\S]*?accessibilityIdentifier\("guide-last-text"\)/);
+  assert.equal((guideView.match(/guide-skip-fallback"\)/g) || []).length, 2, 'one localized title and one identifier');
+  assert.equal((guideView.match(/guideButton\(step\)/g) || []).length, 1);
+  const models = readHostFile('App/HostModels.swift');
+  assert.match(models, /func canSkipFallback\(/);
+  assert.match(models, /mutating func skipGuideFallback\(allowed: Bool\)/);
+});
+
 test('settings uses a native two-column split only in regular width and regular height', () => {
   const source = app();
   const foundation = readHostFile('App/HostModels.swift').split('#if canImport(UIKit)')[0];

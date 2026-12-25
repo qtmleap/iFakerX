@@ -10,6 +10,7 @@
 "extension-unknown" = "Check Safari settings";
 "extension-failed" = "Extension status unavailable";
 "check-again" = "Check again";
+"guide-skip-fallback" = "Continue to app anyway";
 "manually-enabled" = "I enabled it in Safari";
 "back" = "Back";
 "close-guide" = "Close guide";

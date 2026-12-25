@@ -44,6 +44,18 @@
   "popup_generate": {
     "message": "候補を生成"
   },
+  "popup_regenerate": {
+    "message": "候補を再生成"
+  },
+  "popup_status_ready": {
+    "message": "入力できます"
+  },
+  "popup_status_excluded": {
+    "message": "ホワイトリスト・停止中"
+  },
+  "popup_status_unavailable": {
+    "message": "利用できません"
+  },
   "popup_dt_name": {
     "message": "氏名"
   },
@@ -52,6 +64,9 @@
   },
   "popup_dt_username": {
     "message": "ユーザー名"
+  },
+  "popup_dt_birthday": {
+    "message": "生年月日"
   },
   "popup_dt_postal": {
     "message": "郵便番号"
@@ -131,6 +146,17 @@
   },
   "popup_address_warning": {
     "message": "住所データを読み込めませんでした。氏名・パスワードのみ利用できます。"
+  },
+  "popup_scan_summary": {
+    "message": "$COUNT$ 項目を入力できます: $FIELDS$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      },
+      "fields": {
+        "content": "$2"
+      }
+    }
   },
   "popup_scan_failed": {
     "message": "解析できません"
@@ -258,6 +284,9 @@
   "role_username": {
     "message": "ユーザー名"
   },
+  "role_birthday": {
+    "message": "生年月日"
+  },
   "role_newPassword": {
     "message": "新しいパスワード"
   },
@@ -314,6 +343,9 @@
   },
   "skip_no_option": {
     "message": "一致する選択肢なし"
+  },
+  "skip_phone_unavailable": {
+    "message": "電話番号データを利用できません"
   },
   "skip_incompatible": {
     "message": "形式が合わない"

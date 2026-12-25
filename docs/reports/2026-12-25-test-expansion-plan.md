@@ -65,8 +65,8 @@ Legend: **T** = pure test addition · **F** = test + small production fix · **R
 
 - [x] `[UI-P0-1]` (**F**, S, `O-12 + N-14`): Enable `IFAKERX_HME_PUBLIC` in [40-NavigationAndHmeTests.swift](../../scripts/native-host-ui/40-NavigationAndHmeTests.swift) and derive expected version from build metadata in [30-AboutLocaleAndSettingsTests.swift](../../scripts/native-host-ui/30-AboutLocaleAndSettingsTests.swift) and [70-StoreCaptureTests.swift](../../scripts/native-host-ui/70-StoreCaptureTests.swift).
 - [x] `[UI-P0-2]` (**R**, M, `A-12 + N-12 + O-2`): Add stable accessibility identifiers to `HmeAppleSetupSheet` (`hme-setup-scroll`, `hme-retry`, `hme-cancel`, `hme-use`, `hme-confirm-use`, error text) + XCUITest setup journey.
-- [ ] `[UI-P1-1]` (**T**, M, `A-14 + N-13 + O-6`): XCUITest whitelist invalid/duplicate correction (list stays editable) and password-class lock.
-- [ ] `[UI-P1-2]` (**T**, M, `A-13 + N-14 + O-14`): XCUITest large-text (`AccessibilityXXXL`) walk on iPhone SE across HME setup, whitelist, defaults, and keyboard settings.
+- [x] `[UI-P1-1]` (**T**, M, `A-14 + N-13 + O-6`): XCUITest whitelist invalid/duplicate correction (list stays editable) and password-class lock.
+- [x] `[UI-P1-2]` (**T**, M, `A-13 + N-14 + O-14`): XCUITest large-text (`AccessibilityXXXL`) walk on iPhone SE across HME setup, whitelist, defaults, and keyboard settings.
 
 ### Unit & Integration Tests — P2
 

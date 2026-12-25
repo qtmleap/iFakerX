@@ -12,6 +12,10 @@ func control(_ name: String, _ request: [String: Any]) throws -> [String: Any] {
         return ["revision": try store.addAndSelect(request["address"] as! String).revision]
     case "replace-address":
         return ["revision": try store.replaceSelectedAddress(request["address"] as! String, expectedRevision: store.readCatalog().revision).revision]
+    case "add-excluded-origin":
+        return try store.addExcludedOrigin(request["origin"] as! String, expectedRevision: store.readSiteRules().revision).dictionary
+    case "remove-excluded-origin":
+        return try store.removeExcludedOrigin(request["origin"] as! String, expectedRevision: store.readSiteRules().revision).dictionary
     default: throw HmeError("invalid-request")
     }
 }

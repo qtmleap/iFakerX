@@ -34,6 +34,12 @@ if CommandLine.arguments.count == 8 && CommandLine.arguments[1] == "--child" {
             case "replace":
                 let catalog = try store.replaceSelectedAddress(args[5], expectedRevision: args[4])
                 result = "ok \(catalog.revision) \(catalog.selectedAddress ?? "-")"
+            case "append":
+                let catalog = try store.appendAndSelect(args[5], expectedRevision: args[4])
+                result = "ok \(catalog.revision) \(catalog.selectedAddress ?? "-")"
+            case "exclude":
+                let rules = try store.addExcludedOrigin(args[5], expectedRevision: args[4])
+                result = "ok \(rules.revision) \(rules.excludedOrigins.joined(separator: ","))"
             case "enable":
                 let preferences = try store.setEnabled(args[5] == "true", expectedRevision: args[4])
                 result = "ok \(preferences.revision) \(preferences.enabled)"
@@ -43,7 +49,7 @@ if CommandLine.arguments.count == 8 && CommandLine.arguments[1] == "--child" {
             result = error.code
         } catch { result = "other" }
         // Only lock contention is retried; a lost CAS race must surface as settings-changed.
-        guard ["catalog-unavailable", "settings-unavailable"].contains(result), contended < 300 else { break }
+        guard ["catalog-unavailable", "settings-unavailable", "site-rules-unavailable"].contains(result), contended < 300 else { break }
         contended += 1
         usleep(5000)
     }
@@ -145,6 +151,30 @@ do {
     require(try document(directory, "hme-settings.v1.json")?["revision"] as? String == won.revision, "Preferences file must be the winner's valid JSON")
     require(try store.readCatalog() == catalog, "A preferences race must not change the catalog")
     try requireClean(directory, storeFiles)
+}
+
+do {
+    let directory = try makeDirectory("append")
+    let store = NativeHmeStore(directory: directory)
+    _ = try store.readPreferences()
+    let seeded = try store.addAndSelect("seed@icloud.com")
+    let addresses = (1...racers).map { "racer-\($0)@icloud.com" }
+    let won = winner(of: try race("append", in: directory, revision: seeded.revision, values: addresses), "append")
+    let catalog = try store.readCatalog()
+    require(catalog.revision == won.revision && catalog.entries.map(\.address) == ["seed@icloud.com", addresses[won.index]], "Only the winner is appended beside the seed")
+    require(catalog.selectedAddress == addresses[won.index], "The winner is selected")
+    try requireClean(directory, storeFiles)
+}
+
+do {
+    let directory = try makeDirectory("exclude")
+    let store = NativeHmeStore(directory: directory)
+    let seeded = try store.readSiteRules()
+    let origins = (1...racers).map { "https://racer-\($0).example.org" }
+    let won = winner(of: try race("exclude", in: directory, revision: seeded.revision, values: origins), "exclude")
+    let rules = try store.readSiteRules()
+    require(won.value == origins[won.index] && rules.revision == won.revision && rules.excludedOrigins == [won.value], "Site rules must hold only the winner's site")
+    try requireClean(directory, ["hme-site-rules.lock", "hme-site-rules.v1.json"])
 }
 
 try manager.removeItem(at: root)

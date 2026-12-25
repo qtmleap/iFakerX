@@ -7,6 +7,7 @@ const alias = 'fixture.alias@icloud.com';
 const revision = '11111111-1111-4111-8111-111111111111';
 const policyRevision = '22222222-2222-4222-8222-222222222222';
 const catalogRevision = '33333333-3333-4333-8333-333333333333';
+const siteRulesRevision = '44444444-4444-4444-8444-444444444444';
 const url = 'https://one.example.org/register';
 const settle = () => new Promise(resolve => setImmediate(resolve));
 
@@ -32,13 +33,14 @@ async function harness() {
   const pinnedReads = [];
   const context = { profileId: 'default' };
   const preferences = { schemaVersion: 1, revision, enabled: true };
+  const siteRules = { schemaVersion: 1, revision: siteRulesRevision, excludedOrigins: [] };
   const browserApi = { runtime: { id: 'ours', onConnect: event() }, permissions: { contains: async () => true },
     tabs: { get: async id => ({ ...tabs.get(id) }), onUpdated: event(), onRemoved: event() } };
   const nativeClient = {
-    readPreferences: async () => { await gates.preferences?.wait(); return { context, preferences: { ...preferences } }; },
+    readPreferences: async () => { await gates.preferences?.wait(); return { context, preferences: { ...preferences }, siteRules }; },
     readSelected: async (...args) => {
       if (args.length) { pinnedReads.push(args); await gates.pinned?.wait(); }
-      return { context, selection: { revision: catalogRevision, preferences: { ...preferences }, alias } };
+      return { context, selection: { revision: catalogRevision, preferences: { ...preferences }, siteRules, alias } };
     }
   };
   installHmeBackground({ browserApi, profile: { kind: 'permission-scoped-https' }, nativeClient,
@@ -62,7 +64,7 @@ async function harness() {
   return { open, update, remove, gates, pinnedReads };
 }
 
-test('the disclosing native read is pinned to both revisions and delivers once', async () => {
+test('the disclosing native read is pinned to all three revisions and delivers once', async () => {
   const unit = await harness();
   const page = unit.open();
   const eligible = await page.request('eligibility');
@@ -75,7 +77,7 @@ test('the disclosing native read is pinned to both revisions and delivers once',
   assert.equal(page.posted.length, 1, 'Nothing is disclosed before the pinned read returns');
   unit.gates.pinned.release();
   assert.equal((await filling).alias, alias);
-  assert.deepEqual(unit.pinnedReads, [[{ catalogRevision, preferencesRevision: revision }]]);
+  assert.deepEqual(unit.pinnedReads, [[{ catalogRevision, preferencesRevision: revision, siteRulesRevision }]]);
   unit.gates.pinned = null;
   const repeated = await page.request('selected-fill');
   assert.deepEqual([repeated.ok, 'alias' in repeated], [false, false]);

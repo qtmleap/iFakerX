@@ -6,6 +6,11 @@ final class KeyboardViewController: UIInputViewController {
     private let nameButton = UIButton(type: .system)
     private let addressButton = UIButton(type: .system)
     private let emailButton = UIButton(type: .system)
+    private let familyButton = UIButton(type: .system)
+    private let givenButton = UIButton(type: .system)
+    private let postalButton = UIButton(type: .system)
+    private let prefectureButton = UIButton(type: .system)
+    private let cityButton = UIButton(type: .system)
     private let nextButton = UIButton(type: .system)
     private let status = UILabel()
     private var dataset: ProfileDataset?
@@ -41,21 +46,38 @@ final class KeyboardViewController: UIInputViewController {
         status.numberOfLines = 2
         status.accessibilityIdentifier = "ifakerxKeyboardStatus"
         stack.addArrangedSubview(status)
-        for (button, selector, identifier) in [
+        let fullButtons: [(UIButton, Selector, String)] = [
             (nameButton, #selector(insertName), "ifakerxKeyboardInsertName"),
             (addressButton, #selector(insertAddress), "ifakerxKeyboardInsertAddress"),
             (emailButton, #selector(insertEmail), "ifakerxKeyboardInsertEmail")
-        ] {
-            button.accessibilityIdentifier = identifier
-            button.addTarget(self, action: selector, for: .touchUpInside)
-            button.heightAnchor.constraint(greaterThanOrEqualToConstant: 50).isActive = true
+        ]
+        for (button, selector, identifier) in fullButtons {
+            prepare(button, action: selector, identifier: identifier, minimumHeight: 50)
             stack.addArrangedSubview(button)
+        }
+        let splitRows: [[(UIButton, Selector, String)]] = [
+            [(familyButton, #selector(insertFamily), "ifakerxKeyboardInsertFamily"),
+             (givenButton, #selector(insertGiven), "ifakerxKeyboardInsertGiven")],
+            [(postalButton, #selector(insertPostal), "ifakerxKeyboardInsertPostal"),
+             (prefectureButton, #selector(insertPrefecture), "ifakerxKeyboardInsertPrefecture")],
+            [(cityButton, #selector(insertCity), "ifakerxKeyboardInsertCity")]
+        ]
+        for fields in splitRows {
+            let row = UIStackView()
+            row.axis = .horizontal
+            row.distribution = .fillEqually
+            row.spacing = 8
+            for (button, selector, identifier) in fields {
+                prepare(button, action: selector, identifier: identifier, minimumHeight: 46)
+                row.addArrangedSubview(button)
+            }
+            stack.addArrangedSubview(row)
         }
         let controls = UIStackView()
         controls.translatesAutoresizingMaskIntoConstraints = false
         controls.axis = .horizontal
         controls.distribution = .fillEqually
-        controls.spacing = 12
+        controls.spacing = 8
         nextButton.setTitle(localized("keyboard.next"), for: .normal)
         nextButton.accessibilityIdentifier = "ifakerxNextKeyboard"
         nextButton.addTarget(self, action: #selector(showKeyboardList(_:event:)), for: .allTouchEvents)
@@ -65,6 +87,20 @@ final class KeyboardViewController: UIInputViewController {
         reload.accessibilityIdentifier = "ifakerxKeyboardReload"
         reload.addTarget(self, action: #selector(reloadValues), for: .touchUpInside)
         controls.addArrangedSubview(reload)
+        let delete = UIButton(type: .system)
+        delete.setTitle(localized("keyboard.delete"), for: .normal)
+        delete.accessibilityIdentifier = "ifakerxKeyboardDelete"
+        delete.addTarget(self, action: #selector(deleteBackward), for: .touchUpInside)
+        controls.addArrangedSubview(delete)
+        let lineBreak = UIButton(type: .system)
+        lineBreak.setTitle(localized("keyboard.return"), for: .normal)
+        lineBreak.accessibilityIdentifier = "ifakerxKeyboardReturn"
+        lineBreak.addTarget(self, action: #selector(insertReturn), for: .touchUpInside)
+        controls.addArrangedSubview(lineBreak)
+        for button in [nextButton, reload, delete, lineBreak] {
+            button.titleLabel?.adjustsFontSizeToFitWidth = true
+            button.titleLabel?.minimumScaleFactor = 0.6
+        }
         controls.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
         view.addSubview(controls)
         NSLayoutConstraint.activate([
@@ -83,6 +119,12 @@ final class KeyboardViewController: UIInputViewController {
 
     override func textDidChange(_ textInput: UITextInput?) {
         if alias.invalidateIfStale() { showInvalidatedAlias() }
+    }
+
+    private func prepare(_ button: UIButton, action: Selector, identifier: String, minimumHeight: CGFloat) {
+        button.accessibilityIdentifier = identifier
+        button.addTarget(self, action: action, for: .touchUpInside)
+        button.heightAnchor.constraint(greaterThanOrEqualToConstant: minimumHeight).isActive = true
     }
 
     private func configure(_ button: UIButton, title: String, value: String?) {
@@ -115,18 +157,28 @@ final class KeyboardViewController: UIInputViewController {
         profile = try? dataset?.generate()
         configure(nameButton, title: localized("keyboard.name"), value: profile?.fullJapaneseName)
         configure(addressButton, title: localized("keyboard.address"), value: profile?.completeAddress)
+        configure(familyButton, title: localized("keyboard.family"), value: profile?.familyName)
+        configure(givenButton, title: localized("keyboard.given"), value: profile?.givenName)
+        configure(postalButton, title: localized("keyboard.postal"), value: profile?.postalCode)
+        configure(prefectureButton, title: localized("keyboard.prefecture"), value: profile?.prefecture)
+        configure(cityButton, title: localized("keyboard.city"), value: profile?.city)
         refreshAlias()
     }
 
-    @objc private func insertName() {
-        guard let value = profile?.fullJapaneseName else { return }
+    private func insert(_ value: String?) {
+        guard let value else { return }
         textDocumentProxy.insertText(value)
     }
 
-    @objc private func insertAddress() {
-        guard let value = profile?.completeAddress else { return }
-        textDocumentProxy.insertText(value)
-    }
+    @objc private func insertName() { insert(profile?.fullJapaneseName) }
+    @objc private func insertAddress() { insert(profile?.completeAddress) }
+    @objc private func insertFamily() { insert(profile?.familyName) }
+    @objc private func insertGiven() { insert(profile?.givenName) }
+    @objc private func insertPostal() { insert(profile?.postalCode) }
+    @objc private func insertPrefecture() { insert(profile?.prefecture) }
+    @objc private func insertCity() { insert(profile?.city) }
+    @objc private func deleteBackward() { textDocumentProxy.deleteBackward() }
+    @objc private func insertReturn() { textDocumentProxy.insertText("\n") }
 
     @objc private func insertEmail() {
         guard let value = alias.addressToInsert() else {

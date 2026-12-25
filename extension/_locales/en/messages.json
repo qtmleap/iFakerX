@@ -44,6 +44,18 @@
   "popup_generate": {
     "message": "Generate candidate"
   },
+  "popup_regenerate": {
+    "message": "Regenerate"
+  },
+  "popup_status_ready": {
+    "message": "Ready"
+  },
+  "popup_status_excluded": {
+    "message": "Excluded"
+  },
+  "popup_status_unavailable": {
+    "message": "Unavailable"
+  },
   "popup_dt_name": {
     "message": "Name"
   },
@@ -52,6 +64,9 @@
   },
   "popup_dt_username": {
     "message": "Username"
+  },
+  "popup_dt_birthday": {
+    "message": "Birthday"
   },
   "popup_dt_postal": {
     "message": "Postal code"
@@ -131,6 +146,17 @@
   },
   "popup_address_warning": {
     "message": "Could not load address data. Only the name and password are available."
+  },
+  "popup_scan_summary": {
+    "message": "$COUNT$ fields can be filled: $FIELDS$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      },
+      "fields": {
+        "content": "$2"
+      }
+    }
   },
   "popup_scan_failed": {
     "message": "Cannot analyze this page"
@@ -258,6 +284,9 @@
   "role_username": {
     "message": "Username"
   },
+  "role_birthday": {
+    "message": "Birthday"
+  },
   "role_newPassword": {
     "message": "New password"
   },
@@ -314,6 +343,9 @@
   },
   "skip_no_option": {
     "message": "No matching option"
+  },
+  "skip_phone_unavailable": {
+    "message": "Phone data unavailable"
   },
   "skip_incompatible": {
     "message": "Format does not match"
