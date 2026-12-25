@@ -246,7 +246,7 @@ function onStep(el, value, minimum) {
 
 // ISO dates compare like text. The browser ignores lengths and patterns on both types, but not the step.
 export function fitsRange(el, value) {
-  const read = el.type === 'date' ? (text) => /^\d{4}-\d{2}-\d{2}$/.test(text) ? text : null : (text) => text?.trim() ? Number(text) : null;
-  const [minimum, maximum] = ['min', 'max'].map((name) => read(el.getAttribute(name)));
-  return !(minimum !== null && read(value) < minimum) && !(maximum !== null && read(value) > maximum) && onStep(el, value, minimum);
+  const read = el.type === 'date' ? (text) => /^\d{4}-\d{2}-\d{2}$/.test(text) ? text : null : (text) => text?.trim() && Number.isFinite(Number(text)) ? Number(text) : null;
+  const [minimum, maximum, base] = ['min', 'max', 'value'].map((name) => read(el.getAttribute(name)));
+  return !(minimum !== null && read(value) < minimum) && !(maximum !== null && read(value) > maximum) && onStep(el, value, minimum ?? base);
 }
