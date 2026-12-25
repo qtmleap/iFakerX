@@ -306,7 +306,8 @@ test('a declared email control asking for a code or offering a username is left 
 });
 
 const FOREIGN = ['Email (guardian)', 'Email address (parent or guardian)', 'Email (child)', 'Email (Parent/Guardian)', 'Email - Spouse',
-  'Email (emergency contact) *', "Parent's email", 'Emergency contact email'];
+  'Email (emergency contact) *', "Parent's email", 'Emergency contact email', 'Email (legal guardian)', 'Email address of parent or guardian',
+  'Email address (Parent or Legal Guardian)', 'Email (for guardian)', 'Email of guardian', 'Email: guardian', 'メールアドレス（緊急連絡先）', 'メールアドレス（親権者）'];
 
 test('a declared email of a relative or another party is left alone, next to the registrant\'s too', async context => {
   for (const label of FOREIGN) for (const attributes of DECLARED) {
@@ -322,6 +323,23 @@ test('a note about an emergency or a relative in passing does not make the addre
   for (const label of ['Email (used in an emergency)', 'Email (for emergency notifications)', 'Email (we never share it with your parents)']) {
     const run = await open(context, experiment, page(declared(label, DECLARED[0]) + PASSWORD));
     assert.deepEqual([run.confirmations, run.value('email')], [[DISCLOSED.en], ALIAS], label);
+  }
+});
+
+test('a guardian fieldset is never given the address', async context => {
+  const group = (id, name) => `<fieldset><legend>Parent or Guardian</legend><label>Email<input type=email ${name} id=${id}></label></fieldset>`;
+  for (const policy of [{}, { mode: 'auto', autoApproved: true }]) for (const name of ['name=parent_email', '']) {
+    const alone = await open(context, experiment, page(group('email', name) + NAME + PASSWORD), { policy });
+    assert.deepEqual([alone.value('email'), alone.asked.includes('selected-fill')], ['', false]);
+    const both = await open(context, experiment, page(declared('Email', DECLARED[0]) + group('other', name) + PASSWORD), { policy });
+    assert.deepEqual([both.value('email'), both.value('other')], [ALIAS, '']);
+  }
+});
+
+test('a signup title naming a parent does not make the address foreign', async context => {
+  for (const title of ['Register (Parent)', 'Sign-up (Parent)', 'Create your profile (Parent)']) {
+    const run = await open(context, experiment, page(`<h2>${title}</h2>${declared('Email', DECLARED[0])}${PASSWORD}`));
+    assert.equal(run.value('email'), ALIAS, title);
   }
 });
 

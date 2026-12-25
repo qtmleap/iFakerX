@@ -721,14 +721,14 @@ function autocompleteRole(el) {
   return AUTOCOMPLETE_ROLE[field] || null;
 }
 
-const OTHER_PARTY = /配送(?:先|情報|住所)|届け?先|送付先|送り先|請求(?:先|情報|住所)|受取人|子供|子ども|子様|子さま|子さん|家族|保護者|勤務先/;
+const OTHER_PARTY = /配送(?:先|情報|住所)|届け?先|送付先|送り先|請求(?:先|情報|住所)|受取人|子供|子ども|子様|子さま|子さん|家族|保護者|親権者|ご?両親|緊急連絡先|勤務先/;
 const PARTY = '(?:shipping|billing|delivery|recipient)';
-const RELATIVE = "(?:parent|guardian|child(?:ren)?|spouse|emergency(?: contact)?)(?:['’]?s)?";
-const PARTY_PHRASE = new RegExp(`^(?:(?:your|the) )?(?:${PARTY}|guardian|child|emergency contact)\\b|\\b${PARTY}[^a-z]*$|` +
-  `\\b(?:${PARTY}|guardian|parent|child|spouse)(?:['’]s)? (?:address|details|info|information|contact|name|first|last|e-?mail|phone|postal|zip|city)\\b|` +
-  `(?:[(\\[【/]| [-–—]) ?(?:(?:your|the|an?) )?${RELATIVE}(?: ?(?:or|and|[/&]) ?${RELATIVE})*(?: ?[)\\]】,]|[^a-z]*$)`);
-const PARTY_ATTRIBUTE = new RegExp(`(?:^|[^a-z0-9])(?:${PARTY}|guardian|(?:ship|bill|child)(?:[^a-z0-9]|to))`);
-const REGISTRATION_TITLE = /会員登録|新規登録|sign ?up|create (?:an? |your )?account|registration/;
+const RELATIVE = '(?:(?:legal )?guardian|parent|child(?:ren)?|spouse|emergency contact)';
+const PARTY_PHRASE = new RegExp(`^(?:(?:your|the) )?(?:${PARTY}|${RELATIVE})\\b|\\b${PARTY}[^a-z]*$|` +
+  `\\b(?:${PARTY}|${RELATIVE})(?:['’]?s)? (?:address|details|info|information|contact|name|first|last|e-?mail|phone|postal|zip|city)\\b|` +
+  `(?:\\b(?:of|for)\\b|[(\\[【/:]|[-–—])\\s*(?:(?:your|the|an?)\\s+)?${RELATIVE}(?:['’]?s)?\\b`);
+const PARTY_ATTRIBUTE = new RegExp(`(?:^|[^a-z0-9])(?:${PARTY}|guardian|parent|spouse|emergency|(?:ship|bill|child)(?:[^a-z0-9]|to))`);
+const REGISTRATION_TITLE = /会員登録|新規登録|register(?! (?:(?:your|the|a) )?(?:shipping|billing|delivery|recipient|address|guardian|parent|child|spouse|emergency))|registration|sign[ -]?up|create (?:an? |your )?(?:account|profile)/;
 const HEADINGS = 'h1, h2, h3, h4, h5, h6, [role=heading]';
 
 function namesOtherParty(text) {
