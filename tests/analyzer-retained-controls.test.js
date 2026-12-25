@@ -239,7 +239,22 @@ const AROUND = {
   'under a heading offering free shipping': [`<main><h1>Sign up for free shipping</h1><form>${SIGNUP}</form></main>`, true],
   'with a control named labels': [`<main><h1>Create account</h1><form>${SIGNUP}<input type=hidden name=labels></form></main>`, true],
   'beside a second form': [`<section><h2>Shipping address</h2><form></form><form>${SIGNUP}</form></section>`, true],
+  'below a Japanese site header': [`<div><header><h1>子ども服のミキ</h1></header><main><h2>新規会員登録</h2><form>${SIGNUP}</form></main></div>`, true],
+  'below an English site header': [`<div><header><h1>Delivery Club</h1></header><main><h2>Create an account</h2><form>${SIGNUP}</form></main></div>`, true],
+  'beside a panel of benefits': [`<main><h1>Create an account</h1><div><h3>Faster checkout</h3><h3>Shipping updates</h3></div><form>${SIGNUP}</form></main>`, true],
+  'four wrappers below its heading': [`<main><h1>会員登録（緊急連絡先）</h1><div><div><div><div><form>${SIGNUP}</form></div></div></div></div></main>`, false],
+  'three wrappers below a plain heading': [`<main><h1>Emergency contact</h1><div><div><div><form>${SIGNUP}</form></div></div></div></main>`, false],
+  'after an undisplayed form': [`<main><h1>会員登録（緊急連絡先）</h1><form style="display:none"><input></form><form>${SIGNUP}</form></main>`, false],
+  'after a form with the hidden attribute': [`<main><h1>会員登録（緊急連絡先）</h1><form hidden><input></form><form>${SIGNUP}</form></main>`, false],
 };
+
+const FOREIGN_TITLES = [...["Create account - Recipient's primary email address", "Sign up - Recipient's work email", "Create account - Recipient's mailing address"]
+  .flatMap(title => [title, title.replace("'", '’')]), '会員登録（配送住所・建物名のみ不要）', '会員登録（配送住所・番地のみ入力不要）', '会員登録（請求情報・カード番号のみ不要）'];
+const REGISTRANT_TITLES = ['Sign up for free shipping', 'Create an account for faster shipping and exclusive offers', 'Sign up to manage billing and invoices',
+  'Create your account - shipping is free', '会員登録（配送住所・電話番号は不要）', '会員登録（配送情報・請求情報は不要）', '会員登録（配送情報の入力は不要）', '会員登録（請求情報は不要）'];
+for (const [titles, own] of [[FOREIGN_TITLES, false], [REGISTRANT_TITLES, true]]) {
+  for (const title of titles) AROUND[`under "${title}"`] = [`<main><h1>${title}</h1><form>${SIGNUP}</form></main>`, own];
+}
 
 test('a form is covered by its own name and by headings of a container holding it alone', context => {
   for (const [label, [markup, own]] of Object.entries(AROUND)) {

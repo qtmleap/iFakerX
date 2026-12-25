@@ -1,4 +1,4 @@
-import { autocompleteTokens, controlIneligibleReason, hiddenReason, ineligibleReason, labelTexts, resolveRole, textKey } from './analyzer-roles.js';
+import { autocompleteTokens, controlIneligibleReason, formContainers, hiddenReason, ineligibleReason, labelTexts, resolveRole, textKey } from './analyzer-roles.js';
 import { controlFits, hintConstraint } from './analyzer-values.js';
 
 export function passwordSignals(form) {
@@ -34,9 +34,7 @@ function applicableForm(form) {
 function scopedHeadings(form) {
   const headings = [];
   const positiveHeadings = [];
-  const forms = [...form.ownerDocument.forms].filter((candidate) => !ineligibleReason(candidate));
-  for (let container = form; container && !['body', 'html'].includes(container.localName); container = container.parentElement) {
-    if (forms.filter((candidate) => container.contains(candidate)).length !== 1) break;
+  for (const container of formContainers(form)) {
     for (const heading of container.querySelectorAll('h1, h2, h3, [role=heading]')) {
       if (ineligibleReason(heading) || (heading.closest('nav, header, footer') && !form.contains(heading)) ||
         (heading.closest('form') && heading.closest('form') !== form)) continue;

@@ -83,16 +83,17 @@ const PARTY_NOUN = "(?:address(?:es)?|details|info(?:rmation)?|contact|name|firs
 const JP_DESTINATION = '(?:緊急(?:時の?|の)?ご?連絡|配送|届け?|送[付り]|請求|勤務)先|受取人';
 const JP_DATA = '(?:配送|請求)(?:情報|住所)';
 const JP_KIN = '保護者|親権者|両親|家族|配偶者|子(?:供|ども|様|さ[まん])';
-// Data that the title says is not needed is not asked for: only a waiver of that data, or of a ・ list with it, counts.
-const JP_ALWAYS = new RegExp(`${JP_DESTINATION}|${JP_DATA}(?!(?:・[^()・、]{1,8})?(?:のご?(?:入力|登録))?[はの]?不要)|` +
+const JP_PARALLEL = '(?:配送情報|配送住所|請求情報|請求住所|電話番号|お?名前|氏名|メールアドレス)';
+// Data that the title says is not needed is not asked for. A waiver of only a part of it (建物名のみ不要) still asks for the rest.
+const JP_ALWAYS = new RegExp(`${JP_DESTINATION}|${JP_DATA}(?!(?:・${JP_PARALLEL})?(?:のご?(?:入力|登録))?[はの]?不要)|` +
   `(?:${JP_KIN})様?の(?:ご?(?:連絡先|住所|情報)|お?(?:氏名|名前|電話)|メール)`);
 // Whose data a field asks for. These only count as a scope: a registration title may mention them for other reasons.
 const OTHER_PARTY = new RegExp(`${JP_DESTINATION}|${JP_DATA}|${JP_KIN}`);
 const PARTY = '(?:shipping|billing|delivery|recipient)';
 const RELATIVE = '(?:(?:legal )?guardian|parent|child(?:ren)?|spouse)';
 const OWNED = `\\b(?:${PARTY}|${RELATIVE})(?:['’]?s)? ${PARTY_NOUN}\\b|\\bemergency[- ]contacts?\\b`;
-// Stated ownership, which a registration title does not override, including a party that ends it after a delimiter.
-const OWNED_PHRASE = new RegExp(`${OWNED}|[-–—:(/] ?${PARTY}(?: ?(?:and|&|/) ?${PARTY})?[ *]*(?:[()]|$)`);
+// Stated ownership, which a registration title does not override: any possessive, or a party that ends it after a delimiter.
+const OWNED_PHRASE = new RegExp(`${OWNED}|\\b(?:${PARTY}|${RELATIVE})['’]s\\b|[-–—:(/] ?${PARTY}(?: ?(?:and|&|/) ?${PARTY})?[ *]*(?:[()]|$)`);
 // A registration title may offer or waive these without asking for them.
 const PROMO = /\b(?:free|no|without|save) (?:shipping|billing|delivery)(?: (?:info|information|details|address(?:es)?))?\b/g;
 // In order: the caption's subject, a trailing shipping/billing, a possessive or noun phrase, an owner named after of/for or a delimiter.
@@ -118,14 +119,26 @@ const titlesOtherParty = (text) => {
 const attributeOfOtherParty = (node) => ['name', 'id'].some((name) =>
   PARTY_ATTRIBUTE.test((node.getAttribute(name) || '').replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase()));
 
+// The form and each ancestor below the body that holds no other eligible form, innermost first.
+export function formContainers(form) {
+  const containers = [form];
+  for (let node = form.parentElement; node && !node.matches('body, html') &&
+    [...node.querySelectorAll('form')].every((other) => other === form || ineligibleReason(other)); node = node.parentElement) containers.push(node);
+  return containers;
+}
+
 // A heading covers what follows it, up to the end of the block that holds its fields or the next heading of its rank.
 function underForeignHeading(el) {
-  let scope = el.form;
-  if (!scope) return false;
-  // Like signup detection, also read headings in up to three containers that hold this form alone.
-  for (let depth = 0, node; depth < 3 && (node = scope.parentElement) && !node.matches('body, html') &&
-    node.querySelectorAll('form').length === 1; depth++) scope = node;
-  const headings = [...scope.querySelectorAll(HEADINGS)];
+  const { form } = el;
+  if (!form) return false;
+  const scope = formContainers(form).pop();
+  // Outside the form, site headers and multi-heading sibling panels do not describe it; a single-heading title wrapper does.
+  const headings = [...scope.querySelectorAll(HEADINGS)].filter((heading) => {
+    if (form.contains(heading)) return true;
+    if (heading.closest('nav, header, footer')) return false;
+    const parent = heading.parentElement;
+    return parent.contains(form) || (parent.querySelectorAll(HEADINGS).length === 1 && parent.parentElement?.contains(form));
+  });
   if (!headings.some((heading) => titlesOtherParty(heading.textContent))) return false;
   let rank = Infinity;
   for (const heading of headings.reverse()) {
