@@ -1,17 +1,23 @@
 import Foundation
 
+/// Revisions a setup is pinned to. Both are captured together, so neither a catalog nor a settings change can be adopted alone.
+struct HmeSetupRevision: Equatable {
+    let catalog: String
+    let preferences: String
+}
+
 /// State of the Apple setup sheet, kept free of UIKit so every transition can be unit tested.
 struct HmeSetupState: Equatable {
     private(set) var candidate: String?
     /// Identifies the receiver field; a new value recreates it and asks for the keyboard again.
     private(set) var attempt = 0
-    /// Catalog revision the setup is pinned to. It only moves on an explicit or conflict restart.
-    private(set) var expectedRevision: String?
+    /// Revisions the setup is pinned to. They only move on an explicit or conflict restart.
+    private(set) var expectedRevision: HmeSetupRevision?
     private(set) var confirming = false
     /// Whether confirmation was asked for the current candidate. Unlike `confirming`, it survives the alert closing; losing availability clears both.
     private var requested = false
 
-    init(revision: String?) { expectedRevision = revision }
+    init(revision: HmeSetupRevision?) { expectedRevision = revision }
 
     func canUse(canAdd: Bool) -> Bool { canAdd && candidate != nil && expectedRevision != nil }
 
@@ -37,7 +43,7 @@ struct HmeSetupState: Equatable {
         requested = false
     }
 
-    mutating func restart(revision: String?) {
+    mutating func restart(revision: HmeSetupRevision?) {
         candidate = nil
         confirming = false
         requested = false
@@ -46,14 +52,14 @@ struct HmeSetupState: Equatable {
     }
 
     /// Closes the confirmation and returns what to save. SwiftUI may already have dismissed the alert by then.
-    mutating func beginSave() -> (address: String, revision: String)? {
+    mutating func beginSave() -> (address: String, revision: HmeSetupRevision)? {
         confirming = false
         guard requested, let candidate, let expectedRevision else { return nil }
         requested = false
         return (candidate, expectedRevision)
     }
 
-    mutating func finishSave(saved: Bool, canAdd: Bool, revision: String?) {
+    mutating func finishSave(saved: Bool, canAdd: Bool, revision: HmeSetupRevision?) {
         if saved { return }
         if canAdd { restart(revision: revision) } else { candidate = nil }
     }
