@@ -31,6 +31,7 @@ for (const field of ('street-address address-line2 address-line3 address-level3 
 const AC_MODIFIERS = 'shipping billing home work mobile fax pager webauthn'.split(' ');
 // Shipping and billing.
 const SCOPE_MODIFIERS = AC_MODIFIERS.slice(0, 2);
+export const isScoped = (el) => (el.getAttribute('autocomplete') || '').toLowerCase().split(/\s+/).some((token) => SCOPE_MODIFIERS.includes(token));
 export const ROLE_ORDER = ('family given fullName familyKana givenKana fullKana username birthday tel town city prefecture ' +
   'postal newPassword confirmPassword').split(' ');
 export const KANA_ROLES = ['familyKana', 'givenKana', 'fullKana'];
@@ -97,8 +98,8 @@ const DETERMINERS = '(?:(?:an?|the|your|my|new|another) )*';
 const OWNED = `\\b${ANYONE}(?:['’]?s)? ${PARTY_NOUN}\\b|\\bemergency[- ]contacts?\\b`;
 // Stated ownership, which a registration title does not override: any possessive, or a party that ends it after a delimiter.
 const OWNED_PHRASE = new RegExp(`${OWNED}|\\b${ANYONE}['’]s\\b|[-–—:(/] ?${ANYONE}s?(?: ?(?:and|or|&|/) ?${ANYONE}s?)?[ *]*(?:[()]|$)`);
-// A registration title may offer or waive these without asking for them, or say that a parent registers: `Register (Parent)`.
-const PROMO = /\b(?:free|no|without|save) (?:shipping|billing|delivery)(?: (?:info|information|details|address(?:es)?))?\b|(?:\(|\bregister ?[-–—]) ?parents?\b\)?$/g;
+// A registration title may offer or waive these without asking for them, say that a parent registers: `Register (Parent)`, or name a place: `for Children's Hospital`.
+const PROMO = new RegExp(`\\b(?:free|no|without|save) (?:shipping|billing|delivery)(?: (?:info|information|details|address(?:es)?))?\\b|(?:\\(|\\bregister ?[-–—]) ?parents?\\b\\)?$|(?:\\bfor|[-–—]) (?:the )?child(?:ren)?['’]s (?!${PARTY_NOUN}\\b|account|profile|regist)`, 'g');
 // In order: the caption's subject, what it registers, a trailing shipping/billing, a possessive or noun phrase, an owner named after of/for or a delimiter.
 const PARTY_PHRASE = new RegExp(`^(?:(?:your|the) )?${ANYONE}\\b|^register ${DETERMINERS}${ANYONE}\\b|\\b${PARTY}[^a-z]*$|` +
   `${OWNED}|(?:\\b(?:of|for)\\b|[(\\[【/:]|[-–—])\\s*(?:(?:your|the|an?)\\s+)?${RELATIVE}(?:['’]?s)?\\b`);
@@ -118,16 +119,18 @@ const WARD = '(?:child(?:ren)?|guardian|spouse)';
 const REGISTERS_PARTY = new RegExp(`^(?:register|enroll?|sign[ -]?up) ${DETERMINERS}(?!parent account)(?:${ANYONE}|emergency contact)\\b(?! portal)|` +
   `^${WARD} registration\\b|^create ${DETERMINERS}${WARD}(?:['’]?s)? account\\b|` +
   `^(?:regist(?:er|ration)|enroll?|sign[ -]?up|create ${DETERMINERS}(?:free )?account) for (?:(?:the )?${WARD}\\b(?!['’])|(?:(?:an?|your|my|new|another) )+${WARD}\\b)(?! (?:portal|care))|` +
-  `^[おご]?(?:${JP_KIN}|${JP_DESTINATION})${JP_FOR}(?:情報)?[のを]?(?:新規|会員)*登録(?!は?不要)`);
-const statesOtherOwner = (text) => {
+  `^[おご]?(?:${JP_KIN}|${JP_DESTINATION})${JP_FOR}(?:情報)?[のを]?(?:(?:新規|会員)*登録|(?:新規|無料)*アカウント[のを]?(?:新規)?(?:登録|作成))(?!は?不要)`);
+const ownsFields = (text) => {
   const phrase = normalized(text);
   return REGISTERS_PARTY.test(captionSubject(text)) || PARTY_ALONE.test(textKey(captionSubject(text))) || JP_ALWAYS.test(phrase.replace(/ /g, '')) || OWNED_PHRASE.test(isRegistrationCaption(phrase) ? phrase.replace(PROMO, '') : phrase);
 };
-const titlesOtherParty = (text) => statesOtherOwner(text) || (!isRegistrationCaption(text) && namesOtherParty(text));
+const SITE_NAME = new RegExp(` ?\\| ?| [-–—] (?=.*['’]s (?!${PARTY_NOUN}\\b))`);
 // The name of the site beside it says nothing, before or behind it, so a title is also read from each of its parts on. Only its start is read.
-export const registersOther = (text) => normalized(text).slice(0, 512).split(/ ?\| ?| [-–—] (?=.*['’]s )/)
-  .flatMap((part) => part.split(/ [-–—:/] /).map((_, index, parts) => captionSubject(parts.slice(index).join(' - '))))
-  .some((part) => REGISTERS_PARTY.test(part) || (isRegistrationCaption(part) && statesOtherOwner(part)));
+export const registersOther = (text) => normalized(text).slice(0, 512).split(SITE_NAME)
+  .flatMap((part) => part.split(/ ?: ?| [-–—/] /).map((_, index, parts) => captionSubject(parts.slice(index).join(' - '))))
+  .some((part) => REGISTERS_PARTY.test(part) || (isRegistrationCaption(part) && ownsFields(part)));
+const statesOtherOwner = (text) => registersOther(text) || ownsFields(text);
+const titlesOtherParty = (text) => statesOtherOwner(text) || (!isRegistrationCaption(text) && namesOtherParty(text));
 const attributeOfOtherParty = (node) => ['name', 'id'].some((name) =>
   PARTY_ATTRIBUTE.test((node.getAttribute(name) || '').replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase()));
 
@@ -181,7 +184,7 @@ function belongsToOtherParty(el, scan) {
 export function autocompleteContext(el, scan) {
   const tokens = (el.getAttribute('autocomplete') || '').toLowerCase().split(/\s+/).filter(Boolean);
   const sections = tokens.filter((token) => token.startsWith('section-')).join(',');
-  return { sections, scoped: tokens.some((token) => SCOPE_MODIFIERS.includes(token)), foreign: belongsToOtherParty(el, scan) };
+  return { sections, scoped: isScoped(el), foreign: belongsToOtherParty(el, scan) };
 }
 
 // The choices of a select wrapped in its own label are not part of the label.

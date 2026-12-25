@@ -18,9 +18,9 @@ const REGISTRATION = new RegExp(`^(?:(?:(?:(?:新規|無料)*(?:会員|メンバ
 const NO_ACCOUNT = new RegExp('^(?:(?:account|member|user) )?(?:sign[ -]?up|register|registration) (?:(?:guide(?:lines?)?|terms|polic(?:y|ies)|rules|faqs?|help|instructions|requirements|benefits|fees?)|' +
   '(?:(?:now|today|here|online|for|an?|the|this|our|your|my|new|free|upcoming|next) )*(?:(?!(?:with|and|or|by|in|to)\\b)\\w+ )?(?:newsletters?|webinars?|events?|conferences?|workshops?|seminars?|sessions?|class(?:es)?|courses?|tournaments?|competitions?|contests?|giveaways?|' +
   'products?|devices?|appliances?|warrant(?:y|ies)|domains?|vehicles?|purchases?|pets?|interest))\\b');
-// Titles that do not keep the fields for the registrant: they name whose data they register.
+// Titles that do not keep the fields for the registrant: they name whose data they register. A possessive may be the name of a place.
 const REGISTERS_OTHER = new RegExp('^(?:(?:\\w+ )?regist(?:er|ration)\\b[^(\\-–—]*\\b|(?:(?:\\w+ )?sign[ -]?up(?: for)?|create (?:(?:an?|your|my|new|free) )*account for) (?:(?:an?|the|your|my|new|another) )*)' +
-  '(?:shipping|billing|delivery|recipient|address|guardian|parent|child|spouse|emergency)(?! portal)');
+  '(?:shipping|billing|delivery|recipient|address|guardian|parent|child(?:ren)?\\b(?![\'’])|spouse|emergency)(?! portal)');
 const OWN_OR_OFFERED = /\be-?mail address|\b(?:free|no|without|save) (?:shipping|billing|delivery)\b/g;
 // A step number or marker before a caption is not part of its subject.
 const CAPTION_PREFIX = /^(?:(?:step|ステップ|手順) ?\d+(?: ?(?:of|\/) ?\d+)?(?: ?[:.)、\-–—])? ?|\(?\d+[.):、] ?|[*※・]+ ?)/;
@@ -72,7 +72,7 @@ const headingsIn = (node) => [...node.querySelectorAll(HEADINGS)];
 const headingsFrom = (node) => node.matches(HEADINGS) ? [node, ...headingsIn(node)] : headingsIn(node);
 const visible = (heading) => !hiddenReason(heading);
 export const isSearch = (control) => control.type === 'search' || /^(?:q|s|query|search|keywords?)$/i.test(control.name) || !!control.closest('search, [role="search"]') ||
-  [control.getAttribute('aria-label'), control.getAttribute('placeholder'), ...[...control.labels || []].map((label) => label.textContent)]
+  [control.getAttribute('aria-label'), control.getAttribute('placeholder'), ...labelledNames(control), ...[...control.labels || []].map((label) => label.textContent)]
     .some((text) => /^(?:search\b|(?:サイト内)?検索)/.test(normalized(text))) ||
   /(?:^|\/)search(?:[/.?]|$)/i.test(control.form?.getAttribute('action'));
 // Controls that take data. A button or a hidden control makes no part of the page a form.
@@ -149,13 +149,20 @@ function offersRegistration(node, form, cache) {
   return memo(cache, 'offers', node, () => [node, ...node.querySelectorAll(CALLS)].some((call) => {
     if (!call.matches(CALLS) || (call.form && call.type !== 'button')) return false;
     return callTexts(call).map((text) => text.replace(/^.*\?|^[^\p{L}\d]+/u, '').trim()).some((text) => (registrationText(text) || CALL.test(text)) && !NO_CALL.test(text)) &&
-      !call.closest(`${NAV_FOOTER}, [role="tab"], [aria-current]:not([aria-current="false"]):not([aria-current=""]), [aria-selected="true"], [aria-pressed="true"]`) && !leadsTo(form, call) && !ineligibleReason(call);
+      !call.closest(`${NAV_FOOTER}, [role="tab"], [aria-current]:not([aria-current="false" i]):not([aria-current=""]), [aria-selected="true"], [aria-pressed="true"]`) && !leadsTo(form, call) && !ineligibleReason(call);
   }));
 }
 
+// The image buttons a form owns, which it does not list itself. The page is read for them once.
+export const imagesOf = (form, page) => memo(page, 'images', form.ownerDocument, () => {
+  const images = new Map();
+  for (const image of form.ownerDocument.querySelectorAll('input[type=image]')) memo({ images }, 'images', image.form, () => []).push(image);
+  return images;
+}).get(form) ?? [];
+
 // A form that sets a password and submits it as a registration needs none elsewhere.
 const isRegistrationForm = (form, cache) => memo(cache, 'registration', form, () => fieldsIn(form).some((control) => control.type === 'password') &&
-  [...form.elements].some((control) => control.type === 'submit' && callTexts(control).some(isRegistrationAction) && !ineligibleReason(control) && precedes(firstField(form, cache), control, cache)));
+  [...form.elements, ...imagesOf(form, cache.page ?? cache)].some((control) => /^(?:submit|image)$/.test(control.type) && callTexts(control).some(isRegistrationAction) && !ineligibleReason(control) && precedes(firstField(form, cache), control, cache)));
 
 // A heading advertises a registration instead of titling one when its block, or what follows up to the next heading of its rank or the first field
 // of the form, offers it.
@@ -197,7 +204,7 @@ export function lastingTitles(headings, form) {
 
 // A section around the form, or without one the form itself, is titled as a registration by a heading before the fields that no later one replaces.
 const isTitled = (form, own, cache) => memo(cache, 'titled', own || form, () => [...lastingTitles(headingsIn(own || form).filter((heading) =>
-  (form.contains(heading) || (heading.closest(SECTION).contains(form) && !heading.closest('form'))) && !heading.closest(NAV_FOOTER) && visible(heading) && !isAside(heading, form) &&
+  (form.contains(heading) || (heading.closest(SECTION).contains(form) && !heading.closest('form'))) && !heading.closest(NAV_FOOTER) && !ineligibleReason(heading) && !isAside(heading, form) &&
   opens(heading, form, cache) && !(registers(heading) && advertises(heading, form, cache))), form)].some(registers));
 
 // True for a heading between the section and the form that names something besides a step.

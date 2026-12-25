@@ -270,12 +270,53 @@ test('the name of a site before a registration of someone else does not hide it'
   assert.ok(performance.now() - start < 2000, 'a long title');
 });
 
-test('a password with shipping or billing tokens leaves nothing to ask for', async context => {
-  for (const tokens of ['billing new-password', 'shipping new-password']) {
-    const layout = fields => page(TITLE, form(fields + NEW.replace('new-password', `"${tokens}"`)));
-    assert.equal(refusal(context, layout(''), REGISTRATION), 'nothing-to-fill', tokens);
+test('a password with shipping or billing tokens leaves nothing to ask for and makes no registration', async context => {
+  for (const tokens of ['billing new-password', 'shipping new-password', 'section-a Billing New-Password']) {
+    const scoped = NEW.replace('new-password', `"${tokens}"`), layout = fields => page(TITLE, form(fields + scoped));
+    assert.equal(refusal(context, layout(''), REGISTRATION), 'no-signup-form', tokens);
+    assert.equal(refusal(context, layout(EMAIL), REGISTRATION), 'nothing-to-fill', tokens);
+    await assertRefused(context, CONTACT_PAGE, [() => page(form(EMAIL + scoped))]);
+    // What follows the password of a payer may be its confirmation, so it stays empty, while one before it is the registrant's own.
+    for (const [fields, reasons] of [[scoped + NEW, ['unsupported', 'incomplete']], [NEW + scoped, ['unsupported']]]) {
+      const { document } = open(context, page(TITLE, form(EMAIL + fields)), REGISTRATION).window;
+      assert.deepEqual(scanDocument(document).skipped.map(({ reason }) => reason).filter(reason => reason !== 'email'), reasons, tokens);
+    }
     for (const script of [STANDARD, HME]) {
       assert.deepEqual((await runBundle(context, script, layout('<input id=email>'), 'confirm', REGISTRATION, true)).confirmations, [], tokens);
     }
   }
+});
+
+test('a caption for login data that is reset, changed or deleted is no part of a registration', async context => {
+  const captions = ['ログイン用パスワードの再設定', 'ログイン用パスワードの変更', 'ログインID・パスワードの変更', 'ログインID・パスワードの再設定', 'ログインID・パスワードをお忘れの方', 'ログイン情報の確認・変更', 'ログイン情報の削除',
+    'Login ID and password reset', 'Login details change', 'Sign in info: recover'];
+  for (const caption of captions) assert.equal(detect(context, page(`<h1>${caption}</h1>`, form(NAME + EMAIL + NEW)), REGISTRATION).ok, false, caption);
+  await assertRefused(context, REGISTRATION, [captions[0], captions[5], captions[7]].map(caption => fields => page(`<h1>${caption}</h1>`, form(fields))));
+  await assertAccepted(context, UNTITLED, ['ログイン用パスワード', 'ログイン情報の設定', 'Login info'].map(caption => fields => page(TITLE, form(fields, `<h2>${caption}</h2>`))));
+});
+
+test('the name of a site does not refuse a titled form that registers', async context => {
+  for (const title of ['Acme | ログイン・新規登録', 'Acme | 決済サービス', 'Acme - ログイン', 'Acme | Log in or sign up', 'Acme - Payment platform']) {
+    const target = { title, path: '/start' };
+    assert.equal(detect(context, submits(EMAIL + PLAIN), target).ok, true, title);
+    for (const markup of [page(TITLE, form(EMAIL + NEW)), page(`<form>${EMAIL}${NEW}<button>Sign up</button></form>`)]) assert.equal(detect(context, markup, target).ok, false, title);
+  }
+  await assertAccepted(context, { title: 'Acme | 決済サービス', path: '/start' }, [fields => submits(fields)]);
+  await assertRefused(context, { title: 'Acme | 決済サービス', path: '/start' }, [fields => page(TITLE, form(fields))]);
+});
+
+test('Japanese words of a name in several parts make up one caption', async context => {
+  const parts = '<span id=a>パスワード</span><span id=b>再設定</span>', own = '<span id=a>アカウント</span><span id=b>作成</span>';
+  await assertRefused(context, REGISTRATION, [fields => page(TITLE, parts, `<form>${fields}<button aria-labelledby="a b">→</button></form>`),
+    fields => page(TITLE, parts, form(fields).replace('<form>', '<form aria-labelledby="a b">')), fields => page('<h1>パスワード の 再設定</h1>', form(fields))]);
+  await assertAccepted(context, UNTITLED, [fields => page(TITLE, own, form(fields).replace('<form>', '<form aria-labelledby="a b">'))]);
+});
+
+test('a search named by another element is no other form, and a colon ends the name of a site', async context => {
+  const search = '<form><span id=s>Search</span><input aria-labelledby=s></form>';
+  await assertRefused(context, { title: 'Reset password', path: '/start' }, [fields => search + page(form(fields))]);
+  await assertRefused(context, REGISTRATION, [fields => page(`<div>${RESET}</div>`, search, `<div>${form(fields)}</div>`)]);
+  await assertAccepted(context, REGISTRATION, [fields => search + page(form(fields))]);
+  for (const title of ['Acme: Reset password', 'Acme：パスワード再設定']) await assertRefused(context, { title, path: '/start' }, [fields => page(form(fields))]);
+  await assertAccepted(context, { title: 'Acme: Create account', path: '/start' }, [fields => page(TITLE, form(fields))]);
 });

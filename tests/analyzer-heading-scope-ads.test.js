@@ -7,7 +7,7 @@ import { fillScanned, scanDocument } from '../extension/analyzer.js';
 import { formHeadings, headingRank } from '../extension/analyzer-roles.js';
 import { signupContext } from '../extension/analyzer-signup.js';
 import { SCENARIOS } from './fixtures/registration-corpus.js';
-import { assertUntouched } from './helpers/heading-scope.js';
+import { ALIAS, HME, STANDARD, assertUntouched, runBundle, withUsername } from './helpers/heading-scope.js';
 
 const FULL_NAME = '山田 太郎';
 const VALUES = { fullName: FULL_NAME, family: '山田', given: '太郎', username: 'taro-abc123', password: 'Zz9!Zz9!Zz9!Zz9!' };
@@ -299,4 +299,58 @@ test('the forms below a common ancestor are listed a fixed number of times', con
   };
   const [ten, twenty, forty, eighty] = [10, 20, 40, 80].map(count);
   assert.deepEqual([forty - twenty, eighty - forty], [2 * (twenty - ten), 4 * (twenty - ten)]);
+});
+
+async function assertBoth(context, ok, target, layouts) {
+  for (const layout of layouts) {
+    assert.equal(detect(context, layout(EMAIL + (ok ? PLAIN : NEW)), target).ok, ok, layout(''));
+    if (!ok) { await assertUntouched(context, layout(EMAIL), target); continue; }
+    assert.equal((await runBundle(context, HME, layout(EMAIL), 'auto', target)).email, ALIAS, layout(''));
+    assert.equal((await runBundle(context, STANDARD, withUsername(layout(EMAIL)), 'confirm', target)).confirmations.length, 1, layout(''));
+  }
+}
+
+test('a registration of a child is one below the name of a school too, and a hospital for children is no child', async context => {
+  const TITLE = '<h1>Create an account</h1>', titled = (title, button = 'Next') => fields => page(`<h1>${title}</h1>`, form(fields).replace('Next', button));
+  const others = ['Acme School - Register your child', 'Acme | Enroll your child', 'Acme - Create a child account', 'Acme - Sign up your child', 'Acme: Register your child', 'Register your children', "Registration - Child's details",
+    'お子様のアカウント作成', 'お子様用アカウント作成', 'Acme | お子様のアカウント作成'];
+  for (const text of others) {
+    assert.equal(scanDocument(open(context, titled(text)(NAME + EMAIL + NEW), REGISTRATION).window.document).reason, 'nothing-to-fill', text);
+    await assertUntouched(context, titled(text)(EMAIL), REGISTRATION);
+    assert.equal(detect(context, page(TITLE, form(EMAIL + NEW)), { title: text, path: '/register' }).ok, false, text);
+    assert.equal(detect(context, titled('Create an account', text)(EMAIL + NEW), REGISTRATION).ok, false, text);
+  }
+  const own = ["Sign up for Children's Hospital", 'Sign up for the Children’s Hospital', "Create account - Children's Hospital"];
+  for (const text of own) {
+    for (const [layout, target] of [[titled(text), UNTITLED], [titled('Create an account'), { title: text, path: '/register' }], [titled('Create an account', text), UNTITLED]]) {
+      assert.equal(fillName(context, layout(NAME + EMAIL + PLAIN), target), FULL_NAME, text);
+    }
+  }
+  await assertBoth(context, true, UNTITLED, [titled(own[0])]);
+});
+
+test('the legend of a group around the form or a control of it speaks for the form', async context => {
+  const TITLE = '<h1>Create an account</h1>', group = (legend, content) => `<fieldset><legend>${legend}</legend>${content}</fieldset>`;
+  const outside = legend => fields => page(TITLE, '<form id=f><button>Next</button></form>', group(legend, `<div>${fields.replaceAll('<input', '<input form=f')}</div>`));
+  await assertBoth(context, false, REGISTRATION, [fields => page(TITLE, group('Reset password', form(fields))), fields => page(TITLE, group('パスワードの再設定', `<fieldset>${form(fields)}</fieldset>`)),
+    fields => page(TITLE, group('Reset password', `<form><input type=search></form>${form(fields)}`))]);
+  assert.equal(detect(context, outside('Reset password')(EMAIL + NEW), REGISTRATION).ok, false, 'a group of controls elsewhere');
+  await assertUntouched(context, outside('Reset password')('<input id=email type=email autocomplete=email>'), REGISTRATION);
+  assert.equal(detect(context, outside('Your details')(EMAIL + PLAIN), UNTITLED).ok, true);
+  await assertBoth(context, true, UNTITLED, [fields => page(TITLE, group('Your details', form(fields))), fields => page(TITLE, group('<span>Reset password</span>', form(fields)).replace('<legend>', '<legend hidden>')),
+    fields => page(group('Reset password', `<form><input type=email><button>Send</button></form><div>${TITLE}${form(fields)}</div>`))]);
+});
+
+test('an inert title cancels no reset, and an idle link in any case is an offer', async context => {
+  const reset = `<section>${RESET}</section>`;
+  await assertBoth(context, false, REGISTRATION, ['<h2 inert>Sign up</h2>', '<div inert><h2>Sign up</h2></div>'].map(title => fields => page(reset, `<section>${title}${form(fields)}</section>`)));
+  await assertBoth(context, true, REGISTRATION, [fields => page(reset, `<section><h2>Sign up</h2>${form(fields)}</section>`)]);
+  for (const state of ['False', 'FALSE']) await contactRefused(context, [page(YOURS, `<a href="/signup" aria-current=${state}>Sign up</a>`, contact())]);
+});
+
+test('an image button of a form registers like any other', async context => {
+  const image = '<input type=image alt="Sign up">', own = button => page('<h1>Create your account</h1>', LINK, `<form id=f>${EMAIL}${PLAIN}</form>${button}`);
+  assertDetected(context, true, UNTITLED, [own(image.replace('<input', '<input form=f')), page('<h1>Create your account</h1>', LINK, `<form>${EMAIL}${PLAIN}${image}</form>`)]);
+  assertDetected(context, false, UNTITLED, [own(image), own(image.replace('Sign up', 'Next').replace('<input', '<input form=f'))]);
+  await assertBoth(context, true, UNTITLED, [fields => page('<h1>Create your account</h1>', LINK, `<form>${fields}${PLAIN}${image}</form>`)]);
 });
