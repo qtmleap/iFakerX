@@ -351,3 +351,26 @@ test('a control that takes no data does not stand before the heading of the fiel
   // Fields of the form before the heading leave it to what follows.
   assert.equal(detect(context, page(TITLE, `<form id=f>${EMAIL}${NEW}<button>Next</button></form>`, '<h2>Reset password</h2><input form=f name=other>'), REGISTRATION).ok, true);
 });
+
+test('a note that offers a recovery or a change on this page refuses, whatever else it speaks of', async context => {
+  const refused = ['Login details (password reset and email updates)', 'ログイン情報（今すぐパスワードを変更できます）', 'Login details (password updates and recovery)', 'Login details (forgot password? reset it here for account updates)',
+    'Login details (your password can be reset on this page)', 'Login details (change it now)', 'Login details (used to reset your password here)', 'Login details (reset your password here, then change it later)', 'Login details (for updates to your password)',
+    '会員情報（このフォームで変更できます）', '会員情報（いつでもここで変更できます）', '会員情報（変更可）', 'ログイン情報（パスワードを変更できます）', 'Your account (you can edit it)', 'Your account (deletion cannot be undone)', 'Login details (delete your account here)',
+    '会員情報（連絡先の変更）', '会員情報（お知らせの変更）', '会員情報（マイページの変更）', 'ご登録情報（メールアドレスの変更）', '基本情報 必須（変更）', 'アカウント（設定）', 'アカウント（退会）', 'アカウントの退会', '会員の退会', 'アカウント退会',
+    'Your account settings', 'My account preferences', 'Recover your account', 'Recover account', 'Security settings', 'Account (security settings)'];
+  const idle = ['Your profile (you can always edit this)', 'ログイン情報（設定）', 'ログイン情報（登録後に変更できます）', 'ログイン情報（登録後はこちらから変更できます）', 'Your details (email updates)', 'Your details (used for account updates)', 'Login details (cannot be modified)',
+    'Your details (edit these in your dashboard)', '会員情報（変更の場合はお問い合わせください）', '会員情報（変更がある場合はご連絡ください）', 'Your details (contact support to change these)', 'ご登録情報の入力'];
+  const captioned = text => fields => page(TITLE, form(fields, `<h2>${text}</h2>`));
+  for (const [texts, ok] of [[refused, false], [idle, true]]) for (const text of texts) assert.equal(detect(context, captioned(text)(EMAIL + NEW), REGISTRATION).ok, ok, text);
+  await assertRefused(context, REGISTRATION, [...refused.slice(0, 5), 'ご登録情報（メールアドレスの変更）', '基本情報 必須（変更）', 'アカウント（設定）', 'Recover your account'].map(captioned));
+  await assertAccepted(context, UNTITLED, idle.slice(0, 3).map(captioned));
+});
+
+test('a long heading of notes is read quickly', context => {
+  for (const text of [`会員情報（変更${'がご'.repeat(5000)}`, `会員情報${'（変更'.repeat(5000)}`, `Your details (change)${' *'.repeat(8000)}x`]) {
+    const { document } = open(context, page(TITLE, form(EMAIL + NEW, `<h2>${text}</h2>`)), REGISTRATION).window;
+    const start = performance.now();
+    signupContext(document);
+    assert.ok(performance.now() - start < 700, `${performance.now() - start} ms`);
+  }
+});

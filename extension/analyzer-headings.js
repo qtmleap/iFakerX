@@ -20,7 +20,7 @@ const NO_ACCOUNT = new RegExp('^(?:(?:account|member|user) )?(?:sign[ -]?up|regi
   'products?|devices?|appliances?|warrant(?:y|ies)|domains?|vehicles?|purchases?|pets?|interest))\\b');
 // The name of a place for children, whose possessive is nobody's, unless it is that of the user's children or what follows is data about them.
 export const PLACE = "(?<!\\b(?:your|my) )children['’]s (?:hospital|museum|clinic|cent(?:er|re)|theat(?:er|re)|library|place(?! of)|foundation|charity)s?\\b" +
-  '(?! (?:\\w[\\w-]* )?(?:(?:record|number|id|name|account|profile|detail|phone|contact|e-?mail|date|log[ -]?in|password)s?|(?:address|info|birth)\\w*)\\b)';
+  '(?! (?:\\w[\\w-]* )?(?:(?:record|number|id|portal id|(?:user)?name|account|profile|detail|phone|contact|e-?mail|date[ -]of[ -]birth|birth ?date|birthday(?! part)|(?:log|sign)[ -]?in|password)s?|(?:address|info)\\w*)\\b)';
 // Titles that do not keep the fields for the registrant: they name whose data they register.
 const REGISTERS_OTHER = new RegExp('^(?:(?:\\w+ )?regist(?:er|ration)\\b[^(\\-–—]*\\b|(?:(?:\\w+ )?sign[ -]?up(?: for)?|create (?:(?:an?|your|my|new|free) )*account for) (?:(?:an?|the|your|my|new|another) )*)' +
   `(?:shipping|billing|delivery|recipient|address|guardian|parent|(?!${PLACE})child(?:ren)?\\b|spouse|emergency)(?! portal)`);
@@ -40,13 +40,26 @@ export const normalized = (text) => String(text || '').normalize('NFKC').toLower
 export const joined = (text) => normalized(text).replace(/([ぁ-ヿ一-鿿]) (?=[ぁ-ヿ一-鿿])/g, '$1');
 // A note behind the first words of a caption, in brackets or after a mark.
 export const NOTE = /(?!^)(?:[([【]([^)\]】]*)[)\]】]?|※(.*))/g;
-// A note about later, about what cannot be done or about what the data serves asks for nothing. One about a change elsewhere neither, unless it
-// offers that on this page. Who forgot something is here to recover it.
-const LATER = /(?:後|あと)(?:から|で)|(?:変更|編集|更新)(?:は?不可|.{0,5}(?:でき|出来)ません)|\blater\b|\bafter (?:sign|regist)|any ?time|\bcan(?:not| not|['’]t) be\b/;
-const SERVES = /[にで](?:使用|使い|利用|必要)[^のな]*$|定期的に|^used\b|\bupdates\b/;
-const ELSEWHERE = /(?:変更|編集|更新|削除|退会)(?:可|.{0,5}(?:でき|出来)|(?:[はが]|(?:の|する|したい)(?:場合|際|方)).*(?:から|合わ?せ|連絡|知らせ))|マイページ(?:から|で)|\bcan be\b|\beditable\b|\b(?:in|from|via) (?:(?:your|the|my) )?(?:\w+ )?(?:account|profile|settings)\b|\bcontact (?:us|support)\b/;
-const HERE = /こちら|ここ|この(?:ページ|画面)|下記|以下(?:の|から)|\b(?:here|below)\b/;
-export const isIdleNote = (note) => SERVES.test(note) || (!/忘れ(?!な|ず)|\bforgot/.test(note) && (LATER.test(note) || (ELSEWHERE.test(note) && !HERE.test(note))));
+// What is done to login data or an account that exists. An advice not to forget it is no recovery.
+export const JP_CHANGE = '変更|編集|更新|再[設発登作通取]|リセット|忘れ(?!な|ず)|削除|解除|退会';
+export const CHANGE = '(?:reset|chang|updat|edit|recover|forgot|delet)';
+export const CHANGES = new RegExp(`${JP_CHANGE}|\\b${CHANGE}|^(?:(?:account |security )*settings|preferences|security)$`);
+// A note that something cannot be changed, or that news are sent, offers no change.
+const NO_CHANGE = /(?:変更|編集|更新)(?:は?不可|.{0,5}(?:でき|出来)ません)|\bcan(?:not| not|['’]t) be (?:changed|edited|updated|modified)\b|\b(?:for|send|get|receive|e-?mail|order|news)(?: (?!password|log|sign)\w+){0,2} updates\b(?! (?:to|of)\b)/g;
+// One about what the data serves, about later or about a change elsewhere asks for nothing, unless it offers a change on this page. Who forgot
+// something is here to recover it.
+const SERVES = /[にで](?:使用|使い|利用|必要)[^のな]*$|定期的に|^used\b/;
+const LATER = /(?:後|あと)(?:から|で)|登録後|\blater\b|\bafter (?:sign|regist)/;
+const ELSEWHERE = /いつでも|\balways\b|any ?time|マイページ(?:から|で|に)|(?:合わ?せ|連絡|知らせ)(?:$|[、。]|くだ|下さ|から|へ|フォーム|窓口)|\b(?:in|from|via) (?:(?:your|the|my) )?(?:\w+ )?(?:account|profile|settings|dashboard)\b|\bcontact (?:us|support)\b/;
+const NOW = /今すぐ|この(?:ページ|画面|フォーム)|\b(?:now|this (?:page|form|screen))\b/;
+const HERE = /こちら|ここ|下記|以下(?:の|から)|\b(?:here|below)\b/;
+const RECOVERS = /再[設発]|リセット|忘れ(?!な|ず)|\b(?:reset|recover|forgot)/;
+export function isIdleNote(note) {
+  const rest = note.replace(NO_CHANGE, '');
+  if (!CHANGES.test(rest)) { if (rest !== note) return true; }
+  else if (NOW.test(rest) || (HERE.test(rest) && (RECOVERS.test(rest) || !LATER.test(rest)))) return false;
+  return SERVES.test(rest) || (!/忘れ(?!な|ず)|\bforgot/.test(rest) && (LATER.test(rest) || ELSEWHERE.test(rest)));
+}
 export const captionSubject = (text) => normalized(text).replace(CAPTION_PREFIX, '');
 export const registrationText = (text) => REGISTRATION.test(text) && !NO_ACCOUNT.test(text) && !REGISTERS_OTHER.test(text.replace(OWN_OR_OFFERED, ''));
 export const isRegistrationAction = (text) => registrationText(text) || /(?:^|\s|&)sign[ -]?up$|^登録(?:する)?$/.test(text);
@@ -100,11 +113,11 @@ export const headingRank = (heading) => Number(/^\s*(\d+)\s*$/.exec(heading.getA
   Number(/^h([1-6])$/.exec(heading.localName)?.[1] || 2);
 
 // The name or logo of a site, which often tells what it sells: a top heading outside the form that is a link to a page or has no words of its own.
-// It must state an owner.
+// It must state an owner. One without words over the data of the form in its section titles that instead, unless it is a link.
 const PAGE_LINK = 'a[href]:not([href^="#"])';
-export const isBrand = (heading, form) => headingRank(heading) === 1 && !form.contains(heading) &&
-  (!hasWords(heading.textContent) || !!heading.closest(PAGE_LINK) ||
-    [...heading.querySelectorAll(PAGE_LINK)].some((link) => normalized(link.textContent) === normalized(heading.textContent)));
+export const isBrand = (heading, form) => headingRank(heading) === 1 && !form.contains(heading) && (!!heading.closest(PAGE_LINK) ||
+  [...heading.querySelectorAll(PAGE_LINK)].some((link) => normalized(link.textContent) === normalized(heading.textContent)) ||
+  (!hasWords(heading.textContent) && ![...form.elements].some((control) => heading.closest(SECTION)?.contains(control) && isField(control) && isData(control))));
 
 function topHeadings(headings) {
   const ranks = headings.map(headingRank);
@@ -226,13 +239,17 @@ export function advertises(heading, form, cache) {
 }
 
 // A caption of the registrant's own data divides a registration instead of replacing its title.
-export const PART_CAPTION = /^(?:(?:your|account|basic|personal|user|member|contact|log[ -]?in|sign[ -]?in) )+(?:details|info(?:rmation)?|credentials|profile|name|address)$|^(?:お客様|会員|基本|個人|登録|ユーザー?|アカウント|ログイン|ご?連絡先)の?(?:情報|プロフィール)(?:の?ご?(?:入力|登録))?$/;
+export const PART_CAPTION = /^(?:(?:your|account|basic|personal|user|member|contact|log[ -]?in|sign[ -]?in) )+(?:details|info(?:rmation)?|credentials|profile|name|address)$|^(?:お客様|会員|基本|個人|ご?登録|ユーザー?|アカウント|ログイン|ご?連絡先)の?(?:情報|プロフィール)(?:の?ご?(?:入力|登録))?$/;
 
 // That its fields are required or optional, or may be changed later, makes a caption no other.
 // Only for text whose spaces are collapsed, as it looks for the end of each run of them from every space.
 export const NECESSITY = /[(\[【]?\s*(必須|任意|required|optional)\s*[)\]】]?/g;
-export const isPartCaption = (heading) => captionsOf(heading).some((text) => PART_CAPTION.test(captionSubject(text)
-  .replace(NOTE, (note, inner, behind) => isIdleNote(inner ?? behind) ? '' : note).replace(NECESSITY, '').replace(/[ *※:]+$/, '')));
+// No caption is longer than this, and to look for its ends would take long.
+const CAPTION_LENGTH = 512;
+export const withoutNecessity = (text) => text.length > CAPTION_LENGTH ? text : text.replace(NECESSITY, '').replace(/^[ *※:]+|[ *※:]+$/g, '');
+const NECESSITY_NOTE = /^[ *※]*(?:(?:全て|すべて|全)?[のがは項目]*(?:入力)?(?:必須|任意)(?:入力)?(?:項目|事項)?(?:です)?|(?:(?:all|these|the|fields?|items?|are|is) )*(?:required|optional)(?: (?:fields?|items?|information))?)[ *.。]*$/;
+export const isPartCaption = (heading) => captionsOf(heading).some((text) => PART_CAPTION.test(withoutNecessity(` ${captionSubject(text)}`
+  .replace(NOTE, (note, inner, behind) => NECESSITY_NOTE.test(inner ?? behind) || isIdleNote(inner ?? behind) ? '' : note))));
 
 // The headings that still title the form: a later one of the same or a higher rank starts a part that an earlier one does not cover, unless
 // it only counts the steps, or is a part caption of its rank in the form, its section, or the block of the earlier one.
