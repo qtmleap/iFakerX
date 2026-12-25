@@ -246,6 +246,16 @@ const AROUND = {
   'three wrappers below a plain heading': [`<main><h1>Emergency contact</h1><div><div><div><form>${SIGNUP}</form></div></div></div></main>`, false],
   'after an undisplayed form': [`<main><h1>会員登録（緊急連絡先）</h1><form style="display:none"><input></form><form>${SIGNUP}</form></main>`, false],
   'after a form with the hidden attribute': [`<main><h1>会員登録（緊急連絡先）</h1><form hidden><input></form><form>${SIGNUP}</form></main>`, false],
+  'below a section header': [`<main><section><header><h2>Emergency contact</h2></header><form>${SIGNUP}</form></section></main>`, false],
+  'below a main header': [`<main><header><h1>Emergency contact</h1></header><form>${SIGNUP}</form></main>`, false],
+  'below a Japanese main header': [`<main><header><h1>会員登録（緊急連絡先）</h1></header><form>${SIGNUP}</form></main>`, false],
+  'below a heading in a grid row': [`<main><div class=row><div class=col><h1>Emergency contact</h1></div></div><form>${SIGNUP}</form></main>`, false],
+  'below a title with a step': [`<main><div><h1>Emergency contact</h1><h2>Step 2 of 3</h2></div><form>${SIGNUP}</form></main>`, false],
+  'below a heading group': [`<main><hgroup><h1>Shipping address</h1><h2>Where we send it</h2></hgroup><form>${SIGNUP}</form></main>`, false],
+  'below two title wrappers': [`<main><div class=outer><div class=inner><h1>Emergency contact</h1></div></div><form>${SIGNUP}</form></main>`, false],
+  'in a sidebar headed as another party': [`<aside><h2>Shipping address</h2><form>${SIGNUP}</form></aside>`, false],
+  'beside a sidebar about shipping': [`<main><h1>Create an account</h1><aside><h2>Shipping address</h2></aside><form>${SIGNUP}</form></main>`, true],
+  'after an inert form with its own heading': [`<main><form inert><h2>Shipping address</h2></form><form>${SIGNUP}</form></main>`, true],
 };
 
 const FOREIGN_TITLES = [...["Create account - Recipient's primary email address", "Sign up - Recipient's work email", "Create account - Recipient's mailing address"]
@@ -271,9 +281,9 @@ const ALIAS = 'fixture.alias@icloud.com';
 const HME = new vm.Script(buildHmeScripts({ profile: PROFILE }).inline);
 
 // The passwordless page with its extension, reduced to what the email needs.
-async function openHme(context, markup, mode) {
+async function openHme(context, markup, mode, { title = 'Create account', path = '/register' } = {}) {
   const origin = 'https://signup.example.org';
-  const dom = new JSDOM(`<!doctype html><title>Create account</title>${markup}`, { url: `${origin}/register`, runScripts: 'outside-only', pretendToBeVisual: true });
+  const dom = new JSDOM(`<!doctype html><title>${title}</title>${markup}`, { url: `${origin}${path}`, runScripts: 'outside-only', pretendToBeVisual: true });
   const { window } = dom;
   const box = { x: 0, y: 0, top: 0, left: 0, right: 120, bottom: 24, width: 120, height: 24 };
   window.HTMLElement.prototype.getClientRects = () => [box];
@@ -305,5 +315,22 @@ test('the anonymous address follows the same scope, confirmed or automatic', asy
     const page = await openHme(context, markup.replace('<input id=name autocomplete=name>', ''), mode);
     assert.deepEqual([page.email, page.asked.includes('selected-fill')], own ? [ALIAS, true] : ['', false], `${label} ${mode}`);
     if (!own) assert.deepEqual(page.confirmations, [], `${label} ${mode}`);
+  }
+});
+
+const CONTACT = '<section><h1>Contact us</h1><form action="/contact"><label>Email<input id=email type="email" autocomplete="email"></label>' +
+  '<textarea name="message"></textarea><button>Continue</button></form></section>';
+const SIGNUP_ASIDE = '<aside><h2>Create an account</h2><h3>Free shipping</h3><a href="/signup">Register now</a></aside>';
+
+test('a signup promotion beside a contact form does not make it a signup form', async context => {
+  const page = { title: 'Contact us', path: '/contact' };
+  for (const markup of [`<main>${SIGNUP_ASIDE}${CONTACT}</main>`, `<main>${CONTACT}${SIGNUP_ASIDE}</main>`]) {
+    const { window } = new JSDOM(`<!doctype html><title>${page.title}</title>${markup}`, { url: `http://localhost:8770${page.path}` });
+    context.after(() => window.close());
+    assert.deepEqual(signupContext(window.document), { ok: false, reason: 'no-signup-form' }, markup);
+    for (const mode of ['confirm', 'auto']) {
+      const hme = await openHme(context, markup, mode, page);
+      assert.deepEqual([hme.email, hme.asked.includes('selected-fill'), hme.confirmations], ['', false, []], `${mode} ${markup}`);
+    }
   }
 });
