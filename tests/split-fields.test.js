@@ -205,3 +205,84 @@ test('split values: a group that changed its meaning after the scan is not writt
   const date = run(dated(selects()), { between: document => { document.querySelector('dt').textContent = '入社日'; } });
   assert.deepEqual([date.fill.reason, date.all('y', 'm', 'd', 'family')], ['stale', ['', '', '', '']]);
 });
+
+test('split birthday: a selected first option that states a choice is kept', () => {
+  for (const [value, text] of [['private', '非公開'], ['private', '回答しない'], ['0', '非公開'], ['none', '指定なし']]) {
+    const markup = dated(selects()).replace('<option value="">--</option>', `<option value="${value}" selected>${text}</option>`);
+    const result = run(markup);
+    assert.deepEqual([result.all('y', 'm', 'd'), result.reasons.y], [[value, '', ''], 'nonempty'], text);
+  }
+  const shared = ['-', '--', '----', '選択してください', '▼選択', 'Select', '未選択'].map(blank => [blank, blank, blank]);
+  for (const blanks of [...shared, ['年', '月', '日'], ['Year', 'Month', 'Day'], ['YYYY', 'MM', 'DD'], ['年を選択', '月を選択', '日を選択']]) {
+    const lists = selects().map((select, index) => select.replace('value="">--<', `value="0">${blanks[index]}<`));
+    assert.deepEqual(run(dated(lists)).all('y', 'm', 'd'), ['1990', '1', '2'], blanks.join());
+  }
+});
+
+test('split values: another person or place around the group or on a control skips it', () => {
+  const tokens = BIRTHDAYS['autocomplete tokens'][0];
+  const named = selects({}, names).join('');
+  for (const markup of [
+    `<div role=group aria-label=お子様の生年月日>${tokens}</div>`,
+    `<div role=group aria-label=保護者><fieldset><legend>生年月日</legend>${selects().join('')}</fieldset></div>`,
+    `<fieldset><legend>配偶者の情報</legend><p>生年月日</p>${named}</fieldset>`,
+    `<div role=group aria-labelledby=h><h3 id=h>Guardian</h3>${tokens}</div>`,
+    `<p>Parent's date of birth</p>${named}`,
+    tokens.replace('id=d', 'id=d aria-label="子供の日"'),
+    tokens.replace('id=m', 'id=m name=kidBirthMonth'),
+    `<h3>お子様</h3>${dated(selects())}`,
+    `<div role=heading><span>保護者</span>の方</div>${tokens}`,
+  ]) untouched(markup, markup.includes('birth_year') ? names : ['y', 'm', 'd']);
+  const pair = '<input id=a maxlength=3><input id=b maxlength=4>';
+  const labelled = `<label for=a>郵便番号</label>${pair}`;
+  for (const markup of [
+    '<label for=a>郵便番号</label><input id=a name=shipping_zip1 maxlength=3><input id=b name=shipping_zip2 maxlength=4>',
+    labelled.replace('id=b', 'id=b name=deliveryZip2'),
+    labelled.replace('id=a', 'id=a autocomplete="work postal-code"'),
+    labelled.replace('id=b', 'id=b aria-label="郵便番号 送付先"'),
+    `<div role=group aria-label=勤務先>${labelled}</div>`,
+    `<fieldset><legend>請求先</legend>${labelled}</fieldset>`,
+    `<p>Office</p><input id=a name=zip1><input id=b name=zip2>`,
+    '<label for=a>郵便番号</label><input id=a name=shipping_zip1><input id=b name=shipping_zip2>',
+    '<div role=group aria-label=勤務先><label for=a>郵便番号</label><input id=a name=zip1><input id=b name=zip2></div>',
+    `<h3>お届け先</h3>${labelled}`,
+    `<h3>お届け先</h3><label for=a>郵便番号</label><input id=a name=zip1><input id=b name=zip2>`,
+    labelled.replace('id=a', 'id=a name=workzip1')
+  ]) untouched(markup, ['a', 'b']);
+  const late = run(ZIPS['numbered names'], { between: document => { document.getElementById('b').setAttribute('aria-label', '送付先'); } });
+  assert.deepEqual([late.fill.reason, late.all('a', 'b')], ['stale', ['', '']]);
+});
+
+test('split values: a section about the form itself does not make a group foreign', () => {
+  for (const title of ['ご契約者情報', 'ご入会者情報', 'ご予約者様', 'ご希望の会員情報', '資料請求']) {
+    for (const wrap of [body => `<fieldset><legend>${title}</legend>${body}</fieldset>`, body => `<h2>${title}</h2>${body}`]) {
+      assert.deepEqual(run(wrap(dated(selects()))).all('y', 'm', 'd'), ['1990', '1', '2'], title);
+      const address = ZIPS['one label'] + '<input id=c autocomplete=address-level2><input id=t autocomplete=address-line1>';
+      assert.deepEqual(run(wrap(address)).all('a', 'b', 'c', 't'), ['123', '4567', '千代田区', '千代田'], title);
+    }
+  }
+  assert.deepEqual(run(`<h2>お客様情報</h2>${ZIPS['numbered names']}`).all('a', 'b'), ['123', '4567']);
+});
+
+test('date and number inputs: a value off the step is not written', () => {
+  const single = attributes => `<input id=a type=date autocomplete=bday ${attributes}>`;
+  for (const attributes of ['min=1990-01-01 step=7', 'step=365']) {
+    const result = run(single(attributes), { prepare: document => {
+      const probe = document.getElementById('a').cloneNode();
+      probe.value = '1990-01-02';
+      assert.equal(probe.validity.stepMismatch, true, attributes);
+    } });
+    assert.deepEqual([result.read('a'), result.reasons.a, result.read('family')], ['', 'incompatible', '山田'], attributes);
+  }
+  for (const attributes of ['min=1990-01-02 step=7', 'min=1989-12-26 step=7', 'step=any', 'min=1990-01-01 step=ANY', 'step=0', 'step=-7', 'step=x']) {
+    assert.equal(run(single(attributes)).read('a'), '1990-01-02', attributes);
+  }
+  const parts = year => dated([`<input id=y type=number ${year}>`, '<input id=m>', '<input id=d>']);
+  for (const [year, birthday] of [['min=1900 step=5', '1991/01/02'], ['step=4', '1990/01/02']]) {
+    const result = run(parts(year), { values: { ...VALUES, birthday } });
+    assert.deepEqual([result.all('y', 'm', 'd'), result.reasons.y, result.reasons.m, result.reasons.d], [['', '', ''], 'incompatible', 'incompatible', 'incompatible'], year);
+  }
+  for (const year of ['min=1900 step=5', 'step=any', 'step=0', 'min=1990 step=0.1', 'min=1989.7 step=0.1']) {
+    assert.equal(run(parts(year)).read('y'), '1990', year);
+  }
+});

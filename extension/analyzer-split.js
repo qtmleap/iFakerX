@@ -4,7 +4,13 @@ import { autocompleteTokens, hiddenReason, labelTexts, textKey } from './analyze
 // A group is only reported when every control has its own unambiguous part; anything unclear is left alone.
 const SILENT = ['script', 'style', 'template', 'noscript', 'button', 'datalist', 'option', 'optgroup', 'svg'];
 const BUTTON_TYPES = ['hidden', 'submit', 'button', 'reset', 'image'];
-const OTHER_SUBJECT = /配送|配達|届け|予約|希望|来店|有効|契約|入社|入会|卒業|子様|子さま|お子|家族|配偶|パートナー|ペット|保護者|代理|緊急|勤務|会社|昭和|平成|令和|大正|明治|元号|和暦|delivery|shipping|billing|reservation|appointment|expir|company|child|spouse|partner/;
+// Whose value it is. Enclosing groups and headings are only checked for this, as their other words describe the whole page.
+const OTHER_OWNER = /配送|配達|届け|送付|送り先|請求先|子供|子ども|こども|子様|子さま|お子|家族|配偶|パートナー|ペット|保護者|代理|緊急|勤務|会社|有効期|delivery|shipping|billing|expir|company|child|spouse|partner|guardian|recipient/;
+// Which date it is. Only the text right at a control says that.
+const OTHER_DATE = /予約|希望|来店|有効|契約|入社|入会|卒業|昭和|平成|令和|大正|明治|元号|和暦|reservation|appointment/;
+// Short words that only count at the start of a name part, such as in work_zip or workzip but not in network.
+const FOREIGN_WORD = /(?:^|-)(?:kids?|parents?|family|work|office|cards?)(?:zip|postal|\d*(?:-|$))/;
+const HEADING = 'h1, h2, h3, h4, h5, h6, [role=heading]';
 
 const BIRTH = '(?:(?:ご|お)?(?:生年月日|誕生日)|birthday|birthdate|dateofbirth|dob)';
 const PART_WORDS = {
@@ -22,6 +28,8 @@ const BIRTH_NOTE = /^(?:[(]?西暦[)]?|[(].*[)]|※.*|例.*|半角.*)$/;
 const BIRTH_MENTION = /^(?:ご|お)?(?:生|誕)|birth|dob/;
 const GENERIC_NAMES = ['birthday', 'bday', 'birthdate', 'date'];
 const DATE_SEPARATOR = /^[-/.]$/;
+// What a list shows while nothing is chosen, besides dashes and part names. Any other first option is an answer.
+const BLANK_CHOICE = /^(?:yy|[年月日]?を?(?:(?:ご|未)?選択|お選び)(?:して)?(?:(?:くだ|下)さい)?|(?:please)?(?:select|choose)(?:a|your)?(?:year|month|day)?)?$/;
 
 const POSTAL_WORD = '(?:郵便番号|〒|postalcode|postcode|zipcode|zip)';
 const POSTAL_TEXT = new RegExp(`^${POSTAL_WORD}`);
@@ -38,7 +46,10 @@ const PART_RANGE = { year: [1900, 2099], month: [1, 12], day: [1, 31] };
 const isField = (el) => ['select', 'textarea'].includes(el.localName) || (el.localName === 'input' && !BUTTON_TYPES.includes(el.type));
 const identifier = (value) => String(value || '').replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 const identifiers = (el) => [el.getAttribute('name'), el.id].map(identifier).filter(Boolean);
-const shownKeys = (chunks) => chunks.filter(({ parent }) => !hiddenReason(parent)).map(({ key }) => key);
+const isOtherOwner = (text) => OTHER_OWNER.test(textKey(text)) || FOREIGN_WORD.test(identifier(text));
+const isForeign = (text) => isOtherOwner(text) || OTHER_DATE.test(textKey(text));
+const shown = (chunks) => chunks.filter(({ parent }) => !hiddenReason(parent));
+const shownKeys = (chunks) => shown(chunks).map(({ key }) => key);
 
 // The fields of the form in document order, each with the text between it and the previous field.
 function fieldsWithText(form) {
@@ -50,7 +61,7 @@ function fieldsWithText(form) {
     const node = walker.currentNode;
     if (node.nodeType === 3) {
       const key = textKey(node.data);
-      if (key) before.push({ key, parent: node.parentNode });
+      if (key) before.push({ key, foreign: isForeign(node.data), heading: node.parentNode.closest(HEADING), parent: node.parentNode });
     } else if (isField(node) && node.form === form) {
       fields.push({ el: node, before });
       before = [];
@@ -65,9 +76,21 @@ function explicitToken(el) {
 }
 
 // The nearest text before a group that is more than a remark about the format. Remarks still tell whose value it is.
-function captionOf(keys, note) {
-  const index = keys.findLastIndex((key) => !note.test(key));
-  return { caption: keys[index] ?? '', foreign: keys.slice(Math.max(index, 0)).some((key) => OTHER_SUBJECT.test(key)) };
+function captionOf(chunks, note) {
+  const index = chunks.findLastIndex(({ key }) => !note.test(key));
+  return { caption: chunks[index]?.key ?? '', foreign: chunks.slice(Math.max(index, 0)).some((chunk) => chunk.foreign) };
+}
+
+// True when a control, a group around it inside the form or a heading over it is about someone or something else.
+function foreignControls(members) {
+  return shown(members[0].before).some(({ heading }) => isOtherOwner(heading?.textContent)) || members.some(({ el }) => {
+    const around = [];
+    for (let node = el.parentElement; node && node !== el.form; node = node.parentElement) {
+      around.push(...labelTexts(node, false), node.querySelector(':scope > legend')?.textContent);
+    }
+    const own = [...labelTexts(el), ...['name', 'id', 'autocomplete'].map((name) => el.getAttribute(name))];
+    return own.some(isForeign) || around.some(isOtherOwner);
+  });
 }
 
 function groupLabel(members) {
@@ -86,9 +109,9 @@ function datePart(el, following) {
   const names = identifiers(el);
   if (token) {
     const part = DATE_PARTS.find((name) => token === `bday-${name}`);
-    return part && ![...keys, ...names].some((text) => OTHER_SUBJECT.test(text)) ? { part, birthday: true, explicit: true } : null;
+    return part ? { part, birthday: true, explicit: true } : null;
   }
-  if (keys.some((key) => !partOf(key) && !BIRTH_TEXT.test(key) && !isExample(key)) || names.some((name) => OTHER_SUBJECT.test(name))) return null;
+  if (keys.some((key) => !partOf(key) && !BIRTH_TEXT.test(key) && !isExample(key))) return null;
   const tokens = names.flatMap((name) => name.split('-'));
   const firstOption = el.localName === 'select' && el.options.length ? partOf(textKey(el.options[0].text)) : undefined;
   const stated = [...keys.map(partOf), firstOption,
@@ -104,12 +127,11 @@ function birthdayGroup(fields, dateParts, index) {
   const group = fields.slice(index, index + 3);
   const parts = dateParts.slice(index, index + 3);
   if (group.length < 3 || parts.some((item) => !item) || new Set(parts.map((item) => item.part)).size !== 3) return null;
-  const lead = shownKeys(group[0].before);
-  const { caption, foreign } = captionOf(lead.filter((key) => !partOf(key)), BIRTH_NOTE);
+  const { caption, foreign } = captionOf(shown(group[0].before).filter(({ key }) => !partOf(key)), BIRTH_NOTE);
   const between = group.slice(1).flatMap(({ before }) => shownKeys(before));
   if (!parts.every((item) => item.explicit) && between.some((key) => !DATE_SEPARATOR.test(key) && !partOf(key))) return null;
   const previous = fields[index - 1]?.el;
-  if (foreign || (previous?.localName === 'select' && [...previous.options].some((option) => /昭和|平成/.test(option.text)))) return null;
+  if (foreign || foreignControls(group) || (previous?.localName === 'select' && [...previous.options].some((option) => /昭和|平成/.test(option.text)))) return null;
   if (![caption, groupLabel(group)].some((key) => BIRTH_TEXT.test(key)) && !parts.some((item) => item.birthday) && !parts.every((item) => item.named)) return null;
   return { role: 'birthday', members: DATE_PARTS.map((part) => ({ part, el: group[parts.findIndex((item) => item.part === part)].el })) };
 }
@@ -118,7 +140,7 @@ function numberedPostal(first, second) {
   return identifiers(first).some((head) => identifiers(second).some((tail) => POSTAL_SUFFIXES.some(([left, right]) => {
     if (!head.endsWith(left) || !tail.endsWith(right)) return false;
     const stem = head.slice(0, -left.length).replace(/-$/, '');
-    return stem === tail.slice(0, -right.length).replace(/-$/, '') && POSTAL_STEM.test(stem) && !OTHER_SUBJECT.test(stem);
+    return stem === tail.slice(0, -right.length).replace(/-$/, '') && POSTAL_STEM.test(stem);
   })));
 }
 
@@ -131,13 +153,14 @@ function postalGroup(fields, index) {
   if (tokens.some((token) => token && token !== 'postal-code')) return null;
   const keys = group.flatMap(({ el }) => labelTexts(el)).map(textKey).filter(Boolean);
   if (keys.some((key) => !POSTAL_LABEL.test(key) && !isExample(key)) || shownKeys(group[1].before).some((key) => !POSTAL_LABEL.test(key))) return null;
-  const { caption, foreign } = captionOf(shownKeys(group[0].before), POSTAL_NOTE);
+  const { caption, foreign } = captionOf(shown(group[0].before), POSTAL_NOTE);
   if (foreign) return null;
   const labelled = [caption, groupLabel(group), ...keys].some((key) => POSTAL_TEXT.test(key) && POSTAL_LABEL.test(key)) || tokens.every(Boolean);
   const exact = first.maxLength === 3 && second.maxLength === 4;
   const partial = [first, second].every((el) => el.maxLength < WHOLE_POSTAL_LENGTH);
   if (!(labelled && exact) && !(partial && numberedPostal(first, second))) return null;
-  return { role: 'postal', members: [{ part: 'head', el: first }, { part: 'tail', el: second }] };
+  // A foreign pair is still reported, so that neither half is filled as a lone postal code.
+  return { role: 'postal', foreign: foreignControls(group), members: [{ part: 'head', el: first }, { part: 'tail', el: second }] };
 }
 
 export function splitGroups(form) {
@@ -159,12 +182,14 @@ export function isWholeSplit(entries) {
 }
 
 export function isSplitMember(form, { el, role, part }) {
-  return splitGroups(form).some((group) => group.role === role && group.members.some((member) => member.el === el && member.part === part));
+  return splitGroups(form).some((group) => !group.foreign && group.role === role && group.members.some((member) => member.el === el && member.part === part));
 }
+
+const optionText = (option) => option.text.slice(0, 80).normalize('NFKC').replace(/\s+/g, '').toLowerCase();
 
 // The number an option stands for, or null for a placeholder. The shown text decides, because scripts may count months from zero.
 function optionNumber(option, part) {
-  const text = option.text.slice(0, 80).normalize('NFKC').replace(/\s+/g, '').toLowerCase();
+  const text = optionText(option);
   const [minimum, maximum] = PART_RANGE[part];
   let number = null;
   if (part === 'year') {
@@ -182,7 +207,10 @@ export function findDateOption(select, part, number) {
 
 export function isEmptyDateSelect(select, part) {
   const selected = select.options[select.selectedIndex];
-  return !!selected && (selected.getAttribute('value') === '' || (select.selectedIndex === 0 && optionNumber(selected, part) === null));
+  if (!selected) return false;
+  if (selected.getAttribute('value') === '') return true;
+  const text = optionText(selected).replace(/^[-ー―‐–—−=▼▽(【\[.]+|[-ー―‐–—−=▼▽)】\].。:]+$/g, '');
+  return select.selectedIndex === 0 && optionNumber(selected, part) === null && (BLANK_CHOICE.test(text) || !!partOf(text));
 }
 
 // The spellings of one part of a birthday such as 1990/01/02, the likeliest first.
@@ -205,9 +233,20 @@ export function validBirthday(value) {
   return calendar.getUTCFullYear() === year && calendar.getUTCMonth() + 1 === month && calendar.getUTCDate() === day;
 }
 
-// ISO dates compare like text. The browser ignores lengths and patterns on both types.
+// Steps count from the minimum, or else from zero or 1970-01-01. Date steps are whole days.
+function onStep(el, value, minimum) {
+  const step = el.getAttribute('step');
+  if (step?.toLowerCase() === 'any') return true;
+  const dated = el.type === 'date';
+  const at = dated ? (text) => Date.parse(text) / 86_400_000 : Number;
+  const stated = Number(step) > 0 ? Number(step) : 1;
+  const steps = (at(value) - ((minimum !== null && at(minimum)) || 0)) / (dated ? Math.max(Math.round(stated), 1) : stated);
+  return Math.abs(steps - Math.round(steps)) < 1e-7;
+}
+
+// ISO dates compare like text. The browser ignores lengths and patterns on both types, but not the step.
 export function fitsRange(el, value) {
   const read = el.type === 'date' ? (text) => /^\d{4}-\d{2}-\d{2}$/.test(text) ? text : null : (text) => text?.trim() ? Number(text) : null;
   const [minimum, maximum] = ['min', 'max'].map((name) => read(el.getAttribute(name)));
-  return !(minimum !== null && read(value) < minimum) && !(maximum !== null && read(value) > maximum);
+  return !(minimum !== null && read(value) < minimum) && !(maximum !== null && read(value) > maximum) && onStep(el, value, minimum);
 }

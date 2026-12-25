@@ -6,6 +6,7 @@ const dir = new URL('./', import.meta.url);
 
 function moduleBundle(filename, exports, dependencies = {}, transform = source => source) {
   const source = transform(fs.readFileSync(new URL(filename, dir), 'utf8'))
+    .replace(/^[ \t]*\/\/.*\n/gm, '')
     .replace(/^import\s+[^;]+;\s*$/gm, '')
     .replace(/^export\s*\{[^}]*\};\s*$/gm, '')
     .replace(/^export\s+(?=(?:async\s+)?function|const|let|class)/gm, '');
