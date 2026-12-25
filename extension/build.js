@@ -57,8 +57,19 @@ function mergeDeclarations(text) {
   })).join('');
 }
 
+// Short names for the constants that a module keeps to itself. One that is also a word in a string or pattern, or a property, keeps its own.
+function shortenConstants(text, source, exports) {
+  const names = [...source.matchAll(/^const ([A-Z][A-Z\d_]{2,}) = /gm)].map(match => match[1]).filter(name => !exports.includes(name));
+  return names.reduce((parts, name, index) => {
+    const short = `$${index.toString(36)}`, word = `(?<![\\w$])${name}(?![\\w$])`;
+    const code = new RegExp(`(?<!\\.)${word}(?!:)`, 'g'), inserted = new RegExp(`\\$\\{${name}\\}`, 'g');
+    const renamed = parts.map((part, at) => at % 2 ? part.replace(inserted, () => `\${${short}}`) : part.replace(code, () => short));
+    return renamed.some(part => new RegExp(word).test(part)) ? parts : renamed;
+  }, text.split(LITERAL)).join('');
+}
+
 function pageModule(...args) {
-  const lines = moduleBundle(...args).split('\n').map(line => line.trim()).filter(Boolean);
+  const source = moduleBundle(...args), lines = source.split('\n').map(line => line.trim()).filter(Boolean);
   for (const line of lines) {
     if (/\S\s+\/\/ /.test(line)) throw new Error(`Unsupported comment behind code: ${args[0]}`);
     if (line.split('`').length % 2 === 0 && !/\/.*`.*\//.test(line)) throw new Error(`Unsupported template literal: ${args[0]}`);
@@ -66,8 +77,8 @@ function pageModule(...args) {
   const compact = part => part.replace(/ ([!=]==(?! true\b)|[<>]=?|[-+*|&?]*=|[-+*]) (?![=+-]|!--)/g, '$1').replace(/(?<=^|[)\]]) \+$/, '+').replace(/ *(=>|&&|\|\||\?\?|[(){}[\],;:?]) */g, '$1')
     .replace(/\bObject\.freeze\(/g, 'F(').replace(/(?<!===? )\b(?:true|(false))\b/g, (word, no) => no ? '!1' : '!0').replace(/[;,](?=})|(?<=}=) |(?<=\breturn) (?=!|$)/g, '').replace(/(?<![\w$])\((\w+)\)=>/g, '$1=>');
   const unescaped = literal => /^".*\\"/.test(literal) && !literal.includes("'") ? `'${literal.slice(1, -1).replace(/\\(.)/g, (pair, sign) => sign === '"' ? sign : pair)}'` : literal;
-  return mergeDeclarations(joinLines(lines.map((line, at) => line.includes('//') || !lines[at + 1]?.startsWith('}') ? line : line.replace(/;$/, ''))
-    .map(line => line.split('`').length > 3 || (args[0] === 'analyzer.js' && /^return Object\.freeze/.test(line)) ? line : line.split(LITERAL).map((part, index) => index % 2 ? unescaped(part) : compact(part)).join(''))));
+  return shortenConstants(mergeDeclarations(joinLines(lines.map((line, at) => line.includes('//') || !lines[at + 1]?.startsWith('}') ? line : line.replace(/;$/, ''))
+    .map(line => line.split('`').length > 3 || (args[0] === 'analyzer.js' && /^return Object\.freeze/.test(line)) ? line : line.split(LITERAL).map((part, index) => index % 2 ? unescaped(part) : compact(part)).join('')))), source, args[1]);
 }
 
 export function buildInlineScript({ profile = PROFILE } = {}) {
@@ -92,9 +103,9 @@ const pwForm=${pageModule('password-form.js', ['passwordConstraintsFor', 'fitsDe
     ...members('pattern', ['parsePasswordPattern']), ...members('rules', ['parsePasswordRules']) })};
 const phones=${pageModule('phone-data.js', ['PHONE_DATA'])};
 const phone=${pageModule('phone.js', ['generatePhoneCandidate', 'isPhoneCandidate'], { ...members('phones', ['PHONE_DATA']), ...members('gen', ['randomInt']) })};
-const analyzerHeadings = ${pageModule('analyzer-headings.js', ['CHANGE', 'CHANGES', 'CONTROLS', 'HEADINGS', 'JP_CHANGE', 'NAV_FOOTER', 'NECESSITY', 'NOTE', 'PART_CAPTION', 'PLACE', 'advertises', 'applicableForm', 'callTexts', 'captionSubject', 'formHeadings', 'hasFields', 'headingRank', 'hiddenReason', 'imagesOf', 'ineligibleReason', 'isAside', 'isBrand', 'isData', 'isField', 'isIdleNote', 'isLinked', 'isPartCaption', 'isRegistrationAction', 'isRegistrationCaption', 'isStepCaption', 'isTitle', 'joined', 'labelledNames', 'lastingTitles', 'legends', 'memo', 'normalized', 'opens', 'precedes', 'readPage', 'registers', 'registrationText', 'takesData', 'withoutNecessity'])};
+const analyzerHeadings = ${pageModule('analyzer-headings.js', ['CHANGE', 'CHANGES', 'CONTROLS', 'HEADINGS', 'JP_CHANGE', 'NAV_FOOTER', 'NECESSITY', 'NOTE', 'PART_CAPTION', 'PLACE', 'advertises', 'applicableForm', 'blockBeside', 'callTexts', 'captionSubject', 'formHeadings', 'hasFields', 'headingRank', 'hiddenReason', 'imagesOf', 'ineligibleReason', 'isAside', 'isBrand', 'isData', 'isField', 'isIdleNote', 'isLinked', 'isPartCaption', 'isRegistrationAction', 'isRegistrationCaption', 'isStepCaption', 'isTitle', 'joined', 'labelledNames', 'lastingTitles', 'legends', 'memo', 'normalized', 'opens', 'precedes', 'readPage', 'registers', 'registrationText', 'takesData', 'withoutNecessity'])};
 const analyzerRoles = ${pageModule('analyzer-roles.js', ['ADDRESS_ROLES', 'ADDRESS_VALUE_KEYS', 'KANA_ROLES', 'ROLE_ORDER', 'textKey', 'autocompleteTokens', 'autocompleteContext', 'isScoped', 'labelTexts', 'registersOther', 'resolveRole', 'tails', 'hiddenReason', 'controlIneligibleReason', 'describe'],
-    members('analyzerHeadings', ['NECESSITY', 'PLACE', 'callTexts', 'captionSubject', 'formHeadings', 'hasFields', 'headingRank', 'hiddenReason', 'ineligibleReason', 'isBrand', 'isData', 'isField', 'isPartCaption', 'isRegistrationCaption', 'isStepCaption', 'joined', 'labelledNames', 'legends', 'normalized', 'precedes', 'readPage', 'takesData']))};
+    members('analyzerHeadings', ['NECESSITY', 'PLACE', 'blockBeside', 'callTexts', 'captionSubject', 'formHeadings', 'hasFields', 'headingRank', 'hiddenReason', 'ineligibleReason', 'isBrand', 'isData', 'isField', 'isPartCaption', 'isRegistrationCaption', 'isStepCaption', 'joined', 'labelledNames', 'legends', 'normalized', 'precedes', 'readPage', 'takesData']))};
 const analyzerSplit = ${pageModule('analyzer-split.js', ['splitGroups', 'isWholeSplit', 'isSplitMember', 'findDateOption', 'isEmptyDateSelect', 'datePartValues', 'optionFor', 'validBirthday', 'fitsRange'],
     members('analyzerRoles', ['autocompleteTokens', 'hiddenReason', 'labelTexts', 'textKey']))};
 const values=${pageModule('analyzer-values.js', ['hintConstraint', 'fitsHint', 'controlFits', 'isEmptyControl', 'findPrefectureOption', 'fitsConstraints', 'buildPlan', 'holdsValue'],

@@ -345,3 +345,15 @@ test('a top heading without words titles the section with the data of the form, 
   await assertAccepted(context, UNTITLED, [fields => page(logo, `<section>${titledForm(fields)}</section>`), fields => page(`<section>${logo}</section>`, titledForm(fields)),
     ...['ベビー・子ども服の通販 ミキ', '<img alt="ベビー・子ども服の通販 ミキ">'].map(name => fields => page(`<section><h1><a href="/">${name}</a></h1>${titledForm(fields)}</section>`))], 4);
 });
+
+test('a control that takes no data gives a heading that says whose data it is no fields, but any other a part of its own', async context => {
+  const beside = (heading, control) => fields => page(TITLE, form(fields, `<div><h2>${heading}</h2>${control}</div>`));
+  const checkbox = '<label><input type=checkbox value=1> Same as billing</label>', select = '<select><option>1</option></select>', radio = '<input type=radio value=1>';
+  const owners = ['Register your child', 'Shipping address', "Child's details", 'お子様の情報'];
+  await assertForeign(context, REGISTRATION, [...owners, 'Shipping', 'Guardian'].map(heading => beside(heading, checkbox)), 4);
+  await assertForeign(context, REGISTRATION, owners.flatMap(heading => ['<input disabled>', '<input readonly value=1>', select, radio].map(control => beside(heading, control))), 2);
+  const choices = ['Shipping method', 'Delivery', 'Number of children', 'Children', 'お子様の人数'].flatMap(heading => [select, radio].map(control => beside(heading, control)));
+  await assertAccepted(context, UNTITLED, [...choices, beside('Shipping method', checkbox)], 2);
+  // A part about nobody ends none about someone else before it.
+  await assertForeign(context, REGISTRATION, [fields => page(TITLE, form(fields, `<h2>Register your child</h2><div><h2>Terms</h2>${checkbox}</div>`))]);
+});
