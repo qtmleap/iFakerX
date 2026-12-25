@@ -645,12 +645,12 @@ const ROLE_TEXT = {
   family: ['姓', '氏', '苗字', '名字', '姓(漢字)', 'lastname', 'familyname', 'surname'],
   given: ['名', '名(漢字)', 'firstname', 'givenname', 'forename'],
   fullName: ['氏名', '名前', 'お名前', '氏名(漢字)', 'お名前(漢字)', 'fullname'],
-  familyKana: ['セイ', 'せい', 'ミョウジ', 'みょうじ', '姓(カナ)', '姓(フリガナ)', '姓(ふりがな)', '姓カナ', '姓フリガナ',
-    'フリガナ(姓)', 'ふりがな(姓)', 'フリガナ(セイ)', 'ふりがな(せい)', 'カナ(セイ)', '姓(セイ)', '姓(せい)', 'セイ(カナ)', 'せい(ふりがな)', 'lastnamekana', 'familynamekana', 'lastnamefurigana'],
-  givenKana: ['メイ', 'めい', '名(カナ)', '名(フリガナ)', '名(ふりがな)', '名カナ', '名フリガナ',
-    'フリガナ(名)', 'ふりがな(名)', 'フリガナ(メイ)', 'ふりがな(めい)', 'カナ(メイ)', '名(メイ)', '名(めい)', 'メイ(カナ)', 'めい(ふりがな)', 'firstnamekana', 'givennamekana', 'firstnamefurigana'],
-  fullKana: ['フリガナ', 'ふりがな', 'カナ', '氏名(フリガナ)', '氏名(ふりがな)', '氏名(カナ)', 'お名前(フリガナ)',
-    'お名前(ふりがな)', 'お名前(カナ)', 'フリガナ(カナ)', 'ふりがな(ふりがな)', 'fullnamekana', 'furigana', 'kana'],
+  familyKana: ('セイ せい ミョウジ みょうじ 姓(カナ) 姓(フリガナ) 姓(ふりがな) 姓カナ 姓フリガナ フリガナ(姓) ふりがな(姓) フリガナ(セイ) ふりがな(せい) カナ(セイ) 姓(セイ) 姓(せい) ' +
+    'セイ(カナ) せい(ふりがな) lastnamekana familynamekana lastnamefurigana').split(' '),
+  givenKana: ('メイ めい 名(カナ) 名(フリガナ) 名(ふりがな) 名カナ 名フリガナ フリガナ(名) ふりがな(名) フリガナ(メイ) ふりがな(めい) カナ(メイ) 名(メイ) 名(めい) メイ(カナ) ' +
+    'めい(ふりがな) firstnamekana givennamekana firstnamefurigana').split(' '),
+  fullKana: ('フリガナ ふりがな カナ 氏名(フリガナ) 氏名(ふりがな) 氏名(カナ) お名前(フリガナ) お名前(ふりがな) お名前(カナ) フリガナ(カナ) ふりがな(ふりがな) fullnamekana ' +
+    'furigana kana').split(' '),
   username: ['ユーザー名', 'ユーザ名', 'ユーザーid', 'ユーザid', 'ログインid', 'username', 'userid', 'loginid'],
   postal: ['郵便番号', '〒'],
   prefecture: ['都道府県'],
@@ -719,12 +719,14 @@ function autocompleteRole(el) {
   return AUTOCOMPLETE_ROLE[field] || null;
 }
 
-const ALWAYS_OTHER_PARTY = /(?:緊急連絡|配送|届け?|送[付り]|請求|勤務)先|受取人|\bemergency[- ]contacts?\b/;
-const OTHER_PARTY = new RegExp(`${ALWAYS_OTHER_PARTY.source}|(?:配送|請求)(?:情報|住所)|子(?:供|ども|様|さ[まん])|家族|保護者|親権者|両親`);
+const PARTY_NOUN = "(?:address|details|info|information|contact|name|first|last|e-?mail|phone|postal|zip|city)";
+const JP_ALWAYS = /(?:緊急(?:時の?)?ご?連絡|配送|届け?|送[付り]|請求|勤務)先|(?:配送|請求)(?:情報|住所)|受取人/;
+const EN_ALWAYS = new RegExp(`\\b(?:emergency[- ]contacts?|shipping|billing|recipient)\\b|\\bdelivery(?:['’]?s)? ${PARTY_NOUN}\\b`);
+const OTHER_PARTY = new RegExp(`${JP_ALWAYS.source}|子(?:供|ども|様|さ[まん])|家族|保護者|親権者|両親`);
 const PARTY = '(?:shipping|billing|delivery|recipient)';
 const RELATIVE = '(?:(?:legal )?guardian|parent|child(?:ren)?|spouse)';
 const PARTY_PHRASE = new RegExp(`^(?:(?:your|the) )?(?:${PARTY}|${RELATIVE})\\b|\\b${PARTY}[^a-z]*$|` +
-  `\\b(?:${PARTY}|${RELATIVE})(?:['’]?s)? (?:address|details|info|information|contact|name|first|last|e-?mail|phone|postal|zip|city)\\b|` +
+  `\\b(?:${PARTY}|${RELATIVE})(?:['’]?s)? ${PARTY_NOUN}\\b|` +
   `(?:\\b(?:of|for)\\b|[(\\[【/:]|[-–—])\\s*(?:(?:your|the|an?)\\s+)?${RELATIVE}(?:['’]?s)?\\b|\\bemergency[- ]contacts?\\b`);
 const PARTY_ATTRIBUTE = new RegExp(`(?:^|[^a-z0-9])(?:${PARTY}|guardian|parent|spouse|emergency|(?:ship|bill|child)(?:[^a-z0-9]|to))`);
 const REGISTRATION_TITLE = /^(?:新規)?会員登録|^(?:(?:account|member|user) )?(?:sign[ -]?up|create (?:an? |your )?(?:account|profile)|(?:registration|register\b)(?![^(\-–—]*\b(?:shipping|billing|delivery|recipient|address|guardian|parent|child|spouse|emergency)))/;
@@ -738,7 +740,7 @@ function namesOtherParty(text) {
 }
 const titlesOtherParty = (text) => {
   const phrase = normalized(text);
-  return namesOtherParty(phrase) && (ALWAYS_OTHER_PARTY.test(phrase) || !REGISTRATION_TITLE.test(phrase.replace(CAPTION_PREFIX, '')));
+  return namesOtherParty(phrase) && (JP_ALWAYS.test(phrase.replace(/ /g, '')) || EN_ALWAYS.test(phrase) || !REGISTRATION_TITLE.test(phrase.replace(CAPTION_PREFIX, '')));
 };
 const attributeOfOtherParty = (node) => ['name', 'id'].some((name) =>
   PARTY_ATTRIBUTE.test((node.getAttribute(name) || '').replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase()));

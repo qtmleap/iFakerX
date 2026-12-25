@@ -377,9 +377,17 @@ test('a plain 名前 label is a full name unless the parts are asked for', conte
 test('a registration caption of another party does not exempt it', context => {
   const group = title => `<fieldset><legend>${title}</legend><input id=f autocomplete=family-name></fieldset>`;
   for (const title of ['緊急連絡先の新規登録', '配送先の新規登録', 'Shipping address registration', 'Emergency contact (required for registration)',
-    'Registration - Emergency Contact', '会員登録（緊急連絡先）', '会員登録者の緊急連絡先', 'Sign up - Emergency contact', '会員登録（配送先）', 'Emergency contact registration']) {
+    'Registration - Emergency Contact', '会員登録（緊急連絡先）', '会員登録者の緊急連絡先', 'Sign up - Emergency contact', '会員登録（配送先）', 'Emergency contact registration',
+    'Step 2: Registration - Shipping Address', '2. Registration - Billing Address', '2. Sign up - Recipient Details', '2. 会員登録（配送住所）',
+    '会員登録 緊急 連絡先', '緊急時の連絡先', '緊急時連絡先', '緊急時のご連絡先']) {
     const result = run(context, group(title));
     assert.deepEqual([result.all('f'), result.filled.includes('f')], [[''], false], title);
   }
-  assert.deepEqual(run(context, group('会員登録（ご家族でお得）')).all('f'), ['山田']);
+  for (const label of ['緊急時の連絡先', '緊急時連絡先', '緊急時のご連絡先']) {
+    assert.deepEqual(run(context, `<label for=f>姓（${label}）</label><input id=f autocomplete=family-name>`).all('f'), [''], label);
+  }
+  for (const title of ['会員登録（ご家族でお得）', '1. 会員登録（ご家族でお得）', '2. 会員登録（ご家族でお得）', 'Sign up for free delivery',
+    'Step 1: Sign up for free delivery', 'Register (Parent)', 'Register - Parent', 'Sign-up (Parent)', 'Create your profile (Parent)']) {
+    assert.deepEqual(run(context, group(title)).all('f'), ['山田'], title);
+  }
 });
