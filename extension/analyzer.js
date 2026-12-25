@@ -124,7 +124,7 @@ function analyzeForm(form, context) {
 
   const passwords = [];
   let incomplete = false;
-  const foreign = fresh.filter((el) => autocompleteContext(el, scan).foreign);
+  const foreign = fresh.filter((el) => { const context = autocompleteContext(el, scan); return context.foreign || context.scoped; });
   for (const el of fresh) {
     if (foreign.includes(el)) { skip(el, 'unsupported'); continue; }
     // After the password of someone else, the next one may be its confirmation.

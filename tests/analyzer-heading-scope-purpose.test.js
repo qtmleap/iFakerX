@@ -172,3 +172,110 @@ test('a scan walks up and down the page in proportion to the number of forms', c
     }
   }
 });
+
+const submits = (fields, extra = '', label = 'Sign up') => page(TITLE, `<form>${fields}${extra}<button>${label}</button></form>`);
+
+test('an image button speaks for the form that owns it, and a button for the address it submits to', async context => {
+  await assertRefused(context, REGISTRATION, [
+    fields => page(TITLE, `<form id=f>${fields}<button>Next</button></form>`, '<input form=f type=image alt="Reset password">'),
+    fields => page(TITLE, `<form id=f>${fields}</form><button form=f formaction="/reset-password">Continue</button>`),
+    fields => page(TITLE, `<form>${fields}<input type=image alt=Continue formaction="/login"></form>`)]);
+  await assertAccepted(context, UNTITLED, [
+    fields => page(TITLE, `<form>${fields}<input type=image form=other alt="Reset password"><button>Next</button></form>`) + '<form id=other></form>',
+    fields => page(TITLE, `<form id=f>${fields}</form><input form=f type=image alt="Sign up">`),
+    fields => page(TITLE, `<form>${fields}<button formaction="/register">Next</button><button type=button formaction="/login">Help</button><button disabled formaction="/login">Go</button></form>`)]);
+  const { document } = open(context, submits(EMAIL + NEW), REGISTRATION).window;
+  const { formEvidenceKey } = signupContext(document);
+  document.querySelector('button').setAttribute('formaction', '/register/2');
+  assert.notEqual(signupContext(document).formEvidenceKey, formEvidenceKey, 'the address is evidence');
+});
+
+test('what a form links to or offers besides does not veto it when its submit button registers', async context => {
+  const others = ['<button type=button aria-label="Sign in with Google"><svg></svg></button>', '<a href="/google"><img alt="Login with Google"></a>', '<button type=button aria-label="Change password visibility"></button>',
+    '<a href="/login">Log in</a>', '<a href="/login">ログインはこちら</a>', '<a href="/forgot">Forgot password?</a>'];
+  await assertAccepted(context, UNTITLED, others.map(other => fields => submits(fields, other)));
+  for (const other of others) assert.equal(detect(context, submits(EMAIL + NEW, other, 'Next'), REGISTRATION).ok, false, `${other} without a registration`);
+  await assertRefused(context, REGISTRATION, [fields => submits(fields, '<button>Log in</button>'), fields => submits(fields, '<input type=image alt="Reset password">')]);
+});
+
+test('a name in several parts and the legend of a group are read as a whole', async context => {
+  const parts = '<span id=a>Reset</span> <span id=b>password</span>';
+  await assertRefused(context, REGISTRATION, [
+    fields => page(TITLE, parts, `<form id=f>${fields}</form><button form=f aria-labelledby="a b">→</button>`),
+    fields => page(TITLE, parts, form(fields).replace('<form>', '<form aria-labelledby="a b">')),
+    fields => page(TITLE, form(`<fieldset><legend>Reset password</legend>${fields}</fieldset>`))]);
+  await assertAccepted(context, UNTITLED, ['Login details', 'ログイン情報', 'ログインパスワード', 'Your details'].map(legend => fields => page(TITLE, form(`<fieldset><legend>${legend}</legend>${fields}</fieldset>`))));
+  assert.equal(detect(context, page(TITLE, form(`<fieldset hidden><legend>Reset password</legend></fieldset>${EMAIL}${NEW}`)), REGISTRATION).ok, true, 'a hidden legend');
+});
+
+test('a page title names its purpose in any of its parts', async context => {
+  const refused = ['Acme | パスワード再設定', 'Acme｜パスワード再設定', 'Acme | Reset password', 'Acme - Reset password', 'Acme – Step 2: Reset password', 'Acme — Log in', 'Acme : Checkout', 'Acme / Edit profile',
+    'Set a new password', 'Acme | Save new password', 'Recover password', 'Acme | 登録情報の変更'];
+  for (const title of refused) assert.equal(detect(context, page(form(NAME + EMAIL + NEW)), { title, path: '/start' }).ok, false, title);
+  for (const title of [refused[0], refused[3], refused[8]]) await assertRefused(context, { title, path: '/start' }, [fields => page(form(fields))]);
+  for (const title of ['Create account | Log in', 'Sign up - Acme - Checkout made easy', 'Acme | 新規登録 | ログイン', 'Acme-Reset password']) {
+    assert.equal(detect(context, page(TITLE, form(EMAIL + NEW)), { title, path: '/start' }).ok, true, title);
+  }
+  for (const label of ['Set new password', 'Save new password', 'Recover password']) await assertRefused(context, REGISTRATION, [fields => submits(fields, '', label)]);
+  await assertRefused(context, REGISTRATION, [fields => submits(fields, '<button type=button>Sign up</button>', 'Save new password')]);
+});
+
+test('a caption for the login data of a registration is no login, but a change of the account is no registration', async context => {
+  const captioned = caption => fields => page('<h1>会員登録</h1>', `<form><h2>${caption}</h2>${fields}<button>登録する</button></form>`);
+  await assertAccepted(context, UNTITLED, ['ログイン情報', 'ログイン情報の設定', 'ログインID・パスワード'].map(captioned));
+  const login = (fields, attributes = '', button = 'ログイン') => page('<h1>ログイン情報の入力</h1>', `<form ${attributes}>${fields}<button>${button}</button></form>`);
+  await assertRefused(context, REGISTRATION, [fields => login(fields), fields => login(fields, 'action="/login"', '次へ')]);
+  await assertRefused(context, { title: '会員登録', path: '/login' }, [fields => login(fields, '', '次へ')]);
+  const changes = ['登録情報の変更', 'ご登録内容の変更', 'お客様情報の変更', '個人情報の編集', 'お客様情報更新', 'プロフィール編集', 'プロフィールの設定', '退会手続き', 'アカウント削除', 'アカウントの削除', 'Delete your account', 'Delete account',
+    'ログイン情報の変更', 'ログインIDをお忘れの方', 'ログインパスワードの再設定'];
+  for (const title of changes) assert.equal(detect(context, page(`<h1>${title}</h1>`, form(NAME + EMAIL + NEW)), REGISTRATION).ok, false, title);
+  for (const title of changes.slice(0, 3)) await assertRefused(context, REGISTRATION, [fields => page(`<h1>${title}</h1>`, form(fields))]);
+});
+
+test('a search by its label or a control nobody can use is no other form', async context => {
+  const searches = ['<form><label>Search <input name=term></label></form>', '<form><label for=term>検索</label><input id=term></form>', '<form><label>サイト内検索<input name=term></label></form>'];
+  await assertRefused(context, { title: 'Reset password', path: '/start' }, searches.map(search => fields => search + page(form(fields))));
+  await assertAccepted(context, REGISTRATION, searches.map(search => fields => search + page(form(fields))));
+  const idle = ['<form><input inert></form>', '<form><div inert><input></div></form>', searches[0]];
+  await assertRefused(context, REGISTRATION, idle.map(other => fields => page(`<div>${RESET}</div>`, other, `<div>${form(fields)}</div>`)));
+});
+
+const CHILD = ['Sign up for your child', 'Create an account for your child', 'Register for my spouse', 'Create a child account', 'Create guardian account', 'お子様の会員登録', 'お子様の登録', '会員登録（保護者用）', '新規登録（お子様用）', '新規登録（保護者の方）'];
+test('a registration of someone else is one in a heading, a page title and a button', async context => {
+  for (const text of CHILD) {
+    assert.equal(refusal(context, page(`<h1>${text}</h1>`, form(NAME + EMAIL + NEW)), REGISTRATION), 'nothing-to-fill', text);
+    assert.notEqual(refusal(context, page(`<h1>${text}</h1>`, form(NAME + EMAIL + PLAIN)), UNTITLED), 'ok', text);
+    assert.equal(detect(context, page(TITLE, form(EMAIL + NEW)), { title: `Acme | ${text}`, path: '/register' }).ok, false, text);
+    assert.equal(detect(context, submits(EMAIL + NEW, '', text), REGISTRATION).ok, false, text);
+  }
+  for (const text of [CHILD[1], CHILD[7]]) {
+    await assertUntouched(context, page(`<h1>${text}</h1>`, form(EMAIL)), REGISTRATION);
+    await assertRefused(context, REGISTRATION, [fields => submits(fields, '', text)]);
+  }
+});
+
+test('the name of a site before a registration of someone else does not hide it', async context => {
+  const refused = ['Acme School - Register your child', 'Acme - Child Registration', 'Acme - お子様の登録', 'Acme - 会員登録（保護者）', 'Acme – Sign up - Parent', 'Sign up - Parent', "Create an account for your child's school"];
+  for (const title of refused) assert.equal(detect(context, page(TITLE, form(EMAIL + NEW)), { title, path: '/register' }).ok, false, title);
+  for (const title of refused.slice(0, 3)) await assertRefused(context, { title, path: '/register' }, [fields => page(TITLE, form(fields))]);
+  const own = ['Register (Parent)', 'Acme - Register (Parent)', 'Acme - Register - Parent', "Create account - Children's Hospital", "Sign up for Children's Hospital", 'Sign up for the Parent Portal', 'Sign up for free shipping',
+    'Register your email address', 'Create an account (parental consent required)', '新規登録（保護者の同意が必要）', 'お子様の登録は不要'];
+  for (const title of own) assert.equal(fillName(context, page(TITLE, form(NAME + EMAIL + NEW)), { title, path: '/register' }), FULL_NAME, title);
+  for (const title of ['Sign up for the Parent Portal', 'Register for the Parent Portal', 'Sign up for free shipping', 'Create an account for free']) {
+    assert.equal(fillName(context, page(`<h1>${title}</h1>`, form(NAME + EMAIL + PLAIN)), UNTITLED), FULL_NAME, title);
+  }
+  const { document } = open(context, page(TITLE, form(EMAIL + NEW)), { title: `Acme${' - a'.repeat(20000)}`, path: '/register' }).window;
+  const start = performance.now();
+  assert.equal(signupContext(document).ok, true);
+  assert.ok(performance.now() - start < 2000, 'a long title');
+});
+
+test('a password with shipping or billing tokens leaves nothing to ask for', async context => {
+  for (const tokens of ['billing new-password', 'shipping new-password']) {
+    const layout = fields => page(TITLE, form(fields + NEW.replace('new-password', `"${tokens}"`)));
+    assert.equal(refusal(context, layout(''), REGISTRATION), 'nothing-to-fill', tokens);
+    for (const script of [STANDARD, HME]) {
+      assert.deepEqual((await runBundle(context, script, layout('<input id=email>'), 'confirm', REGISTRATION, true)).confirmations, [], tokens);
+    }
+  }
+});

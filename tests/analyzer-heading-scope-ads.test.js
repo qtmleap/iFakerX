@@ -7,6 +7,7 @@ import { fillScanned, scanDocument } from '../extension/analyzer.js';
 import { formHeadings, headingRank } from '../extension/analyzer-roles.js';
 import { signupContext } from '../extension/analyzer-signup.js';
 import { SCENARIOS } from './fixtures/registration-corpus.js';
+import { assertUntouched } from './helpers/heading-scope.js';
 
 const FULL_NAME = '山田 太郎';
 const VALUES = { fullName: FULL_NAME, family: '山田', given: '太郎', username: 'taro-abc123', password: 'Zz9!Zz9!Zz9!Zz9!' };
@@ -262,4 +263,40 @@ test('a promotion in the form does not turn the title before it into a menu', co
       [form(EMAIL + NEW, promotion), form(EMAIL + NEW + promotion)].map(fields => page(`<header>${RESET}${below}</header>`, fields))));
   }
   assertDetected(context, false, REGISTRATION, promotions.slice(1).map(promotion => page(`<header>${RESET}<h2>Log in</h2></header>`, form(EMAIL + NEW, promotion))));
+});
+
+const contactRefused = (context, markups) => Promise.all(markups.map(async markup => {
+  assert.equal(detect(context, markup, CONTACT_PAGE).ok, false, markup);
+  await assertUntouched(context, markup, CONTACT_PAGE);
+}));
+
+test('an inactive link, a hidden heading or a link to the whole page does not hide an offer', async context => {
+  const offer = '<a href="/signup">Sign up</a>', body = page(YOURS, '<a href="#top">Sign up</a>', contact());
+  await contactRefused(context, [page(YOURS, '<a href="/signup" aria-current=false>Sign up</a>', contact()), page(YOURS, '<a href="/signup" aria-current="">Sign up</a>', contact()),
+    page(YOURS, '<h2 hidden>Info</h2>', offer, contact()), page(YOURS, '<div><h2 style="display:none">Info</h2></div>', offer, contact()),
+    `<div id=top>${body}</div>`, body.replace('<main>', '<main id=top>')]);
+  assertDetected(context, true, UNTITLED, [page(YOURS, '<a href="/signup" aria-current=page>Sign up</a>', form(EMAIL + PLAIN)), page(YOURS, '<h2>Info</h2>', form(EMAIL + PLAIN, YOURS)),
+    page(YOURS, '<a href="#card">Sign up</a>', `<div id=card>${form(EMAIL + PLAIN)}</div>`)]);
+});
+
+test('a registration title that another purpose replaces does not cancel a reset beside its section', async context => {
+  const reset = `<section>${RESET}</section>`;
+  const replaced = [`<section>${OFFER}<h2>Contact us</h2>${form(EMAIL + NEW)}</section>`, `<section>${OFFER}<section><h2>Contact us</h2>${form(EMAIL + NEW)}</section></section>`, form(EMAIL + NEW, `${OFFER}<h2>Contact us</h2>`)];
+  assertDetected(context, false, REGISTRATION, replaced.map(own => page(reset, own)));
+  for (const own of replaced) await assertUntouched(context, page(reset, own.replace(NEW, '')), REGISTRATION);
+  assertDetected(context, true, REGISTRATION, ['<h2>Your details</h2>', '<h2>基本情報</h2>', '<h2>Step 1 of 2</h2>', '<h3>Contact us</h3>', '<h2 hidden>Contact us</h2>', `<div>${OFFER}${LINK}</div>`]
+    .map(next => page(reset, `<section>${OFFER}${form(EMAIL + NEW, next)}</section>`)));
+});
+
+test('the forms below a common ancestor are listed a fixed number of times', context => {
+  const count = forms => {
+    const { window } = open(context, page(OFFER, form(EMAIL + NEW), '<div><h2>Contact us</h2><form><input type=email><button>Send</button></form></div>'.repeat(forms)), REGISTRATION);
+    const { prototype } = window.Element, query = prototype.querySelectorAll;
+    let listed = 0;
+    prototype.querySelectorAll = function (selector) { const found = query.call(this, selector); if (selector === 'form') listed += found.length; return found; };
+    assert.equal(scanDocument(window.document).ok, true);
+    return listed;
+  };
+  const [ten, twenty, forty, eighty] = [10, 20, 40, 80].map(count);
+  assert.deepEqual([forty - twenty, eighty - forty], [2 * (twenty - ten), 4 * (twenty - ten)]);
 });
