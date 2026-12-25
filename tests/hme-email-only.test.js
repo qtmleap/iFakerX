@@ -307,7 +307,8 @@ test('a declared email control asking for a code or offering a username is left 
 
 const FOREIGN = ['Email (guardian)', 'Email address (parent or guardian)', 'Email (child)', 'Email (Parent/Guardian)', 'Email - Spouse',
   'Email (emergency contact) *', "Parent's email", 'Emergency contact email', 'Email (legal guardian)', 'Email address of parent or guardian',
-  'Email address (Parent or Legal Guardian)', 'Email (for guardian)', 'Email of guardian', 'Email: guardian', 'メールアドレス（緊急連絡先）', 'メールアドレス（親権者）'];
+  'Email address (Parent or Legal Guardian)', 'Email (for guardian)', 'Email of guardian', 'Email: guardian', 'メールアドレス（緊急連絡先）', 'メールアドレス（親権者）',
+  'メールアドレス（緊急時の連絡先）', 'メールアドレス（緊急時連絡先）', 'メールアドレス（緊急時のご連絡先）'];
 
 test('a declared email of a relative or another party is left alone, next to the registrant\'s too', async context => {
   for (const label of FOREIGN) for (const attributes of DECLARED) {
@@ -316,6 +317,13 @@ test('a declared email of a relative or another party is left alone, next to the
     assert.deepEqual([alone.confirmations, alone.value('email'), alone.asked.includes('selected-fill')], [[ORDINARY], '', false], `${label} ${attributes}`);
     const both = await open(context, experiment, page(declared('Email', attributes) + other + PASSWORD));
     assert.deepEqual([both.confirmations, both.value('email'), both.value('other')], [[DISCLOSED.en], ALIAS, ''], `${label} ${attributes}`);
+  }
+});
+
+test('an emergency-time contact address is left alone in automatic mode too', async context => {
+  for (const label of ['緊急時の連絡先', '緊急時連絡先', '緊急時のご連絡先']) {
+    const run = await open(context, experiment, page(declared(`メールアドレス（${label}）`, DECLARED[0]) + NAME + PASSWORD), { policy: { mode: 'auto', autoApproved: true } });
+    assert.deepEqual([run.value('email'), run.asked.includes('selected-fill')], ['', false], label);
   }
 });
 
@@ -340,7 +348,9 @@ test('a numbered or emergency contact legend is never given the address', async 
   for (const title of ['Emergency contact (if registered)', 'Emergency contact (must be registered)', '2. Parent or Guardian', 'Register your emergency contact',
     '緊急連絡先の新規登録', '配送先の新規登録', 'お届け先の新規登録', 'Emergency contact (required for registration)', 'Shipping address registration',
     'Emergency contact registration', 'Emergency contact (to register)', 'Emergency contacts', '(2) Parent or Guardian',
-    'Registration - Emergency Contact', '会員登録（緊急連絡先）', '会員登録者の緊急連絡先', 'Sign up - Emergency contact', 'Sign up - Emergency-contact', '会員登録（配送先）']) {
+    'Registration - Emergency Contact', '会員登録（緊急連絡先）', '会員登録者の緊急連絡先', 'Sign up - Emergency contact', 'Sign up - Emergency-contact', '会員登録（配送先）',
+    'Step 2: Registration - Shipping Address', '2. Registration - Billing Address', '2. Sign up - Recipient Details', '2. 会員登録（配送住所）',
+    '会員登録 緊急 連絡先', '緊急時の連絡先', '緊急時連絡先', '緊急時のご連絡先']) {
     for (const policy of [{}, { mode: 'auto', autoApproved: true }]) {
       const run = await open(context, experiment, page(`<fieldset><legend>${title}</legend>${declared('Email', DECLARED[0])}</fieldset>${NAME}${PASSWORD}`), { policy });
       assert.deepEqual([run.value('email'), run.asked.includes('selected-fill')], ['', false], title);
@@ -356,7 +366,7 @@ test('a signup title naming a parent does not make the address foreign', async c
 });
 
 test('a signup title mentioning family or delivery in passing keeps the address', async context => {
-  for (const title of ['会員登録（ご家族でお得）', '1. 会員登録（ご家族でお得）', 'Step 1: Sign up for free delivery', 'Sign up for free delivery']) {
+  for (const title of ['会員登録（ご家族でお得）', '1. 会員登録（ご家族でお得）', '2. 会員登録（ご家族でお得）', 'Step 1: Sign up for free delivery', 'Sign up for free delivery']) {
     for (const policy of [{}, { mode: 'auto', autoApproved: true }]) {
       const run = await open(context, experiment, page(`<fieldset><legend>${title}</legend>${declared('Email', DECLARED[0])}</fieldset>${PASSWORD}`), { policy });
       assert.equal(run.value('email'), ALIAS, title);
