@@ -376,7 +376,8 @@ test('a plain 名前 label is a full name unless the parts are asked for', conte
 
 test('a registration caption of another party does not exempt it', context => {
   const group = title => `<fieldset><legend>${title}</legend><input id=f autocomplete=family-name></fieldset>`;
-  for (const title of ['緊急連絡先の新規登録', '配送先の新規登録', 'Shipping address registration', 'Emergency contact (required for registration)']) {
+  for (const title of ['緊急連絡先の新規登録', '配送先の新規登録', 'Shipping address registration', 'Emergency contact (required for registration)',
+    'Registration - Emergency Contact', '会員登録（緊急連絡先）', '会員登録者の緊急連絡先', 'Sign up - Emergency contact', '会員登録（配送先）', 'Emergency contact registration']) {
     const result = run(context, group(title));
     assert.deepEqual([result.all('f'), result.filled.includes('f')], [[''], false], title);
   }
