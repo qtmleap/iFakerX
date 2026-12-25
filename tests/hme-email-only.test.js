@@ -336,8 +336,17 @@ test('a guardian fieldset is never given the address', async context => {
   }
 });
 
+test('a numbered or emergency contact legend is never given the address', async context => {
+  for (const title of ['Emergency contact (if registered)', 'Emergency contact (must be registered)', '2. Parent or Guardian', 'Register your emergency contact']) {
+    for (const policy of [{}, { mode: 'auto', autoApproved: true }]) {
+      const run = await open(context, experiment, page(`<fieldset><legend>${title}</legend>${declared('Email', DECLARED[0])}</fieldset>${NAME}${PASSWORD}`), { policy });
+      assert.deepEqual([run.value('email'), run.asked.includes('selected-fill')], ['', false], title);
+    }
+  }
+});
+
 test('a signup title naming a parent does not make the address foreign', async context => {
-  for (const title of ['Register (Parent)', 'Sign-up (Parent)', 'Create your profile (Parent)']) {
+  for (const title of ['Register (Parent)', 'Register - Parent', 'Sign-up (Parent)', 'Create your profile (Parent)']) {
     const run = await open(context, experiment, page(`<h2>${title}</h2>${declared('Email', DECLARED[0])}${PASSWORD}`));
     assert.equal(run.value('email'), ALIAS, title);
   }

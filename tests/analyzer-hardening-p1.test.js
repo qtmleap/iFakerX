@@ -103,6 +103,12 @@ test('registration titles and ordinary words do not make a form foreign', contex
   assert.deepEqual(run(context, '<input id=x name=membership_name autocomplete=name>').all('x'), ['山田 太郎']);
 });
 
+test('a title that registers an address does not count as a registration', context => {
+  for (const title of ['Register shipping address', 'Register new shipping address', 'Register another delivery address', 'Register new billing address', 'Registered shipping address']) {
+    assert.deepEqual(run(context, `<h2>${title}</h2>${PERSON}`).all('f', 'z'), ['', ''], title);
+  }
+});
+
 test('a scope that appears after the scan stops the fill', context => {
   const result = run(context, '<fieldset><legend>お客様</legend><input id=f autocomplete=family-name></fieldset>',
     { between: (id, document) => { document.querySelector('legend').textContent = '配送先'; } });
