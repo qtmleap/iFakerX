@@ -807,10 +807,18 @@ function settledLabels(el) {
   ).map((text) => text.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim()).filter(Boolean);
 }
 
-const isEmailLabel = (text) => /^(?:(?:confirm|repeat|re-enter) )?(?:e-?mail(?: address)?|メールアドレス|電子メール)(?:[ :*(（]|確認|再入力|$)/
-  .test(text.replace(NECESSITY, ' ').trim());
+const EMAIL_LABEL = new RegExp('^(?:confirm|repeat|re-?enter)?(?:e-?mail(?:address)?|メールアドレス|電子メール)' +
+  '(?:[([【・]?(?:confirm(?:ation)?|repeat|again|re-?enter|確認(?:用|のため)?(?:再入力)?|再入力用?)[)\\]】]?)?$');
+const isEmailLabel = (text) => EMAIL_LABEL.test(textKey(text));
 
-const isEmailText = (el) => el.localName === 'input' && el.type === 'text' && settledLabels(el).some(isEmailLabel);
+const isTextInput = (el) => el.localName === 'input' && el.type === 'text';
+const isEmailText = (el) => isTextInput(el) && settledLabels(el).some(isEmailLabel);
+
+function mentionsEmail(el) {
+  const texts = labelTexts(el).map((text) => text.normalize('NFKC').toLowerCase().replace(/\s+/g, ' '));
+  return isTextInput(el) && texts.some((text) => /e-?mail|メール/.test(text)) &&
+    !texts.some((text) => /user ?name|user ?id|ユーザー? ?(?:名|id)|verification|verify|otp|code|認証|確認コード/.test(text));
+}
 
 function birthdayRole(el) {
   const labels = labelTexts(el).map(textKey).filter(Boolean);
@@ -863,7 +871,9 @@ function statedRole(el) {
 
 function resolveRole(el) {
   const resolved = statedRole(el);
-  return resolved.role === 'username' && isEmailText(el) ? { ...resolved, email: true } : resolved;
+  const emailText = isEmailText(el);
+  return { ...resolved, emailLabel: emailText || (isTextInput(el) && isEmailLabel(el.getAttribute('placeholder'))),
+    ...(resolved.role === 'username' && (emailText || mentionsEmail(el)) ? { email: true } : {}) };
 }
 
 function hiddenReason(el) {
@@ -1717,7 +1727,7 @@ function formContext(form, forms, doc) {
   const visible = controls.filter((control) => !reasons.get(control));
   const usernames = visible.filter((control) => controlFits(control, 'username') && resolveRole(control).role === 'username');
   const emails = visible.filter((control) => control.type === 'email' || autocompleteTokens(control)?.includes('email') ||
-    labelTexts(control).some((text) => /^(?:email(?: address)?|メールアドレス)(?:[ (（]|$)/i.test(String(text).trim())));
+    resolveRole(control).emailLabel);
   const identityRoles = visible.map((control) => resolveRole(control).role);
   const identity = usernames.length > 0 || emails.length > 0 || identityRoles.includes('fullName') ||
     (identityRoles.includes('family') && identityRoles.includes('given'));
@@ -2003,7 +2013,7 @@ function fillUsing(doc, values, options, scanState) {
   const startedGroups = new Set();
   const publish = (el) => { for (const type of ['input', 'change']) el.dispatchEvent(new win.Event(type, { bubbles: true })); };
   const holds = ({ entry, item }) => holdsValue(entry, item, state.form);
-  const isBroken = (group) => [...plan].some(([entry]) => entry.part && entry.role === group && !written.some((write) => write.entry === entry && holds(write)));
+  const isBroken = (group) => [...plan].some(([entry]) => groupOf(entry) === group && !written.some((write) => write.entry === entry && holds(write)));
   const retract = ({ entry, report }, reason) => {
     filled.splice(filled.indexOf(report), 1);
     skipped.push({ reason, ...describe(entry.el) });
@@ -2011,7 +2021,7 @@ function fillUsing(doc, values, options, scanState) {
   const stop = () => {
     for (let group; (group = [...startedGroups].find(isBroken));) {
       startedGroups.delete(group);
-      for (const write of written.filter(({ entry }) => entry.part && entry.role === group).reverse()) {
+      for (const write of written.filter(({ entry }) => groupOf(entry) === group).reverse()) {
         const { entry, before } = write;
         retract(write, 'incomplete');
         if (!holds(write)) continue;
@@ -2019,8 +2029,7 @@ function fillUsing(doc, values, options, scanState) {
         publish(entry.el);
       }
     }
-    const isGone = ({ el }) => !el.isConnected || el.form !== state.form;
-    for (const write of written) if (filled.includes(write.report) && isGone(write.entry)) retract(write, 'rejected');
+    for (const write of written) if (filled.includes(write.report) && !holds(write)) retract(write, 'rejected');
     return { ok: false, reason: 'stale', filled, skipped };
   };
   const contextIsCurrent = () => {
@@ -2460,7 +2469,7 @@ function createInlineController({ document, analyzer, generateCandidate, loadAdd
     if (stopped || consumed || requestedRevision !== revision) return;
     if (!validPolicy(approved) || inlinePolicyKey(approved) !== startingPolicyKey) { stop(); return; }
     const hasOptedIn = inspected => inspected.ok && inspected.entries.some(optedIn);
-    const activates = (inspected, target, extras = []) => [...(inspected.ok ? inspected.entries.map(entry => entry.el) : []), ...extras]
+    const activates = (inspected, target, extras = []) => [...(inspected.ok ? inspected.entries.filter(optedIn).map(entry => entry.el) : []), ...extras]
       .some(control => (!target || control === target) && visibleControl(control, true));
     const startsAlone = inspected => hasOptedIn(inspected) && activates(inspected, focus && focusedIntent());
     let extra = null;

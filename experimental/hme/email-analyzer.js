@@ -8,7 +8,7 @@ function emailRole(control) {
   const tokens = (control.getAttribute('autocomplete') || '').toLowerCase().split(/\s+/);
   if (control.type !== 'email' && !tokens.includes('email') && !isEmailText(control)) return null;
   if (texts.some((text) => !isEmailLabel(text))) return 'ambiguous';
-  const confirmations = texts.map((text) => /confirm|repeat|re-enter|確認|再入力/.test(text));
+  const confirmations = texts.map((text) => /confirm|repeat|again|re-?enter|確認|再入力/.test(text));
   if (confirmations.includes(true) && confirmations.includes(false)) return 'ambiguous';
   const confirmationName = /(?:^|[_\W])(?:confirm(?:ation)?|repeat|reenter)(?:[_\W]|$)/.test(`${control.name} ${control.id}`.toLowerCase());
   return confirmations.includes(true) || confirmationName ? 'confirmation' : 'primary';

@@ -311,7 +311,7 @@ export function createInlineController({ document, analyzer, generateCandidate, 
     if (stopped || consumed || requestedRevision !== revision) return;
     if (!validPolicy(approved) || inlinePolicyKey(approved) !== startingPolicyKey) { stop(); return; }
     const hasOptedIn = inspected => inspected.ok && inspected.entries.some(optedIn);
-    const activates = (inspected, target, extras = []) => [...(inspected.ok ? inspected.entries.map(entry => entry.el) : []), ...extras]
+    const activates = (inspected, target, extras = []) => [...(inspected.ok ? inspected.entries.filter(optedIn).map(entry => entry.el) : []), ...extras]
       .some(control => (!target || control === target) && visibleControl(control, true));
     // An add-on may answer slowly, so it is only asked when no ordinary field starts the fill by itself.
     const startsAlone = inspected => hasOptedIn(inspected) && activates(inspected, focus && focusedIntent());

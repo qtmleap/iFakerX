@@ -173,11 +173,21 @@ export function settledLabels(el) {
   ).map((text) => text.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim()).filter(Boolean);
 }
 
-export const isEmailLabel = (text) => /^(?:(?:confirm|repeat|re-enter) )?(?:e-?mail(?: address)?|メールアドレス|電子メール)(?:[ :*(（]|確認|再入力|$)/
-  .test(text.replace(NECESSITY, ' ').trim());
+// The whole label must ask for an address or its confirmation: further words may ask for a username or a code instead.
+const EMAIL_LABEL = new RegExp('^(?:confirm|repeat|re-?enter)?(?:e-?mail(?:address)?|メールアドレス|電子メール)' +
+  '(?:[([【・]?(?:confirm(?:ation)?|repeat|again|re-?enter|確認(?:用|のため)?(?:再入力)?|再入力用?)[)\\]】]?)?$');
+export const isEmailLabel = (text) => EMAIL_LABEL.test(textKey(text));
 
+const isTextInput = (el) => el.localName === 'input' && el.type === 'text';
 // A text control whose label asks for an email address is one, whatever its tokens and name say.
-export const isEmailText = (el) => el.localName === 'input' && el.type === 'text' && settledLabels(el).some(isEmailLabel);
+export const isEmailText = (el) => isTextInput(el) && settledLabels(el).some(isEmailLabel);
+
+// Too loose to write an address by, but enough to know that a generated username does not belong there.
+function mentionsEmail(el) {
+  const texts = labelTexts(el).map((text) => text.normalize('NFKC').toLowerCase().replace(/\s+/g, ' '));
+  return isTextInput(el) && texts.some((text) => /e-?mail|メール/.test(text)) &&
+    !texts.some((text) => /user ?name|user ?id|ユーザー? ?(?:名|id)|verification|verify|otp|code|認証|確認コード/.test(text));
+}
 
 function birthdayRole(el) {
   const labels = labelTexts(el).map(textKey).filter(Boolean);
@@ -229,10 +239,13 @@ function statedRole(el) {
   return { role: [...roles][0], source: 'label', kana };
 }
 
-// `email` marks a username control that wants an address, so no generated name fits. The role still counts as signup evidence.
+// `email` marks a username control that wants an address, so no generated name fits. The role still counts as signup evidence,
+// and so does `emailLabel`, which any text box has whose label or placeholder is strictly that of an address.
 export function resolveRole(el) {
   const resolved = statedRole(el);
-  return resolved.role === 'username' && isEmailText(el) ? { ...resolved, email: true } : resolved;
+  const emailText = isEmailText(el);
+  return { ...resolved, emailLabel: emailText || (isTextInput(el) && isEmailLabel(el.getAttribute('placeholder'))),
+    ...(resolved.role === 'username' && (emailText || mentionsEmail(el)) ? { email: true } : {}) };
 }
 
 export function hiddenReason(el) {

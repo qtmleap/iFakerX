@@ -3,8 +3,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { fillScanned, scanDocument } from '../extension/analyzer.js';
+import { isEmailLabel } from '../extension/analyzer-roles.js';
+import { signupContext } from '../extension/analyzer-signup.js';
 
-const VALUES = { family: '山田', given: '太郎', username: 'taro-abc123', birthday: '1990/01/02', postalCode: '1234567', password: 'Zz9!Zz9!Zz9!Zz9!' };
+const VALUES = { family: '山田', given: '太郎', username: 'taro-abc123', birthday: '1990/01/02', postalCode: '1234567', prefecture: '東京都', city: '千代田区', town: '千代田', password: 'Zz9!Zz9!Zz9!Zz9!' };
 const PASSWORD = '<input id=password type=password autocomplete=new-password>';
 const ZIP = '<input id=a name=zip1><input id=b name=zip2>';
 const DATE = '<p>生年月日</p><input id=y>年<input id=m>月<input id=d>日';
@@ -14,7 +16,7 @@ const DATE_SELECTS = `<p>生年月日</p><select id=y><option value="">--</optio
 const NAMES = '<input id=f autocomplete=family-name><input id=g autocomplete=given-name>';
 
 // Scans, lets `prepare` attach the page's own scripts, then fills. Lists every control by id.
-function run(context, fields, prepare) {
+function run(context, fields, prepare, options) {
   const { window } = new JSDOM(`<!doctype html><form id=signup>${fields}${PASSWORD}</form><form id=elsewhere></form>`, { url: 'http://localhost:8770/signup' });
   context.after(() => window.close());
   const { document } = window;
@@ -22,7 +24,7 @@ function run(context, fields, prepare) {
   const originals = Object.fromEntries([...document.querySelectorAll('input, select')].map(control => [control.id, control]));
   const scan = scanDocument(document);
   prepare?.(id, document);
-  const report = fillScanned(document, VALUES);
+  const report = fillScanned(document, VALUES, options);
   const nameOf = item => /#(\w+)/.exec(item.target)?.[1] ?? 'unnamed';
   return { scan, originals, ok: report.ok, filled: report.filled.map(nameOf), skipped: Object.fromEntries(report.skipped.map(item => [nameOf(item), item.reason])),
     values: (...names) => names.map(name => id(name).value) };
@@ -94,5 +96,94 @@ test('a username label, or one that accepts either, still gets the username', co
   for (const label of ['ユーザー名', 'ユーザー名またはメールアドレス', 'メールアドレスまたはユーザー名', 'Username', '']) {
     const result = run(context, `<label for=u>${label}</label><input id=u autocomplete=username>${NAMES}`);
     assert.deepEqual(result.values('u'), [VALUES.username], label);
+  }
+});
+
+const EMAIL_LABELS = ['メールアドレス', 'メールアドレス※必須', '※メールアドレス', '【必須】メールアドレス', 'メールアドレス（必須）', '［必須］ メールアドレス ＊', '必須 メールアドレス', 'メールアドレス 任意',
+  '* Email address', 'Email address *', 'Email address (required)', 'Optional: E-mail', 'Email:', 'メールアドレス(確認)', 'メールアドレス（確認用）※', 'メールアドレス再入力', 'メールアドレス（半角英数字）',
+  'メールアドレス（必須・半角英数字）', 'Email confirmation', 'Email address (confirm)', 'Email again', 'Confirm email', 'Re-enter email address'];
+const CODE_LABELS = ['Email verification code', 'Email OTP', 'Email confirmation code', 'Email: verification code', 'Email (code)', 'メールアドレス確認コード', 'メールアドレス 認証コード'];
+const EITHER_LABELS = ['Email or username', 'Email address or username', 'Email / Username', 'Email* or username', 'メールアドレスまたはユーザー名', 'メールアドレス または ユーザー名', 'メールアドレス（またはユーザー名）'];
+const LOOSE_LABELS = ['メール', 'Eメール', 'Ｅメール', 'Emailアドレス', 'E-mailアドレス', 'ご登録メールアドレス', 'ログインID（メールアドレス）', 'Your email', 'Enter your email', 'Work email'];
+
+test('only a label that asks for nothing but an email address counts as one', () => {
+  for (const label of EMAIL_LABELS) assert.equal(isEmailLabel(label), true, label);
+  for (const label of [...CODE_LABELS, ...EITHER_LABELS, ...LOOSE_LABELS, '', 'Email preferences']) assert.equal(isEmailLabel(label), false, label);
+});
+
+test('signup detection reads email labels the same way', context => {
+  const detects = attributes => {
+    const { window } = new JSDOM(`<!doctype html><form><h1>Create account</h1><input id=u ${attributes}><input type=password><button>Create account</button></form>`, { url: 'http://localhost:8770/join' });
+    context.after(() => window.close());
+    return signupContext(window.document).ok;
+  };
+  for (const label of EMAIL_LABELS) for (const name of ['aria-label', 'placeholder']) assert.equal(detects(`${name}="${label}"`), true, `${name} ${label}`);
+  for (const label of [...CODE_LABELS, ...EITHER_LABELS]) for (const name of ['aria-label', 'placeholder']) assert.equal(detects(`${name}="${label}"`), false, `${name} ${label}`);
+});
+
+test('a username control that mentions an email, even loosely, never gets a generated username', context => {
+  const labelled = [...EMAIL_LABELS, ...LOOSE_LABELS].map(label => `<label for=u>${label}</label><input id=u type=text autocomplete=username>`);
+  for (const field of [...labelled, '<input id=u type=text autocomplete=username placeholder="メールアドレス">', '<label for=u>ログインID</label><input id=u placeholder="Your email">']) {
+    const result = run(context, field + NAMES);
+    assert.deepEqual(result.scan.fields.map(item => item.role), ['family', 'given', 'newPassword'], field);
+    assert.deepEqual(result.scan.skipped.map(({ role, reason }) => [role, reason]), [['email', 'email']], field);
+    assert.deepEqual([result.ok, result.values('u', 'f')], [true, ['', VALUES.family]], field);
+  }
+});
+
+test('a control that also takes a username, or asks for a code, is not taken for an email', context => {
+  for (const label of [...EITHER_LABELS, ...CODE_LABELS, 'メールアドレスまたはユーザー ID', 'Email or user ID']) {
+    const result = run(context, `<label for=u>${label}</label><input id=u autocomplete=username>${NAMES}`);
+    assert.deepEqual([result.values('u'), result.scan.skipped], [[VALUES.username], []], label);
+  }
+  const mixed = run(context, `<label for=u>ユーザー名</label><input id=u autocomplete=username placeholder="メールアドレスでも可">${NAMES}`);
+  assert.deepEqual(mixed.values('u'), [VALUES.username]);
+  const given = run(context, '<label for=u>ご登録メールアドレス</label><input id=u autocomplete=given-name>');
+  assert.deepEqual(given.values('u'), [VALUES.given]);
+});
+
+// The password of the fixture is the second one here, so it is the confirmation.
+const PAIR = '<input id=f autocomplete=family-name><input id=first type=password autocomplete=new-password>';
+const clear = control => { control.value = ''; };
+const PAIR_CHANGES = {
+  'the confirmation is replaced when the password changes': ['first', 'password', renderAgain],
+  'the password is cleared when the confirmation changes': ['password', 'first', clear],
+  'the password is replaced when the confirmation changes': ['password', 'first', renderAgain],
+  'the confirmation is cleared on its own change': ['password', 'password', clear],
+  'the confirmation is replaced on its own change': ['password', 'password', renderAgain],
+};
+
+for (const [name, [trigger, victim, change]] of Object.entries(PAIR_CHANGES)) for (const type of ['input', 'change']) {
+  test(`neither password stays filled when ${name} (${type})`, context => {
+    let once = false;
+    const events = [];
+    const result = run(context, PAIR, (id, document) => {
+      document.addEventListener('input', event => events.push([event.target.id, event.target.value]));
+      id(trigger).addEventListener(type, () => { if (!once) { once = true; change(id(victim)); } });
+    }, { fillPassword: true });
+    assert.deepEqual([once, result.ok, result.filled, result.values('f', 'first', 'password')], [true, false, ['f'], [VALUES.family, '', '']]);
+    assert.equal(result.skipped.first, 'incomplete');
+    const survivor = victim === 'first' ? 'password' : 'first';
+    assert.deepEqual(events.at(-1), [survivor, ''], 'the page hears about the undone half');
+    if (change === renderAgain && trigger === 'password') assert.equal(result.originals[victim].value, VALUES.password, 'the detached control is left alone');
+  });
+}
+
+test('undoing a password pair keeps what the page wrote, and an undisturbed pair is filled', context => {
+  const typed = run(context, PAIR, id => id('password').addEventListener('change', () => { id('first').value = 'typed'; }), { fillPassword: true });
+  assert.deepEqual([typed.ok, typed.filled, typed.values('first', 'password')], [false, ['f'], ['typed', '']]);
+  const whole = run(context, PAIR, undefined, { fillPassword: true });
+  assert.deepEqual([whole.ok, whole.filled, whole.values('first', 'password')], [true, ['f', 'first', 'password'], [VALUES.password, VALUES.password]]);
+});
+
+const ADDRESS = '<select id=p autocomplete=address-level1><option value="">-</option><option>東京都</option></select><input id=c autocomplete=address-level2><input id=t autocomplete=address-line1>';
+
+test('fields that a later field clears are reported as rejected, not as filled', context => {
+  for (const type of ['input', 'change']) {
+    const address = run(context, ADDRESS, id => id('p').addEventListener(type, () => { clear(id('c')); clear(id('t')); }));
+    assert.deepEqual([address.ok, address.filled, address.skipped, address.values('p', 'c', 't')],
+      [false, ['p'], { c: 'rejected', t: 'rejected' }, [VALUES.prefecture, '', '']], type);
+    const names = run(context, NAMES, id => id('g').addEventListener(type, () => clear(id('f'))));
+    assert.deepEqual([names.ok, names.filled, names.skipped, names.values('f', 'g')], [false, ['g'], { f: 'rejected' }, ['', VALUES.given]], type);
   }
 });

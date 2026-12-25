@@ -237,7 +237,7 @@ test('a page load with only the email on screen asks once, and declining writes 
   }
 });
 
-const TOKENED = ['メールアドレス', 'メールアドレス<span>必須</span>', '【必須】メールアドレス', 'E-mail', 'Email address']
+const TOKENED = ['メールアドレス', 'メールアドレス<span>必須</span>', '【必須】メールアドレス', 'メールアドレス※必須', '※メールアドレス', '* Email address', 'Email address *', 'E-mail', 'Email address']
   .map(label => `<label for=email>${label}</label><input id=email type=text autocomplete=username>`);
 
 test('a text box labelled as an email gets the address, not a username, whatever its token says', async context => {
@@ -264,4 +264,38 @@ test('the popup lists such a text box once, as an email it leaves alone', async 
   }
   const pair = await open(context, experiment, page(`${TOKENED[0]}<input id=again type=email>${NAME}`), { policy: { trigger: 'manual' } });
   assert.deepEqual(Array.from((await pair.act('scan')).skipped, ({ role, target }) => [role, target]), [['email', 'input#email'], ['email', 'input#again']]);
+});
+
+const labelled = (id, label, attributes = '') => `<label for=${id}>${label}</label><input id=${id} type=text ${attributes}>`;
+
+test('a confirmation label gets the same address as the email above it', async context => {
+  for (const label of ['メールアドレス(確認)', 'メールアドレス（確認用）※', 'Email confirmation', 'Email again', 'Re-enter email']) for (const token of ['', 'autocomplete=username']) {
+    // Nothing but the labels says that this is a signup form with an email.
+    const run = await open(context, experiment, page(`${labelled('email', 'メールアドレス※必須')}${labelled('again', label, token)}<input id=password type=password>`));
+    assert.deepEqual([run.confirmations, run.value('email'), run.value('again')], [[DISCLOSED.en], ALIAS, ALIAS], `${label} ${token}`);
+  }
+});
+
+test('the address is never offered for a code, a username or a loosely named field', async context => {
+  const texts = ['Email verification code', 'Email OTP', 'メールアドレス確認コード', 'Email or username', 'Email / Username', 'メールアドレス または ユーザー名', 'Your email', 'ログインID（メールアドレス）'];
+  for (const field of [...texts.flatMap(text => ['', 'autocomplete=username'].map(token => labelled('email', text, token))), '<input id=email type=text autocomplete=username placeholder="メールアドレス">']) {
+    const run = await open(context, experiment, page(field + NAME + PASSWORD));
+    assert.deepEqual([run.confirmations, run.value('name') !== '', run.asked.includes('selected-fill')], [[ORDINARY], true, false], field);
+    assert.notEqual(run.value('email'), ALIAS, field);
+  }
+});
+
+test('a password that will not be filled does not start a fill', async context => {
+  const markup = page(NAME + PASSWORD + '<input id=email aria-label=Other>');
+  for (const fillPassword of [false, true]) {
+    const focused = await open(context, touchable, markup, { policy: { trigger: 'focus', fillPassword } });
+    await touch(focused, 'password');
+    assert.deepEqual([focused.confirmations, focused.value('password') !== ''], [fillPassword ? [ORDINARY] : [], fillPassword]);
+    if (!fillPassword) await touch(focused, 'name');
+    assert.deepEqual([focused.confirmations, focused.value('name') !== ''], [[ORDINARY], true]);
+    for (const script of [standard, experiment]) {
+      const loaded = await open(context, script, markup, { policy: { fillPassword }, below: ['name'] });
+      assert.deepEqual([loaded.confirmations, loaded.value('name') !== ''], [fillPassword ? [ORDINARY] : [], fillPassword]);
+    }
+  }
 });

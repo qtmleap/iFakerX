@@ -233,17 +233,18 @@ function fillUsing(doc, values, options, scanState) {
   const startedGroups = new Set();
   const publish = (el) => { for (const type of ['input', 'change']) el.dispatchEvent(new win.Event(type, { bubbles: true })); };
   const holds = ({ entry, item }) => holdsValue(entry, item, state.form);
-  const isBroken = (group) => [...plan].some(([entry]) => entry.part && entry.role === group && !written.some((write) => write.entry === entry && holds(write)));
+  const isBroken = (group) => [...plan].some(([entry]) => groupOf(entry) === group && !written.some((write) => write.entry === entry && holds(write)));
   const retract = ({ entry, report }, reason) => {
     filled.splice(filled.indexOf(report), 1);
     skipped.push({ reason, ...describe(entry.el) });
   };
-  // A split value is written completely or not at all. Members the page changed since are left as they are.
+  // A split value or a password with its confirmation is written completely or not at all.
+  // Members the page changed since are left as they are.
   const stop = () => {
     // Undoing one group runs page code that may break another, so every group is looked at again.
     for (let group; (group = [...startedGroups].find(isBroken));) {
       startedGroups.delete(group);
-      for (const write of written.filter(({ entry }) => entry.part && entry.role === group).reverse()) {
+      for (const write of written.filter(({ entry }) => groupOf(entry) === group).reverse()) {
         const { entry, before } = write;
         retract(write, 'incomplete');
         if (!holds(write)) continue;
@@ -251,8 +252,7 @@ function fillUsing(doc, values, options, scanState) {
         publish(entry.el);
       }
     }
-    const isGone = ({ el }) => !el.isConnected || el.form !== state.form;
-    for (const write of written) if (filled.includes(write.report) && isGone(write.entry)) retract(write, 'rejected');
+    for (const write of written) if (filled.includes(write.report) && !holds(write)) retract(write, 'rejected');
     return { ok: false, reason: 'stale', filled, skipped };
   };
   const contextIsCurrent = () => {
