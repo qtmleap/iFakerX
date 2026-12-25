@@ -79,13 +79,20 @@ function autocompleteRole(el) {
 }
 
 // A registration title never makes these the registrant's own.
-const PARTY_NOUN = "(?:address|details|info|information|contact|name|first|last|e-?mail|phone|postal|zip|city)";
-const JP_ALWAYS = /(?:緊急(?:時の?)?ご?連絡|配送|届け?|送[付り]|請求|勤務)先|(?:配送|請求)(?:情報|住所)|受取人/;
-const EN_ALWAYS = new RegExp(`\\b(?:emergency[- ]contacts?|shipping|billing|recipient)\\b|\\bdelivery(?:['’]?s)? ${PARTY_NOUN}\\b`);
+const PARTY_NOUN = "(?:address(?:es)?|details|info|information|contact|name|first|last|e-?mail|phone|postal|zip|city)";
+const JP_DESTINATION = '(?:緊急(?:時の?|の)?ご?連絡|配送|届け?|送[付り]|請求|勤務)先|受取人';
+const JP_DATA = '(?:配送|請求)(?:情報|住所)';
+// Data that the title says is not needed is not asked for.
+const JP_ALWAYS = new RegExp(`${JP_DESTINATION}|${JP_DATA}(?![^()]{0,30}不要)|` +
+  '(?:保護者|親権者|両親|家族|子(?:供|ども|様|さ[まん]))の(?:ご?連絡先|メール|住所|氏名|名前|電話|情報)');
 // Whose data a field asks for. These only count as a scope: a registration title may mention them for other reasons.
-const OTHER_PARTY = new RegExp(`${JP_ALWAYS.source}|子(?:供|ども|様|さ[まん])|家族|保護者|親権者|両親`);
+const OTHER_PARTY = new RegExp(`${JP_DESTINATION}|${JP_DATA}|子(?:供|ども|様|さ[まん])|家族|保護者|親権者|両親`);
 const PARTY = '(?:shipping|billing|delivery|recipient)';
 const RELATIVE = '(?:(?:legal )?guardian|parent|child(?:ren)?|spouse)';
+// Stated ownership, which a registration title does not override.
+const OWNED_PHRASE = new RegExp(`\\b(?:shipping|billing|recipient|emergency[- ]contacts?)\\b|\\b(?:${PARTY}|${RELATIVE})(?:['’]?s)? ${PARTY_NOUN}\\b`);
+// A registration title may offer or waive these without asking for them.
+const PROMO = /\b(?:free|no|without|save) (?:shipping|billing|delivery)(?: (?:info|information|details|address(?:es)?))?\b/g;
 // In order: the caption's subject, a trailing shipping/billing, a possessive or noun phrase, an owner named after of/for or a delimiter.
 const PARTY_PHRASE = new RegExp(`^(?:(?:your|the) )?(?:${PARTY}|${RELATIVE})\\b|\\b${PARTY}[^a-z]*$|` +
   `\\b(?:${PARTY}|${RELATIVE})(?:['’]?s)? ${PARTY_NOUN}\\b|` +
@@ -103,7 +110,9 @@ function namesOtherParty(text) {
 }
 const titlesOtherParty = (text) => {
   const phrase = normalized(text);
-  return namesOtherParty(phrase) && (JP_ALWAYS.test(phrase.replace(/ /g, '')) || EN_ALWAYS.test(phrase) || !REGISTRATION_TITLE.test(phrase.replace(CAPTION_PREFIX, '')));
+  const registers = REGISTRATION_TITLE.test(phrase.replace(CAPTION_PREFIX, ''));
+  return JP_ALWAYS.test(phrase.replace(/ /g, '')) || OWNED_PHRASE.test(registers ? phrase.replace(PROMO, '') : phrase) ||
+    (!registers && namesOtherParty(phrase));
 };
 const attributeOfOtherParty = (node) => ['name', 'id'].some((name) =>
   PARTY_ATTRIBUTE.test((node.getAttribute(name) || '').replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase()));

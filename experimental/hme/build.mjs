@@ -16,14 +16,15 @@ function replaceOnce(source, anchor, replacement) {
 }
 
 // A map of names to entries shares one copy of every common dependency between them.
-function browserModule(entry, repositoryRoot) {
+function browserModule(entry, repositoryRoot, shared = {}) {
   const definitions = [], modules = new Map(), pending = new Set();
-  const overrides = new Set(['extension/location-profile.js', 'release/location-profile.js']);
+  const overrides = new Map([['extension/location-profile.js', 'locationProfile'], ['release/location-profile.js', 'locationProfile'],
+    ...Object.entries(shared)]);
   function visit(relative) {
     const absolute = path.resolve(repositoryRoot, relative);
     const canonical = path.relative(repositoryRoot, absolute).split(path.sep).join('/');
     if (canonical.startsWith('../') || path.isAbsolute(canonical)) throw new Error('HME module outside source root');
-    if (overrides.has(canonical)) return 'locationProfile';
+    if (overrides.has(canonical)) return overrides.get(canonical);
     if (pending.has(canonical)) throw new Error('Cyclic HME module');
     if (modules.has(canonical)) return modules.get(canonical);
     pending.add(canonical);
@@ -69,8 +70,15 @@ export function buildHmeScripts({ profile = { kind: 'permission-scoped-https' },
   const background = replaceOnce(buildBackgroundScript({ profile }), 'background.installBackground();',
     `const hmeRuntime = ${browserModule('experimental/hme/selected-background.js', repositoryRoot)};\nhmeRuntime.installHmeBackground({browserApi: globalThis.browser, installStandard: browserApi => background.installBackground({browserApi, profile: locationProfile.PROFILE})});`);
   const anchor = 'Promise.resolve(page.installPage({ document, browserApi: globalThis.browser, isAllowedLocation, createSession: session.createPageSession,\n  loadFeatures })).catch(() => {});';
-  const inline = replaceOnce(buildInlineScript({ profile }), anchor,
-    `const {hmePage, hmeAnalyzer} = ${browserModule({ hmePage: 'experimental/hme/selected-page.js', hmeAnalyzer: 'extension/analyzer-signup.js' }, repositoryRoot)};
+  // The standard and HME parts share one copy of the stateless role module, which keeps the page script within its budget.
+  const standard = buildInlineScript({ profile });
+  const [start, end] = ['const analyzerRoles = ', 'const analyzerSplit = '].map(marker => standard.indexOf(marker));
+  if (start < 0 || end < start) throw new Error('Unsupported HME assembly anchor');
+  const sharedRoles = replaceOnce(standard.slice(0, start) + standard.slice(end), 'const loadFeatures = () => {',
+    `const analyzerRoles = ${browserModule('extension/analyzer-roles.js', repositoryRoot)};\nconst loadFeatures = () => {`);
+  const inline = replaceOnce(sharedRoles, anchor,
+    `const {hmePage, hmeAnalyzer} = ${browserModule({ hmePage: 'experimental/hme/selected-page.js', hmeAnalyzer: 'extension/analyzer-signup.js' }, repositoryRoot,
+      { 'extension/analyzer-roles.js': 'analyzerRoles' })};
 const hmeController = (() => {
   try { return hmePage.installHmePage({document, browserApi: globalThis.browser, inspectRegistration: hmeAnalyzer.signupContext}); }
   catch { return {captureRegistration: () => null, notifyStandardFill: () => {}, prepareConfirm: ({defaultMessage}) => defaultMessage, prepareEmailFill: async () => null, reportEmails: scan => scan}; }
@@ -100,7 +108,7 @@ Promise.resolve(page.installPage({ document, browserApi: globalThis.browser, isA
         }});
     }};
   } })).catch(() => {});`);
-  return { inline: inline.replace(/^[ \t]+/gm, ''), background };
+  return { inline: inline.replace(/^[ \t]+/gm, '').replace(/^[ \t]*\/\/.*\n/gm, ''), background };
 }
 
 export async function composeHmeHostSource({ standardSource, target, repositoryRoot = defaultRoot, config, artifactFlavor = 'debug-hme' }) {
