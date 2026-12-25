@@ -87,16 +87,18 @@ const RELATIVE = '(?:(?:legal )?guardian|parent|child(?:ren)?|spouse|emergency c
 // In order: the caption's subject, a trailing shipping/billing, a possessive or noun phrase, an owner named after of/for or a delimiter.
 const PARTY_PHRASE = new RegExp(`^(?:(?:your|the) )?(?:${PARTY}|${RELATIVE})\\b|\\b${PARTY}[^a-z]*$|` +
   `\\b(?:${PARTY}|${RELATIVE})(?:['’]?s)? (?:address|details|info|information|contact|name|first|last|e-?mail|phone|postal|zip|city)\\b|` +
-  `(?:\\b(?:of|for)\\b|[(\\[【/:]|[-–—])\\s*(?:(?:your|the|an?)\\s+)?${RELATIVE}(?:['’]?s)?\\b`);
+  `(?:\\b(?:of|for)\\b|[(\\[【/:]|[-–—])\\s*(?:(?:your|the|an?)\\s+)?${RELATIVE}(?:['’]?s)?\\b|\\bemergency contact\\b`);
 const PARTY_ATTRIBUTE = new RegExp(`(?:^|[^a-z0-9])(?:${PARTY}|guardian|parent|spouse|emergency|(?:ship|bill|child)(?:[^a-z0-9]|to))`);
-const REGISTRATION_TITLE = /会員登録|新規登録|register(?! (?:(?:your|the|a) )?(?:shipping|billing|delivery|recipient|address|guardian|parent|child|spouse|emergency))|registration|sign[ -]?up|create (?:an? |your )?(?:account|profile)/;
+const REGISTRATION_TITLE = /会員登録|新規登録|registration|sign[ -]?up|create (?:an? |your )?(?:account|profile)|\bregister\b(?![^(\-–—]*\b(?:shipping|billing|delivery|recipient|address|guardian|parent|child|spouse|emergency))/;
 const HEADINGS = 'h1, h2, h3, h4, h5, h6, [role=heading]';
 
+const normalized = (text) => String(text || '').normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
+// A step number or marker before a caption is not part of its subject.
 function namesOtherParty(text) {
-  const phrase = String(text || '').normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
-  return OTHER_PARTY.test(phrase.replace(/ /g, '')) || PARTY_PHRASE.test(phrase);
+  const phrase = normalized(text);
+  return OTHER_PARTY.test(phrase.replace(/ /g, '')) || PARTY_PHRASE.test(phrase.replace(/^(?:step\s*\d+[:.)]?\s*|\d+[.):]\s*|[*※・]+\s*)/, ''));
 }
-const titlesOtherParty = (text) => namesOtherParty(text) && !REGISTRATION_TITLE.test(String(text).normalize('NFKC').toLowerCase());
+const titlesOtherParty = (text) => namesOtherParty(text) && !REGISTRATION_TITLE.test(normalized(text));
 const attributeOfOtherParty = (node) => ['name', 'id'].some((name) =>
   PARTY_ATTRIBUTE.test((node.getAttribute(name) || '').replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase()));
 
@@ -173,7 +175,7 @@ function settledLabelText(node) {
 export function settledLabels(el) {
   return [...el.labels || []].map(settledLabelText).concat(el.getAttribute('aria-label') || '',
     (el.getAttribute('aria-labelledby') || '').split(/\s+/).map((id) => settledLabelText(el.ownerDocument.getElementById(id)))
-  ).map((text) => text.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim()).filter(Boolean);
+  ).map(normalized).filter(Boolean);
 }
 
 // The whole label must ask for an address or its confirmation: further words may ask for a username or a code instead.
