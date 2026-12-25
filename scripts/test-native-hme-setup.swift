@@ -168,6 +168,47 @@ func exerciseReplacement() throws {
     require(cancelled.beginSave() == nil, "A confirmation cancelled earlier never covers a replacement")
 }
 
+/// Another writer turns HME off without touching the catalog, so only the preferences revision can tell.
+@MainActor
+func exerciseExternalDisable() throws {
+    let (store, model) = try fixture("external-disable")
+    let directory = root.appendingPathComponent("external-disable")
+    let writer = NativeHmeStore(directory: directory)
+    let file = directory.appendingPathComponent("hme-catalog.v1.json")
+    let before = try Data(contentsOf: file)
+    var setup = HmeSetupState(revision: model.setupRevision)
+    setup.receive("stale@icloud.com")
+    setup.requestUse(canAdd: model.canAddAddress)
+    _ = try writer.setEnabled(false, expectedRevision: writer.readPreferences().revision)
+    require(model.canAddAddress, "The first model has not seen the change yet")
+    require(!confirm(&setup, model), "A setup opened before OFF cannot save")
+    require(model.catalogErrorCode == "settings-changed", "The refusal is reported")
+    require(try Data(contentsOf: file) == before, "A refused save leaves the catalog file byte for byte")
+    require(!model.enabled && !model.canAddAddress && setup.candidate == nil, "The refusal refreshes the switch and drops the address")
+
+    _ = try writer.setEnabled(true, expectedRevision: writer.readPreferences().revision)
+    model.reload()
+    var fresh = HmeSetupState(revision: model.setupRevision)
+    fresh.receive("fresh@icloud.com")
+    fresh.requestUse(canAdd: model.canAddAddress)
+    require(confirm(&fresh, model) && model.catalogErrorCode == nil, "A fresh setup after ON succeeds")
+    require(try store.readCatalog().selectedAddress == "fresh@icloud.com", "The fresh address is stored")
+
+    // OFF and ON again before the model reloads: one refusal, then the refreshed revision must work.
+    let kept = try Data(contentsOf: file)
+    var crossed = HmeSetupState(revision: model.setupRevision)
+    crossed.receive("crossed@icloud.com")
+    crossed.requestUse(canAdd: model.canAddAddress)
+    let off = try writer.setEnabled(false, expectedRevision: writer.readPreferences().revision)
+    _ = try writer.setEnabled(true, expectedRevision: off.revision)
+    require(!confirm(&crossed, model) && model.catalogErrorCode == "settings-changed", "A toggle cycle voids the open setup")
+    require(try Data(contentsOf: file) == kept, "A voided setup stores nothing")
+    require(model.canAddAddress && crossed.candidate == nil && crossed.attempt == 1, "The setup restarts on the current settings")
+    crossed.receive("crossed@icloud.com")
+    crossed.requestUse(canAdd: model.canAddAddress)
+    require(confirm(&crossed, model) && model.selectedAddress == "crossed@icloud.com", "The next explicit confirmation succeeds")
+}
+
 try MainActor.assumeIsolated {
     try exerciseSetup()
     try exerciseConflict(reloadBeforeConfirm: false)
@@ -175,5 +216,6 @@ try MainActor.assumeIsolated {
     try exerciseUnavailable()
     try exerciseAvailabilityRestored()
     try exerciseReplacement()
+    try exerciseExternalDisable()
 }
 print("Native HME setup checks passed")

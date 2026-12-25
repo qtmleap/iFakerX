@@ -17,7 +17,7 @@ test('native settings shows one read-only address and an Apple setup action', as
   assert.match(source, /"hme-apple-receiver"/);
   assert.match(source, /scenePhase/);
   assert.match(source, /model\.addAndSelect/);
-  assert.match(source, /store\.replaceSelectedAddress\(address, expectedRevision: catalogRevision\)/);
+  assert.match(source, /store\.replaceSelectedAddress\(address, expectedRevision: catalogRevision, expectedPreferencesRevision: revision\)/);
   assert.doesNotMatch(source, /System email input probe|systemEmail/);
   const mainView = source.split('struct HmeSettingsView: View')[1].split('struct HmeAppleSetupSheet: View')[0];
   assert.doesNotMatch(mainView, /TextField|ForEach|onDelete|model\.(select|remove)\(/);

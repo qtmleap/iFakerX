@@ -7,6 +7,7 @@ import { defaultSettings } from '../extension/site-settings.js';
 import { buildHmeScripts } from '../experimental/hme/build.mjs';
 import { installHmeBackground } from '../experimental/hme/selected-background.js';
 import { installHmePage } from '../experimental/hme/selected-page.js';
+import { nameReply } from './helpers/name-reply.js';
 
 const profile = { kind: 'permission-scoped-https' };
 const script = new vm.Script(buildHmeScripts({ profile }).inline);
@@ -54,7 +55,8 @@ async function mount(context, { mode = 'confirm', answer = () => undefined, conn
       if (name === 'ifakerx-page-v4') {
         const port = openPort();
         port.postMessage = message => queueMicrotask(() => port.deliver({ protocol: 4, type: 'response', requestId: message.requestId, ok: true, origin,
-          policy: { ...policy, mode, autoApproved: mode === 'auto' }, revision: 'policy-revision', documentEpoch: 'core-epoch' }));
+          policy: { ...policy, mode, autoApproved: mode === 'auto' }, revision: 'policy-revision', documentEpoch: 'core-epoch',
+          ...(message.type === 'name' ? nameReply(message) : {}) }));
         return port;
       }
       if (connectHme) return connectHme(openPort);

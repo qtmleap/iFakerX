@@ -43,11 +43,7 @@ struct HmeOperation: Equatable {
         if let digest { value["digest"] = digest }
         return value
     }
-    var response: [String: Any] {
-        var value = dictionary
-        value.removeValue(forKey: "profile")
-        return value
-    }
+    var response: [String: Any] { dictionary.filter { $0.key != "profile" } }
 }
 
 protocol HmeFileIO {
@@ -227,10 +223,7 @@ final class NativeHmeStore {
     }
 
     private func saveCatalog(_ value: HmeCatalog, _ directory: URL) throws {
-        let url = directory.appendingPathComponent("hme-catalog.v1.json")
-        do {
-            try save(value.dictionary, to: url)
-        } catch { throw HmeError("catalog-unavailable") }
+        do { try save(value.dictionary, to: directory.appendingPathComponent("hme-catalog.v1.json")) } catch { throw HmeError("catalog-unavailable") }
     }
 
     func readCatalog() throws -> HmeCatalog { try locked("catalog") { try catalog($0) } }
@@ -266,17 +259,25 @@ final class NativeHmeStore {
         }
     }
 
-    func replaceSelectedAddress(_ input: String, expectedRevision: String) throws -> HmeCatalog {
+    func replaceSelectedAddress(_ input: String, expectedRevision: String, expectedPreferencesRevision: String? = nil) throws -> HmeCatalog {
         guard let address = hmeNormalizeAddress(input) else { throw HmeError("invalid-address") }
         guard hmeIsUUID(expectedRevision) else { throw HmeError("invalid-request") }
         return try locked("catalog") { directory in
             let current = try catalog(directory)
             guard current.revision == expectedRevision else { throw HmeError("settings-changed") }
-            let id = current.entries.first { $0.address == address }?.id ?? UUID().uuidString.lowercased()
-            if current.entries.count == 1 && current.entries[0].id == id && current.selectedId == id { return current }
-            let next = HmeCatalog(revision: UUID().uuidString.lowercased(), entries: [HmeCatalogEntry(id: id, address: address)], selectedId: id)
-            try saveCatalog(next, directory)
-            return next
+            func replace() throws -> HmeCatalog {
+                let id = current.entries.first { $0.address == address }?.id ?? UUID().uuidString.lowercased()
+                if current.entries.count == 1 && current.entries[0].id == id && current.selectedId == id { return current }
+                let next = HmeCatalog(revision: UUID().uuidString.lowercased(), entries: [HmeCatalogEntry(id: id, address: address)], selectedId: id)
+                try saveCatalog(next, directory)
+                return next
+            }
+            guard let expectedPreferencesRevision else { return try replace() }
+            // Lock order matches readSelection (catalog, then settings). Holding both keeps OFF from landing before the save.
+            return try locked("settings") { _ in
+                guard try preferences(directory) == HmePreferences(revision: expectedPreferencesRevision, enabled: true) else { throw HmeError("settings-changed") }
+                return try replace()
+            }
         }
     }
 

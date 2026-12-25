@@ -5,6 +5,7 @@ import { buildInlineScript } from '../extension/build.js';
 import { SEMANTIC_SCENARIOS } from './fixtures/registration-semantic-corpus.js';
 import { webcrypto } from 'node:crypto';
 import { PHONE_DATA } from '../extension/phone-data.js';
+import { nameReply } from './helpers/name-reply.js';
 
 const script = buildInlineScript({ profile: { kind: 'permission-scoped-https' } });
 const settle = async () => { for (let turn = 0; turn < 40; turn++) await new Promise(resolve => setImmediate(resolve)); };
@@ -53,6 +54,7 @@ for (const scenario of [...SEMANTIC_SCENARIOS, phoneScenario]) test(`production 
       if (message.type === 'stop-ack') return;
       assert.equal(message.protocol, 4);
       let response = { ok: true, revision: 'fixture:1', origin: policy.origin, documentEpoch: 'fixture-epoch', policy };
+      if (message.type === 'name') response = nameReply(message);
       if (message.type === 'address') {
         addressRequests++;
         response = { ok: true, address: { postalCode: '0600001', prefecture: '北海道', city: '札幌市中央区', town: '北一条西' } };

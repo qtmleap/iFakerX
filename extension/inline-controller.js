@@ -1,7 +1,7 @@
 import { describe } from './analyzer-roles.js';
 import { createGestureIntentRecorder } from './gesture-intent.js';
 import { generatePhoneCandidate } from './phone.js';
-import { INLINE_ADDRESS_ROLES, INLINE_VALUE_KEYS, INLINE_CANDIDATE_KEYS, confirmMessageFor, inlinePolicyKey, validPasswordPolicy } from './inline-support.js';
+import { INLINE_ADDRESS_ROLES, INLINE_NAME_ROLES, INLINE_VALUE_KEYS, INLINE_CANDIDATE_KEYS, confirmMessageFor, inlinePolicyKey, validPasswordPolicy } from './inline-support.js';
 
 export { confirmMessageFor };
 
@@ -9,7 +9,7 @@ const LOAD_WAIT_MS = 5000;
 const LOAD_RETRY_MS = 500;
 const LOAD_MAX_RETRIES = 10;
 
-export function createInlineController({ document, analyzer, generateCandidate, loadAddressCandidate,
+export function createInlineController({ document, analyzer, generateCandidate, loadAddressCandidate, loadNameCandidate,
   readPolicy, subscribeSettings, language, gestureRecorder, resolveConfirmMessage, confirmFill = message => document.defaultView.confirm(message), isTrusted = (event) => event?.isTrusted === true }) {
   const window = document.defaultView;
   const listeners = [];
@@ -197,9 +197,11 @@ export function createInlineController({ document, analyzer, generateCandidate, 
   }
 
   async function perform(capturedRevision) {
+    const needsName = snapshot.entries.some(entry => INLINE_NAME_ROLES.includes(entry.role));
     let generated;
-    try { generated = await generateCandidate({ nameStyle: startingPolicy.nameStyle ?? 'any', ...snapshot.generationOptions,
-      ...(startingPolicy.passwordPolicy ? { passwordPolicy: { ...startingPolicy.passwordPolicy } } : {}) }); }
+    try { generated = await cancellableRead(options => generateCandidate({ nameStyle: startingPolicy.nameStyle ?? 'any', ...snapshot.generationOptions,
+      ...(startingPolicy.passwordPolicy ? { passwordPolicy: { ...startingPolicy.passwordPolicy } } : {}) },
+    needsName ? { loadName: nameStyle => loadNameCandidate(nameStyle, options) } : {})); }
     catch { if (!stopped && capturedRevision === revision) stop(); return; }
     if (!operationCurrent(capturedRevision)) return;
     candidate = {};

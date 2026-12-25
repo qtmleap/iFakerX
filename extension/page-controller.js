@@ -130,14 +130,20 @@ export async function installPage({ document, browserApi, isAllowedLocation, cre
         if (!features.NAME_STYLES.includes(nameStyle)) return { ok: false, reason: 'invalid-request' };
         const inspected = manualAnalyzer.inspectDocument(document);
         const evidenceKey = inspected.ok && typeof inspected.formEvidenceKey === 'string' ? inspected.formEvidenceKey : null;
-        const candidate = features.generateCandidate({ nameStyle, ...(inspected.ok ? inspected.generationOptions : {}),
-          ...(approved.policy.passwordPolicy ? { passwordPolicy: { ...approved.policy.passwordPolicy } } : {}) });
+        let candidate;
         let addressWarning = false;
         const cancellation = new window.AbortController();
+        const { signal } = cancellation;
         manualRequests.add(cancellation);
-        try { Object.assign(candidate, await session.requestAddress({ signal: cancellation.signal })); }
-        catch { addressWarning = true; }
-        finally { manualRequests.delete(cancellation); }
+        try {
+          candidate = await features.generateCandidate({ nameStyle, ...(inspected.ok ? inspected.generationOptions : {}),
+            ...(approved.policy.passwordPolicy ? { passwordPolicy: { ...approved.policy.passwordPolicy } } : {}) },
+          { loadName: style => session.requestName(style, { signal }) });
+          try { Object.assign(candidate, await session.requestAddress({ signal })); }
+          catch { addressWarning = true; }
+        } catch (error) {
+          if (generation === workRevision) throw error;
+        } finally { manualRequests.delete(cancellation); }
         if (generation !== workRevision) return { ok: false, reason: 'stale' };
         const fresh = await authorizeOwned('generate', manualRequests);
         if (!fresh.ok || fresh.revision !== approved.revision || generation !== workRevision || !evidenceCurrent(evidenceKey)) return { ok: false, reason: 'stale' };
@@ -206,6 +212,7 @@ export async function installPage({ document, browserApi, isAllowedLocation, cre
       browserApi.runtime.onMessage.addListener(manualAction);
       controller = features.createController({ document, analyzer: features.analyzer, generateCandidate: features.generateCandidate, gestureRecorder,
         loadAddressCandidate: options => session.requestAddress(options),
+        loadNameCandidate: (nameStyle, options) => session.requestName(nameStyle, options),
         language: (() => { try { return browserApi.i18n?.getUILanguage?.() ?? window.navigator?.language; } catch { return undefined; } })(),
         readPolicy: async options => {
           const result = await authorize('fill', options);

@@ -57,15 +57,13 @@ const analyzer = ${moduleBundle('analyzer.js', ['isAllowedLocation', 'inspectDoc
       ...from('analyzerRoles', ['ADDRESS_ROLES', 'ROLE_ORDER', 'autocompleteContext', 'autocompleteTokens', 'describe', 'controlIneligibleReason', 'resolveRole']),
       ...from('analyzerValues', ['buildPlan', 'controlFits', 'findPrefectureOption', 'fitsConstraints', 'fitsHint', 'holdsValue', 'isEmptyControl']),
       ...from('analyzerSignup', ['passwordSignals', 'signupContext']) })};
-const nameData = ${moduleBundle('name-data.js', ['NAME_DATA'])};
-const generator = ${moduleBundle('generator.js', ['randomInt', 'generateCandidate', 'NAME_STYLES'], {
-    NAME_DATA: 'nameData.NAME_DATA', nameStyles: 'generatorCore.NAME_STYLES', secureRandomInt: 'generatorCore.randomInt',
-    normalizePolicy: 'generatorCore.normalizePasswordPolicy', defaultPolicy: 'generatorCore.DEFAULT_PASSWORD_POLICY', generateFormPassword: 'passwordForm.generateFormPassword' })};
-const inlineSupport = ${moduleBundle('inline-support.js', ['INLINE_ADDRESS_ROLES', 'INLINE_VALUE_KEYS', 'INLINE_CANDIDATE_KEYS', 'confirmMessageFor', 'inlinePolicyKey', 'validPasswordPolicy'],
+const candidates = ${moduleBundle('candidate.js', ['generatePageCandidate'], {
+    ...from('generatorCore', ['randomInt', 'DEFAULT_PASSWORD_POLICY']), generateFormPassword: 'passwordForm.generateFormPassword' })};
+const inlineSupport = ${moduleBundle('inline-support.js', ['INLINE_ADDRESS_ROLES', 'INLINE_NAME_ROLES', 'INLINE_VALUE_KEYS', 'INLINE_CANDIDATE_KEYS', 'confirmMessageFor', 'inlinePolicyKey', 'validPasswordPolicy'],
     { normalizePasswordPolicy: 'generatorCore.normalizePasswordPolicy' })};
 const controllerModule = ${moduleBundle('inline-controller.js', ['createInlineController', 'confirmMessageFor'], { createGestureIntentRecorder: 'gesture.createGestureIntentRecorder', generatePhoneCandidate: 'phone.generatePhoneCandidate', describe: 'analyzerRoles.describe',
-    ...from('inlineSupport', ['INLINE_ADDRESS_ROLES', 'INLINE_VALUE_KEYS', 'INLINE_CANDIDATE_KEYS', 'confirmMessageFor', 'inlinePolicyKey', 'validPasswordPolicy']) })};
-return Object.freeze({ analyzer, generateCandidate: generator.generateCandidate, generatePhoneCandidate: phone.generatePhoneCandidate, NAME_STYLES: generator.NAME_STYLES,
+    ...from('inlineSupport', ['INLINE_ADDRESS_ROLES', 'INLINE_NAME_ROLES', 'INLINE_VALUE_KEYS', 'INLINE_CANDIDATE_KEYS', 'confirmMessageFor', 'inlinePolicyKey', 'validPasswordPolicy']) })};
+return Object.freeze({ analyzer, generateCandidate: candidates.generatePageCandidate, generatePhoneCandidate: phone.generatePhoneCandidate, NAME_STYLES: generatorCore.NAME_STYLES,
   createController: controllerModule.createInlineController });
 };
 const page = ${moduleBundle('page-controller.js', ['installPage'], { createPageSession: 'session.createPageSession', createGestureIntentRecorder: 'gesture.createGestureIntentRecorder' })};
@@ -88,11 +86,18 @@ const settings = ${moduleBundle('site-settings.js', ['defaultSettings', 'normali
     NAME_STYLES: 'generator.NAME_STYLES', normalizePasswordPolicy: 'generator.normalizePasswordPolicy', DEFAULT_PASSWORD_POLICY: 'generator.DEFAULT_PASSWORD_POLICY', normalizeSiteOrigin: 'locationProfile.normalizeSiteOrigin', PROFILE: 'locationProfile.PROFILE' })};
 const nativeSettings = ${moduleBundle('native-settings.js', ['createNativeSettings'], { validateSettings: 'settings.validateSettings', canonicalJson: 'settings.canonicalJson' })};
 const addresses = ${moduleBundle('address-data.js', ['loadAddressCandidate'], { randomInt: 'generator.randomInt' })};
+// A nonpersistent background restarts often, so the name pools are only built by the first request that needs them.
+let names;
+const pickName = options => (names ??= (() => {
+const nameData = ${moduleBundle('name-data.js', ['NAME_DATA'])};
+return ${moduleBundle('name-candidate.js', ['pickName'], { NAME_DATA: 'nameData.NAME_DATA', ...from('generator', ['NAME_STYLES', 'randomInt']) })};
+})()).pickName(options);
 const permissionChanges = ${moduleBundle('site-permission-changes.js', ['COMMAND_KEYS', 'nextSettings'], { defaultSettings: 'settings.defaultSettings', validateSettings: 'settings.validateSettings' })};
 const permissions = ${moduleBundle('site-permissions.js', ['createSiteAuthority'], { PROFILE: 'locationProfile.PROFILE', isProfileLocation: 'locationProfile.isProfileLocation',
     COMMAND_KEYS: 'permissionChanges.COMMAND_KEYS', nextSettings: 'permissionChanges.nextSettings', normalizeOrigin: 'settings.normalizeOrigin', readSettings: 'settings.readSettings', resolvePolicy: 'settings.resolvePolicy',
     saveSettings: 'settings.saveSettings', validateSettings: 'settings.validateSettings', createNativeSettings: 'nativeSettings.createNativeSettings' })};
-const background = ${moduleBundle('background.js', ['installBackground'], { PROFILE: 'locationProfile.PROFILE', createSiteAuthority: 'permissions.createSiteAuthority', loadAddressCandidate: 'addresses.loadAddressCandidate' })};
+const background = ${moduleBundle('background.js', ['installBackground'], { PROFILE: 'locationProfile.PROFILE', createSiteAuthority: 'permissions.createSiteAuthority', loadAddressCandidate: 'addresses.loadAddressCandidate',
+    NAME_STYLES: 'generator.NAME_STYLES', pickName: 'pickName' })};
 background.installBackground();
 })();\n`;
 }

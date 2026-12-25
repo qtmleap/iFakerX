@@ -48,6 +48,10 @@ final class HmeSettingsModel: ObservableObject {
             return
         }
         if !apply({ try store.readCatalog() }) { entries = []; selectedId = nil; catalogRevision = nil }
+        reloadPreferences()
+    }
+
+    private func reloadPreferences() {
         do {
             let value = try store.readPreferences()
             enabled = value.enabled; revision = value.revision; canEdit = true; errorCode = nil
@@ -71,15 +75,16 @@ final class HmeSettingsModel: ObservableObject {
     private func refreshAfterFailure() {
         let code = catalogErrorCode
         if apply({ try store.readCatalog() }) { catalogErrorCode = code }
+        reloadPreferences()
     }
 
     func addAndSelect(_ address: String, expectedRevision: String? = nil) -> Bool {
-        guard canAddAddress, let catalogRevision else { return false }
+        guard canAddAddress, let catalogRevision, let revision else { return false }
         if let expectedRevision, expectedRevision != catalogRevision {
             catalogErrorCode = "settings-changed"
             return false
         }
-        if apply({ try store.replaceSelectedAddress(address, expectedRevision: catalogRevision) }) { return true }
+        if apply({ try store.replaceSelectedAddress(address, expectedRevision: catalogRevision, expectedPreferencesRevision: revision) }) { return true }
         if catalogErrorCode != "invalid-address" { refreshAfterFailure() }
         return false
     }

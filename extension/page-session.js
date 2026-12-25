@@ -71,7 +71,7 @@ export function createPageSession({ browserApi, location, onInvalidate = () => {
     port.onDisconnect.addListener(close);
   } catch { stopped = true; }
 
-  function send(type, operation, { signal } = {}) {
+  function send(type, fields, { signal } = {}) {
     if (signal?.aborted) return Promise.resolve({ ok: false, reason: 'cancelled' });
     let resolveRequest;
     let finished = false;
@@ -108,7 +108,7 @@ export function createPageSession({ browserApi, location, onInvalidate = () => {
       restartTimer();
       pending.set(requestId, { resolve: finish, type });
       unanswered.add(requestId);
-      try { port.postMessage({ protocol: PROTOCOL, type, requestId, ...(operation ? { operation } : {}) }); }
+      try { port.postMessage({ protocol: PROTOCOL, type, requestId, ...fields }); }
       catch { close(); }
       return request;
     });
@@ -117,11 +117,16 @@ export function createPageSession({ browserApi, location, onInvalidate = () => {
   }
 
   return {
-    authorize: (operation, options) => send('authorize', operation, options),
+    authorize: (operation, options) => send('authorize', { operation }, options),
     requestAddress: async options => {
-      const response = await send('address', undefined, options);
+      const response = await send('address', {}, options);
       if (!response.ok) throw new Error('address-unavailable');
       return response.address;
+    },
+    requestName: async (nameStyle, options) => {
+      const response = await send('name', { nameStyle }, options);
+      if (!response.ok || !response.name) throw new Error('name-unavailable');
+      return response.name;
     },
     close,
   };

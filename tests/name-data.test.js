@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { NAME_DATA } from '../extension/name-data.js';
 import { NAME_POOLS, generateCandidate } from '../extension/generator.js';
-import { buildBackgroundScript } from '../extension/build.js';
+import { buildBackgroundScript, buildInlineScript } from '../extension/build.js';
 
 const root = new URL('../', import.meta.url);
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -39,8 +39,9 @@ test('surnames and given names are drawn independently from the complete balance
   }
 });
 
-test('address and settings background stays small without duplicating the name dictionary', () => {
+test('the name dictionary is bundled once, in the background, and never in the page script', () => {
+  const copies = script => script.split('const NAME_DATA = ').length - 1;
   for (const profile of [{ kind: 'debug-local' }, { kind: 'permission-scoped-https' }]) {
-    assert.ok(Buffer.byteLength(buildBackgroundScript({ profile })) < 100_000);
+    assert.deepEqual([copies(buildBackgroundScript({ profile })), copies(buildInlineScript({ profile }))], [1, 0]);
   }
 });

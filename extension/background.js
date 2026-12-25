@@ -1,11 +1,14 @@
 import { PROFILE } from './location-profile.js';
 import { createSiteAuthority } from './site-permissions.js';
 import { loadAddressCandidate } from './address-data.js';
+import { NAME_STYLES } from './generator-core.js';
+import { pickName } from './name-candidate.js';
 
 const PROTOCOL = 4;
 const PAGE_PORT = 'ifakerx-page-v4';
 const MAX_IN_FLIGHT = 4;
 const REQUEST_KEYS = ['protocol', 'type', 'requestId'];
+const REQUEST_FIELDS = new Map([['authorize', ['operation']], ['address', []], ['name', ['nameStyle']]]);
 const STOP_ACK_KEYS = ['protocol', 'type', 'stopId'];
 const REVOKING_REASONS = ['site-excluded', 'needs-permission', 'stale-document'];
 const KNOWN_ERRORS = ['stale-settings', 'invalid-ui-sender', 'invalid-change', 'site-conflict', 'settings-unavailable', 'persistence-failed'];
@@ -14,10 +17,10 @@ const hasExactKeys = (message, keys) => !!message && typeof message === 'object'
   Object.keys(message).length === keys.length && keys.every(key => Object.hasOwn(message, key));
 
 export function installBackground({ browserApi = globalThis.browser, profile = PROFILE, stopTimeoutMs,
-  loadAddressCandidate: addressLoader = loadAddressCandidate } = {}) {
+  loadAddressCandidate: addressLoader = loadAddressCandidate, loadNameCandidate = pickName } = {}) {
   const production = profile?.kind === 'permission-scoped-https';
   const authority = createSiteAuthority({ browserApi, profile, stopTimeoutMs,
-    loadAddressCandidate: () => addressLoader({ runtime: browserApi.runtime }) });
+    loadAddressCandidate: () => addressLoader({ runtime: browserApi.runtime }), loadNameCandidate });
   browserApi.runtime.onConnect.addListener((port) => {
     const binding = port.name === PAGE_PORT ? authority.bindDocument(port) : null;
     if (!binding) { try { port.disconnect(); } catch {} return; }
@@ -29,9 +32,11 @@ export function installBackground({ browserApi = globalThis.browser, profile = P
       let response;
       try {
         if (message.type === 'authorize') response = await authority.authorize(binding, message.operation);
-        else response = { ok: true, address: await authority.getAddress(binding) };
+        else if (message.type === 'address') response = { ok: true, address: await authority.getAddress(binding) };
+        else if (NAME_STYLES.includes(message.nameStyle)) response = { ok: true, name: await authority.getName(binding, message.nameStyle) };
+        else response = { ok: false, reason: 'request-denied' };
       } catch (error) {
-        // A revoking denial keeps its reason, so an address request also invalidates the queue behind it.
+        // A revoking denial keeps its reason, so an address or name request also invalidates the queue behind it.
         response = { ok: false, reason: REVOKING_REASONS.includes(error?.reason) ? error.reason : 'request-denied' };
       }
       try { port.postMessage({ ...response, protocol: PROTOCOL, type: 'response', requestId: message.requestId }); } catch {}
@@ -43,8 +48,8 @@ export function installBackground({ browserApi = globalThis.browser, profile = P
         if (!hasExactKeys(message, STOP_ACK_KEYS) || !authority.acknowledgeStop(binding, message.stopId)) void authority.invalidateDocument(binding);
         return;
       }
-      const keys = message?.type === 'authorize' ? [...REQUEST_KEYS, 'operation'] : REQUEST_KEYS;
-      if (message?.protocol !== PROTOCOL || !['authorize', 'address'].includes(message.type) || !hasExactKeys(message, keys) ||
+      const fields = REQUEST_FIELDS.get(message?.type);
+      if (message?.protocol !== PROTOCOL || !fields || !hasExactKeys(message, [...REQUEST_KEYS, ...fields]) ||
         !Number.isSafeInteger(message.requestId) || message.requestId <= lastRequestId || inFlight >= MAX_IN_FLIGHT) {
         void authority.invalidateDocument(binding);
         return;

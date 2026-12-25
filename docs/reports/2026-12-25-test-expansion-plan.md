@@ -73,4 +73,4 @@ Legend: **T** = pure test addition · **F** = test + small production fix · **R
 - [x] `[UT-P2-1]` (**T**, M, `O-10 + N-4`): 6-process `NativeHmeStore` CAS save race with 6 distinct addresses (1 winner, no `.hme-*` leftovers).
 - [x] `[UT-P2-2]` (**T**, S, `N-8 + O-13`): `NativePolicyStore` + `NativeHmeStore` shared-container isolation (corruption/reset in one leaves the other byte-for-byte intact).
 - [x] `[UT-P2-3]` (**T**, S, `A-2`): `phone.js` `inspectPhoneData` 100,000 / 100,001 UTF-16 unit limit, impossible calendar date, and leap day.
-- [ ] `[UT-P2-4]` (**F**, S, `A-7`): `HmeSettingsModel` / `HmeStore` stale-enabled save guard under coordinated lock order.
+- [x] `[UT-P2-4]` (**F**, S, `A-7`): `HmeSettingsModel` / `HmeStore` stale-enabled save guard under coordinated lock order.

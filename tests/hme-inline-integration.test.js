@@ -5,6 +5,7 @@ import { JSDOM } from 'jsdom';
 import { buildInlineScript } from '../extension/build.js';
 import { buildHmeScripts } from '../experimental/hme/build.mjs';
 import { findExperimentMarkers } from '../scripts/release/artifact-flavor.mjs';
+import { nameReply } from './helpers/name-reply.js';
 
 const event = () => {
   const listeners = new Set();
@@ -44,7 +45,8 @@ async function run(script, { enabled = false, approved = true, prefilled = false
     port.postMessage = message => {
       requests.push({ name, type: message.type });
       let reply;
-      if (name === 'ifakerx-page-v4') reply = { protocol: 4, type: 'response', requestId: message.requestId, ok: true, origin, policy: { ...policy, mode, trigger, autoApproved: mode === 'auto' }, revision: 'policy-revision', documentEpoch: 'core-epoch' };
+      if (name === 'ifakerx-page-v4') reply = { protocol: 4, type: 'response', requestId: message.requestId, ok: true, origin, policy: { ...policy, mode, trigger, autoApproved: mode === 'auto' }, revision: 'policy-revision', documentEpoch: 'core-epoch',
+        ...(message.type === 'name' ? nameReply(message) : {}) };
       else if (!enabled) reply = { protocol: 1, type: 'response', requestId: message.requestId, ok: false, reason: 'hme-disabled' };
       else reply = { protocol: 1, type: 'response', requestId: message.requestId, ok: true, documentEpoch: 'hme-epoch', revision: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
         policyRevision: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', catalogRevision: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
