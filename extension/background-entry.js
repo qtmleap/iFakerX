@@ -364,7 +364,6 @@ async function readJson(url, fetchImpl) {
   return response.json();
 }
 
-// Map iteration order is insertion order, so re-inserting on every use keeps the least recently used shard first.
 async function loadShard(file, runtime, fetchImpl) {
   const shard = cachedShards.get(file.path)
     ?? validateShard(await readJson(runtime.getURL(file.path), fetchImpl), file);
@@ -16903,7 +16902,6 @@ function installBackground({ browserApi = globalThis.browser, profile = PROFILE,
         else if (NAME_STYLES.includes(message.nameStyle)) response = { ok: true, name: await authority.getName(binding, message.nameStyle) };
         else response = { ok: false, reason: 'request-denied' };
       } catch (error) {
-        // A revoking denial keeps its reason, so an address or name request also invalidates the queue behind it.
         response = { ok: false, reason: REVOKING_REASONS.includes(error?.reason) ? error.reason : 'request-denied' };
       }
       try { port.postMessage({ ...response, protocol: PROTOCOL, type: 'response', requestId: message.requestId }); } catch {}
@@ -16923,7 +16921,6 @@ function installBackground({ browserApi = globalThis.browser, profile = PROFILE,
       }
       lastRequestId = message.requestId;
       inFlight += 1;
-      // A page may cancel a request and send the next one before this one settles, so requests queue instead of overlapping.
       chain = chain.then(() => respond(message)).finally(() => { inFlight -= 1; });
     });
   });

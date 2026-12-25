@@ -42,7 +42,6 @@ const session = (() => {
 const PROTOCOL = 4;
 const PORT_NAME = 'ifakerx-page-v4';
 const REQUEST_TIMEOUT_MS = 10000;
-// Kept below MAX_IN_FLIGHT in background.js so repeated cancellation never looks like a flood.
 const MAX_WIRE_IN_FLIGHT = 3;
 
 const hasExactKeys = (message, keys) => !!message && typeof message === 'object' && !Array.isArray(message) &&
@@ -536,13 +535,11 @@ function generateFormPassword(source, inputPolicy, constraints) {
     if (!allowed) return null;
     groups.push(intersectCharacters(allowed, Object.values(PASSWORD_CHARACTERS).join('')) || allowed.replaceAll(' ', '') || allowed);
   }
-  // Narrow classes first: their character often covers a wider class too, which keeps short maximum lengths satisfiable.
   const requirements = [...new Set(groups)].sort((left, right) => left.length - right.length);
   const alphabet = uniqueCharacters(requirements.join(''));
   if (alphabet.length < 2 || [...alphabet].some(character => !PRINTABLE_ASCII.includes(character))) return null;
   const pick = choices => choices[randomInt(choices.length, source)];
   const characters = [];
-  // A pick is only added when no earlier one belongs to its class, so these are all different and never form a run.
   for (const group of requirements) if (!characters.some(character => group.includes(character))) characters.push(pick(group));
   if (characters.length > length) return null;
   while (characters.length < length) {
@@ -625,7 +622,6 @@ async function validatePhoneData(data = PHONE_DATA, options = {}) {
 async function generatePhoneCandidate({ data = PHONE_DATA, now = Date.now(), crypto: source = globalThis.crypto } = {}) {
   verified = null;
   try {
-    // A source that only replaces the random generator keeps the platform digest.
     const digestCrypto = source && 'subtle' in source ? source : globalThis.crypto;
     const policy = await validatePhoneData(data, { now, crypto: digestCrypto });
     if (!policy || policy.prefixes.length === 0) return null;
@@ -684,7 +680,6 @@ const KANA_ROLES = ['familyKana', 'givenKana', 'fullKana'];
 const ADDRESS_ROLES = ['postal', 'prefecture', 'city', 'town'];
 const ADDRESS_VALUE_KEYS = { postal: 'postalCode', prefecture: 'prefecture', city: 'city', town: 'town' };
 
-// Only annotations made up entirely of these format words are dropped; the script they ask for (カナ, ふりがな, 漢字) stays.
 const NEED = '(?:必須|任意)';
 const HYPHEN = 'ハイフン(?:なし|無し|不要)';
 const FORMAT_NOTE = new RegExp(`^(?:${NEED}[・、,/]?)?(?:全角(カタカナ|カナ|フリガナ|ひらがな|ふりがな|かな|漢字)?|半角(?:英数字?|英字|数字)?(?:[・、,/]?${HYPHEN})?|${HYPHEN})` +
@@ -704,7 +699,6 @@ const TEXT_INDEX = new Map();
 for (const role of Object.keys(ROLE_TEXT)) for (const text of ROLE_TEXT[role]) TEXT_INDEX.set(textKey(text), role);
 const HALF_WIDTH_ROLES = ['username', 'postal', 'tel'];
 
-// A label asking for a width that our value for the role does not have is not recognized.
 function labelRole(text) {
   const role = TEXT_INDEX.get(textKey(text));
   if (!role || role === 'unsupported') return role;
@@ -734,7 +728,6 @@ function autocompleteContext(el) {
   };
 }
 
-// The choices of a select wrapped in its own label are not part of the label.
 function labelText(node) {
   if (!node.querySelector('select, datalist')) return node.textContent;
   const copy = node.cloneNode(true);
@@ -765,7 +758,6 @@ function birthdayRole(el) {
   const field = tokens?.[tokens.length - 1];
   const birthday = field === 'bday' || semanticMeanings.some(value => birthdayWords.includes(value)) || identifiers.some(value => birthdayWords.includes(value));
   if (!birthday) return undefined;
-  // A date picker has a fixed value format, so only its meaning must be stated, and a name alone does not state it.
   const formatKnown = el.type === 'date' ? field === 'bday' || semanticMeanings.length > 0 : labels.some(value => value.includes('yyyy/mm/dd'));
   if (meanings.some(value => !birthdayWords.includes(value)) ||
     [el.name, el.id].some(value => ATTR_ROLE[value?.toLowerCase()]) ||
@@ -821,7 +813,6 @@ function ineligibleReason(el) {
 
 function offScreen(node, style) {
   if (!['absolute', 'fixed', 'relative'].includes(style.position) || !(parseFloat(style.left) <= -999 || parseFloat(style.top) <= -999)) return false;
-  // A slider may shift a wide track while its current slide stays on screen. Without layout the declared position decides.
   const { width, height, right, bottom } = node.getBoundingClientRect();
   const { scrollX, scrollY } = node.ownerDocument.defaultView;
   return !(width > 0 && height > 0 && right + scrollX > 0 && bottom + scrollY > 0);
@@ -832,8 +823,6 @@ function clippedAway(style) {
   return ['absolute', 'fixed'].includes(style.position) && (bottom <= top || right <= left);
 }
 
-// True for a control that is rendered but that nobody can see, as in a bot trap. Everything here relies on declared
-// styles, because a zero-size rectangle alone also means that there is no layout yet.
 function isConcealed(el) {
   const win = el.ownerDocument.defaultView;
   const unreachable = el.getAttribute('tabindex') === '-1' || !!el.closest('[aria-hidden="true"]');
@@ -847,8 +836,6 @@ function isConcealed(el) {
   return false;
 }
 
-// Only for controls that would be read or filled. Headings, buttons and payment fields keep counting against a form
-// when they are concealed, so they use ineligibleReason or hiddenReason.
 function controlIneligibleReason(el) {
   return ineligibleReason(el) || (isConcealed(el) ? 'hidden' : null);
 }
@@ -864,11 +851,12 @@ return Object.freeze({ADDRESS_ROLES, ADDRESS_VALUE_KEYS, KANA_ROLES, ROLE_ORDER,
 })();
 const analyzerSplit = ((autocompleteTokens, hiddenReason, labelTexts, textKey) => {
 
-// Detects one value spread over consecutive controls: a 3+4 postal code, or a birthday as year, month and day.
-// A group is only reported when every control has its own unambiguous part; anything unclear is left alone.
 const SILENT = ['script', 'style', 'template', 'noscript', 'button', 'datalist', 'option', 'optgroup', 'svg'];
 const BUTTON_TYPES = ['hidden', 'submit', 'button', 'reset', 'image'];
-const OTHER_SUBJECT = /配送|配達|届け|予約|希望|来店|有効|契約|入社|入会|卒業|子様|子さま|お子|家族|配偶|パートナー|ペット|保護者|代理|緊急|勤務|会社|昭和|平成|令和|大正|明治|元号|和暦|delivery|shipping|billing|reservation|appointment|expir|company|child|spouse|partner/;
+const OTHER_OWNER = /配送|配達|届け|送付|送り先|請求先|子供|子ども|こども|子様|子さま|お子|家族|配偶|パートナー|ペット|保護者|代理|緊急|勤務|会社|有効期|delivery|shipping|billing|expir|company|child|spouse|partner|guardian|recipient/;
+const OTHER_DATE = /予約|希望|来店|有効|契約|入社|入会|卒業|昭和|平成|令和|大正|明治|元号|和暦|reservation|appointment/;
+const FOREIGN_WORD = /(?:^|-)(?:kids?|parents?|family|work|office|cards?)(?:zip|postal|\d*(?:-|$))/;
+const HEADING = 'h1, h2, h3, h4, h5, h6, [role=heading]';
 
 const BIRTH = '(?:(?:ご|お)?(?:生年月日|誕生日)|birthday|birthdate|dateofbirth|dob)';
 const PART_WORDS = {
@@ -886,6 +874,7 @@ const BIRTH_NOTE = /^(?:[(]?西暦[)]?|[(].*[)]|※.*|例.*|半角.*)$/;
 const BIRTH_MENTION = /^(?:ご|お)?(?:生|誕)|birth|dob/;
 const GENERIC_NAMES = ['birthday', 'bday', 'birthdate', 'date'];
 const DATE_SEPARATOR = /^[-/.]$/;
+const BLANK_CHOICE = /^(?:yy|[年月日]?を?(?:(?:ご|未)?選択|お選び)(?:して)?(?:(?:くだ|下)さい)?|(?:please)?(?:select|choose)(?:a|your)?(?:year|month|day)?)?$/;
 
 const POSTAL_WORD = '(?:郵便番号|〒|postalcode|postcode|zipcode|zip)';
 const POSTAL_TEXT = new RegExp(`^${POSTAL_WORD}`);
@@ -893,7 +882,6 @@ const POSTAL_LABEL = new RegExp(`^${POSTAL_WORD}*[(]?の?(?:[前上後下]?(?:�
 const POSTAL_NOTE = /^(?:[(].*[)]|※.*|例.*|半角.*)$/;
 const POSTAL_STEM = /(?:^|-)(?:zip|postal|postcode|post-code|yuu?bin)(?:-?code)?(?:-?(?:no|num|number|bangou?))?[023]?$/;
 const POSTAL_SUFFIXES = [['1', '2'], ['0', '1'], ['a', 'b'], ['first', 'last'], ['first', 'second']];
-// A control this long can hold a whole postal code, so numbered names may mean two addresses.
 const WHOLE_POSTAL_LENGTH = 7;
 
 const MONTH_NAMES = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
@@ -902,9 +890,11 @@ const PART_RANGE = { year: [1900, 2099], month: [1, 12], day: [1, 31] };
 const isField = (el) => ['select', 'textarea'].includes(el.localName) || (el.localName === 'input' && !BUTTON_TYPES.includes(el.type));
 const identifier = (value) => String(value || '').replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 const identifiers = (el) => [el.getAttribute('name'), el.id].map(identifier).filter(Boolean);
-const shownKeys = (chunks) => chunks.filter(({ parent }) => !hiddenReason(parent)).map(({ key }) => key);
+const isOtherOwner = (text) => OTHER_OWNER.test(textKey(text)) || FOREIGN_WORD.test(identifier(text));
+const isForeign = (text) => isOtherOwner(text) || OTHER_DATE.test(textKey(text));
+const shown = (chunks) => chunks.filter(({ parent }) => !hiddenReason(parent));
+const shownKeys = (chunks) => shown(chunks).map(({ key }) => key);
 
-// The fields of the form in document order, each with the text between it and the previous field.
 function fieldsWithText(form) {
   const walker = form.ownerDocument.createTreeWalker(form, 5, { acceptNode: (node) =>
     SILENT.includes(node.localName) || node.parentNode.localName === 'textarea' ? 2 : 1 });
@@ -914,7 +904,7 @@ function fieldsWithText(form) {
     const node = walker.currentNode;
     if (node.nodeType === 3) {
       const key = textKey(node.data);
-      if (key) before.push({ key, parent: node.parentNode });
+      if (key) before.push({ key, foreign: isForeign(node.data), heading: node.parentNode.closest(HEADING), parent: node.parentNode });
     } else if (isField(node) && node.form === form) {
       fields.push({ el: node, before });
       before = [];
@@ -928,10 +918,20 @@ function explicitToken(el) {
   return field === 'on' || field === 'off' ? undefined : field;
 }
 
-// The nearest text before a group that is more than a remark about the format. Remarks still tell whose value it is.
-function captionOf(keys, note) {
-  const index = keys.findLastIndex((key) => !note.test(key));
-  return { caption: keys[index] ?? '', foreign: keys.slice(Math.max(index, 0)).some((key) => OTHER_SUBJECT.test(key)) };
+function captionOf(chunks, note) {
+  const index = chunks.findLastIndex(({ key }) => !note.test(key));
+  return { caption: chunks[index]?.key ?? '', foreign: chunks.slice(Math.max(index, 0)).some((chunk) => chunk.foreign) };
+}
+
+function foreignControls(members) {
+  return shown(members[0].before).some(({ heading }) => isOtherOwner(heading?.textContent)) || members.some(({ el }) => {
+    const around = [];
+    for (let node = el.parentElement; node && node !== el.form; node = node.parentElement) {
+      around.push(...labelTexts(node, false), node.querySelector(':scope > legend')?.textContent);
+    }
+    const own = [...labelTexts(el), ...['name', 'id', 'autocomplete'].map((name) => el.getAttribute(name))];
+    return own.some(isForeign) || around.some(isOtherOwner);
+  });
 }
 
 function groupLabel(members) {
@@ -950,16 +950,15 @@ function datePart(el, following) {
   const names = identifiers(el);
   if (token) {
     const part = DATE_PARTS.find((name) => token === `bday-${name}`);
-    return part && ![...keys, ...names].some((text) => OTHER_SUBJECT.test(text)) ? { part, birthday: true, explicit: true } : null;
+    return part ? { part, birthday: true, explicit: true } : null;
   }
-  if (keys.some((key) => !partOf(key) && !BIRTH_TEXT.test(key) && !isExample(key)) || names.some((name) => OTHER_SUBJECT.test(name))) return null;
+  if (keys.some((key) => !partOf(key) && !BIRTH_TEXT.test(key) && !isExample(key))) return null;
   const tokens = names.flatMap((name) => name.split('-'));
   const firstOption = el.localName === 'select' && el.options.length ? partOf(textKey(el.options[0].text)) : undefined;
   const stated = [...keys.map(partOf), firstOption,
     ...tokens.map((name) => GENERIC_NAMES.includes(name) ? undefined : PART_TOKENS.find(([, pattern]) => pattern.test(name))?.[0])].filter(Boolean);
   if (new Set(stated).size > 1) return null;
   const part = stated[0] ?? partOf(following()[0] ?? '');
-  // The day is often just called birthday next to a birth year and a birth month.
   if (!part && !tokens.some((name) => GENERIC_NAMES.includes(name))) return null;
   return { part: part ?? 'day', birthday: keys.some((key) => BIRTH_MENTION.test(key)), named: tokens.some((name) => BIRTH_TOKEN.test(name)) };
 }
@@ -968,12 +967,11 @@ function birthdayGroup(fields, dateParts, index) {
   const group = fields.slice(index, index + 3);
   const parts = dateParts.slice(index, index + 3);
   if (group.length < 3 || parts.some((item) => !item) || new Set(parts.map((item) => item.part)).size !== 3) return null;
-  const lead = shownKeys(group[0].before);
-  const { caption, foreign } = captionOf(lead.filter((key) => !partOf(key)), BIRTH_NOTE);
+  const { caption, foreign } = captionOf(shown(group[0].before).filter(({ key }) => !partOf(key)), BIRTH_NOTE);
   const between = group.slice(1).flatMap(({ before }) => shownKeys(before));
   if (!parts.every((item) => item.explicit) && between.some((key) => !DATE_SEPARATOR.test(key) && !partOf(key))) return null;
   const previous = fields[index - 1]?.el;
-  if (foreign || (previous?.localName === 'select' && [...previous.options].some((option) => /昭和|平成/.test(option.text)))) return null;
+  if (foreign || foreignControls(group) || (previous?.localName === 'select' && [...previous.options].some((option) => /昭和|平成/.test(option.text)))) return null;
   if (![caption, groupLabel(group)].some((key) => BIRTH_TEXT.test(key)) && !parts.some((item) => item.birthday) && !parts.every((item) => item.named)) return null;
   return { role: 'birthday', members: DATE_PARTS.map((part) => ({ part, el: group[parts.findIndex((item) => item.part === part)].el })) };
 }
@@ -982,7 +980,7 @@ function numberedPostal(first, second) {
   return identifiers(first).some((head) => identifiers(second).some((tail) => POSTAL_SUFFIXES.some(([left, right]) => {
     if (!head.endsWith(left) || !tail.endsWith(right)) return false;
     const stem = head.slice(0, -left.length).replace(/-$/, '');
-    return stem === tail.slice(0, -right.length).replace(/-$/, '') && POSTAL_STEM.test(stem) && !OTHER_SUBJECT.test(stem);
+    return stem === tail.slice(0, -right.length).replace(/-$/, '') && POSTAL_STEM.test(stem);
   })));
 }
 
@@ -995,13 +993,13 @@ function postalGroup(fields, index) {
   if (tokens.some((token) => token && token !== 'postal-code')) return null;
   const keys = group.flatMap(({ el }) => labelTexts(el)).map(textKey).filter(Boolean);
   if (keys.some((key) => !POSTAL_LABEL.test(key) && !isExample(key)) || shownKeys(group[1].before).some((key) => !POSTAL_LABEL.test(key))) return null;
-  const { caption, foreign } = captionOf(shownKeys(group[0].before), POSTAL_NOTE);
+  const { caption, foreign } = captionOf(shown(group[0].before), POSTAL_NOTE);
   if (foreign) return null;
   const labelled = [caption, groupLabel(group), ...keys].some((key) => POSTAL_TEXT.test(key) && POSTAL_LABEL.test(key)) || tokens.every(Boolean);
   const exact = first.maxLength === 3 && second.maxLength === 4;
   const partial = [first, second].every((el) => el.maxLength < WHOLE_POSTAL_LENGTH);
   if (!(labelled && exact) && !(partial && numberedPostal(first, second))) return null;
-  return { role: 'postal', members: [{ part: 'head', el: first }, { part: 'tail', el: second }] };
+  return { role: 'postal', foreign: foreignControls(group), members: [{ part: 'head', el: first }, { part: 'tail', el: second }] };
 }
 
 function splitGroups(form) {
@@ -1017,18 +1015,18 @@ function splitGroups(form) {
   return groups;
 }
 
-// True when the entries are exactly the controls of one group.
 function isWholeSplit(entries) {
   return entries.every((entry) => entry.part) && new Set(entries.map((entry) => entry.part)).size === entries.length;
 }
 
 function isSplitMember(form, { el, role, part }) {
-  return splitGroups(form).some((group) => group.role === role && group.members.some((member) => member.el === el && member.part === part));
+  return splitGroups(form).some((group) => !group.foreign && group.role === role && group.members.some((member) => member.el === el && member.part === part));
 }
 
-// The number an option stands for, or null for a placeholder. The shown text decides, because scripts may count months from zero.
+const optionText = (option) => option.text.slice(0, 80).normalize('NFKC').replace(/\s+/g, '').toLowerCase();
+
 function optionNumber(option, part) {
-  const text = option.text.slice(0, 80).normalize('NFKC').replace(/\s+/g, '').toLowerCase();
+  const text = optionText(option);
   const [minimum, maximum] = PART_RANGE[part];
   let number = null;
   if (part === 'year') {
@@ -1046,17 +1044,18 @@ function findDateOption(select, part, number) {
 
 function isEmptyDateSelect(select, part) {
   const selected = select.options[select.selectedIndex];
-  return !!selected && (selected.getAttribute('value') === '' || (select.selectedIndex === 0 && optionNumber(selected, part) === null));
+  if (!selected) return false;
+  if (selected.getAttribute('value') === '') return true;
+  const text = optionText(selected).replace(/^[-ー―‐–—−=▼▽(【\[.]+|[-ー―‐–—−=▼▽)】\].。:]+$/g, '');
+  return select.selectedIndex === 0 && optionNumber(selected, part) === null && (BLANK_CHOICE.test(text) || !!partOf(text));
 }
 
-// The spellings of one part of a birthday such as 1990/01/02, the likeliest first.
 function datePartValues(el, part, birthday) {
   const padded = birthday.split('/')[DATE_PARTS.indexOf(part)];
   const plain = String(Number(padded));
   return el.type !== 'number' && /^(?:mm|dd|0\d)$/i.test(el.placeholder?.trim() ?? '') ? [padded, plain] : [plain, padded];
 }
 
-// The page may rebuild its day list for the chosen month, so a date option is looked up again at every use.
 function optionFor(entry, item) {
   return item.number === undefined ? item.option : findDateOption(entry.el, entry.part, item.number);
 }
@@ -1069,11 +1068,20 @@ function validBirthday(value) {
   return calendar.getUTCFullYear() === year && calendar.getUTCMonth() + 1 === month && calendar.getUTCDate() === day;
 }
 
-// ISO dates compare like text. The browser ignores lengths and patterns on both types.
+function onStep(el, value, minimum) {
+  const step = el.getAttribute('step');
+  if (step?.toLowerCase() === 'any') return true;
+  const dated = el.type === 'date';
+  const at = dated ? (text) => Date.parse(text) / 86_400_000 : Number;
+  const stated = Number(step) > 0 ? Number(step) : 1;
+  const steps = (at(value) - ((minimum !== null && at(minimum)) || 0)) / (dated ? Math.max(Math.round(stated), 1) : stated);
+  return Math.abs(steps - Math.round(steps)) < 1e-7;
+}
+
 function fitsRange(el, value) {
   const read = el.type === 'date' ? (text) => /^\d{4}-\d{2}-\d{2}$/.test(text) ? text : null : (text) => text?.trim() ? Number(text) : null;
   const [minimum, maximum] = ['min', 'max'].map((name) => read(el.getAttribute(name)));
-  return !(minimum !== null && read(value) < minimum) && !(maximum !== null && read(value) > maximum);
+  return !(minimum !== null && read(value) < minimum) && !(maximum !== null && read(value) > maximum) && onStep(el, value, minimum);
 }
 
 return Object.freeze({splitGroups, isWholeSplit, isSplitMember, findDateOption, isEmptyDateSelect, datePartValues, optionFor, validBirthday, fitsRange});
@@ -1090,9 +1098,7 @@ const PATTERN_QUANTIFIER_LIMIT = 24;
 const PATTERN_BACKTRACK_LIMIT = 300_000;
 const GROUP_OPENING = /\((?:\?(?:[:=!]|<[A-Za-z_$][\w$]*>))?/y;
 const QUANTIFIER = /(?:([*+?])|\{(\d{1,6})(?:(,)(\d{0,6}))?\})\??/y;
-// Escapes longer than two characters must stay one atom, or their tail would pass for literals.
 const LONG_ESCAPE = /\\(?:(?:[pP]|u)\{[^{}]*\}|u[\dA-Fa-f]{4}|x[\dA-Fa-f]{2}|c[A-Za-z])/y;
-// Character sets are ASCII bit masks. null means unknown, which is never treated as disjoint from anything.
 const codeRange = (from, to) => ((1n << BigInt(to - from + 1)) - 1n) << BigInt(from);
 const DIGIT_SET = codeRange(48, 57);
 const WORD_SET = DIGIT_SET | codeRange(65, 90) | codeRange(95, 95) | codeRange(97, 122);
@@ -1124,7 +1130,6 @@ function controlFits(el, role) {
 const PLACEHOLDER_OPTION = /^(?:都道府県名?)?を?(?:(?:ご?選択|お選び)(?:して)?(?:(?:くだ|下)さい)?)?$/;
 
 function isEmptyControl(el, part) {
-  // A half-typed date or number reads as an empty value.
   if (el.localName !== 'select') return el.value === '' && !el.validity?.badInput;
   if (part) return isEmptyDateSelect(el, part);
   const selected = el.options[el.selectedIndex];
@@ -1133,7 +1138,6 @@ function isEmptyControl(el, part) {
   if (value === '') return true;
   if (el.selectedIndex !== 0) return false;
   const text = normalizeOptionText(selected.text.slice(0, 80)).replace(/^[-ー―─–—=▼▽(【\[]+|[-ー―─–—=▼▽)】\].。…]+$/g, '');
-  // Lists numbered from zero may start with a real prefecture.
   return PLACEHOLDER_OPTION.test(text) || (value === '0' && !/[都道府県]$/.test(text));
 }
 
@@ -1172,7 +1176,6 @@ function scanCharacterClass(pattern, start) {
   return null;
 }
 
-// The code of a token that stands for exactly one ASCII character, otherwise -1.
 function tokenCode(token) {
   if (token.length === 1) return token.charCodeAt(0) < 128 ? token.charCodeAt(0) : -1;
   return /^\\[!-/:-@[-`{-~]$/.test(token) ? token.charCodeAt(1) : -1;
@@ -1208,8 +1211,6 @@ const newSequence = () => ({ paths: 1, work: 0, atom: null, run: null, shape: []
 const newGroup = (lookahead) => ({ lookahead, sequence: newSequence(), paths: 0, work: 0, repeats: false, alternation: false });
 const simpleAtom = (set = null) => ({ group: false, paths: 1, work: 0, repeats: false, alternation: false, delimited: false, set });
 
-// A variable run of one character set can only be followed by a mandatory, disjoint atom at its greedy end, so its
-// other lengths are tried and dropped instead of multiplying the paths.
 function settleRun(sequence, follower, minimum) {
   const { run } = sequence;
   if (!run) return;
@@ -1228,7 +1229,6 @@ function commitAtom(group, length, minimum = 1, maximum = 1, bare = true) {
   if (atom.set !== null) {
     if (counts > 1) sequence.run = { set: atom.set, counts };
   } else if (atom.delimited && maximum > 1) {
-    // Every delimiter starts an iteration, so each end position is reached in only one way.
     sequence.work += sequence.paths * (length + 1);
     sequence.paths *= length + 1;
   } else {
@@ -1250,13 +1250,10 @@ function finishBranch(group, length) {
   group.sequence = newSequence();
 }
 
-// `(\.[a-z]+)`: one fixed delimiter, then one atom that can never consume it.
 function isDelimited({ lookahead, alternation }, { shape }) {
   return !lookahead && !alternation && shape.length === 2 && shape[0].bare && disjoint(shape[0].set, shape[1].set);
 }
 
-// One linear pass over an untrusted pattern. Returns null when it could backtrack excessively on a value of the given
-// length: besides rejecting known shapes, it bounds the number of match paths, which also covers `.*.*.*` and `(?:.?){24}`.
 function inspectPattern(pattern, length) {
   const groups = [newGroup(false)];
   let quantifiers = 0;
@@ -1335,7 +1332,6 @@ function matchesHtmlPattern(pattern, value) {
   if (!inspected) return false;
   const Expression = globalThis.RegExp;
   const sets = supportsSetsFlag(Expression);
-  // iOS 16.4-16.7 has no `v` flag; set notation would silently mean something else under `u`.
   if (!sets && inspected.setNotation) return false;
   try { return new Expression(`^(?:${pattern})$`, sets ? 'v' : 'u').test(value); }
   catch { return false; }
@@ -1406,7 +1402,6 @@ function usernameCandidates(value, maxLength) {
   const separators = [...new Set([separator, '', '_'])];
   const candidates = separators.map((join) => base + join + suffix);
   if (maxLength < 4 || value.length <= maxLength) return candidates;
-  // Shorten the name before the random suffix so the username stays hard to collide with.
   for (const join of separators) {
     const room = maxLength - suffix.length - join.length;
     if (room >= 1) candidates.push(base.slice(0, room) + join + suffix);
@@ -1414,7 +1409,6 @@ function usernameCandidates(value, maxLength) {
   if (maxLength <= suffix.length) {
     const named = base.slice(0, 1) + suffix.slice(0, maxLength - 1);
     const random = suffix.slice(0, maxLength);
-    // At four characters all of them stay random; above that the leading letter costs nothing below the floor.
     candidates.push(...(maxLength === 4 ? [random, named] : [named, random]));
   }
   return candidates;
@@ -1433,7 +1427,6 @@ function buildPlan(entries, values, options, skipped) {
   const passwordEntries = entries.filter(entry => entry.role === 'newPassword' || entry.role === 'confirmPassword');
   const incompatiblePassword = options.fillPassword && passwordEntries.some(entry => typeof values.password !== 'string' || values.password === '' ||
     !fitsConstraints(entry.el, values.password) || !fitsHint(entry, values.password));
-  // Each of these is filled completely or not at all.
   for (const [roles, planGroup] of [[ADDRESS_ROLES, (group) => planAddress(group, values)], [['birthday'], (group) => planBirthday(group, values.birthday)]]) {
     const group = entries.filter((entry) => roles.includes(entry.role));
     const outcome = planGroup(group);
@@ -1536,7 +1529,6 @@ function formActions(form) {
 }
 
 function formActionPath(form) {
-  // form.action would be the control in a form containing <input name="action">.
   const action = form.getAttribute('action') || '';
   try { return new URL(action, action ? form.ownerDocument.baseURI : form.ownerDocument.location.href).pathname; } catch { return ''; }
 }
@@ -1657,8 +1649,8 @@ function analyzeForm(form, context) {
     map.get(role).push({ el, role, source: resolved.source, kana: resolved.kana, line1: resolved.line1, part: resolved.part });
   };
   const splitControls = new Set();
-  for (const { role, members } of splitGroups(form)) {
-    const blocked = members.map(({ el }) => autocompleteContext(el).scoped ? 'unsupported' : controlIneligibleReason(el));
+  for (const { role, members, foreign } of splitGroups(form)) {
+    const blocked = members.map(({ el }) => foreign || autocompleteContext(el).scoped ? 'unsupported' : controlIneligibleReason(el));
     members.forEach(({ el, part }, index) => {
       splitControls.add(el);
       if (blocked.some(Boolean)) skip(el, blocked[index] || 'incomplete');
@@ -1780,7 +1772,6 @@ function scanDocument(doc, preview) {
 
 const plannedText = ({ option, value, number }) => String(option ? option.text.trim().slice(0, 80) : value ?? number);
 
-// The exact text a fill would write to each entry, or why it would skip it.
 function planOutcomes(entries, { values, options }) {
   const skipped = [];
   const plan = buildPlan(entries, values, options, skipped);
@@ -1807,7 +1798,6 @@ function fillScanned(doc, values, options = {}) {
   return fillUsing(doc, values, options, STATE);
 }
 
-// How many controls a fill with these values and options would write, without touching the page or a pending scan.
 function countFillable(entries, values, options = {}) {
   return buildPlan(entries, values, options, []).size;
 }
@@ -1831,7 +1821,6 @@ function fillUsing(doc, values, options, scanState) {
   const written = [];
   const skipped = [];
   const plan = buildPlan(state.entries, values, options, skipped);
-  // The page changed its limits after the preview, so nobody has seen this value.
   if (state.outcomes && [...plan].some(([entry, item]) => plannedText(item) !== state.outcomes.get(entry)?.value)) return { ok: false, reason: 'stale' };
   const groupOf = (entry) => entry.role === 'newPassword' || entry.role === 'confirmPassword' ? 'password' : entry.part && entry.role;
   const startedGroups = new Set();
@@ -1910,7 +1899,6 @@ function composeCandidate(name, { crypto: source = globalThis.crypto, usernameSe
   };
 }
 
-// The name pools stay in the background. Only the name style is sent there; hints about the form are applied here.
 async function generatePageCandidate({ nameStyle = 'any', ...options } = {}, { loadName } = {}) {
   return composeCandidate(loadName ? await loadName(nameStyle) : null, options);
 }
@@ -1937,12 +1925,10 @@ function inlinePolicyKey(value) {
   return JSON.stringify(Object.keys(value).sort().map((key) => [key, inlinePolicyKey(value[key])]));
 }
 
-// What the signup analysis reads besides the form itself: its headings, labels, title, and what may cover or hide it.
 const FORM_EVIDENCE = 'form,input,select,textarea,label,h1,h2,h3,[role=heading],title,dialog,style';
 const VISIBILITY_ATTRIBUTES = ['class', 'style', 'hidden', 'inert', 'aria-hidden', 'disabled'];
 const holdsEvidence = (node) => node.nodeType === 1 && (node.matches(FORM_EVIDENCE) || !!node.querySelector(FORM_EVIDENCE));
 
-// Whether a mutation can turn a page without a usable form into one with it. Without any form nothing else matters.
 function mayRevealForm(document, { type, target, attributeName, addedNodes, removedNodes }) {
   if (!document.querySelector('form')) return false;
   const element = target.nodeType === 1 ? target : target.parentElement;
@@ -1951,7 +1937,6 @@ function mayRevealForm(document, { type, target, attributeName, addedNodes, remo
   return type === 'childList' && [...addedNodes, ...removedNodes].some(holdsEvidence);
 }
 
-// The root elements carry the state of the whole page, so their first change is worth one more look.
 function changesPageState(document, { type, target }) {
   return type === 'attributes' && (target === document.documentElement || target === document.body);
 }
@@ -2027,7 +2012,6 @@ function createInlineController({ document, analyzer, generateCandidate, loadAdd
     waiting.retryTimer = window.setTimeout(() => { void retryLoad(waiting); }, LOAD_RETRY_MS);
   }
 
-  // Every retry costs a native policy read, so unrelated page activity must not cause one.
   function onLoadMutations(records) {
     if (!loadWait || loadWait.dirty) return;
     const pageState = !loadWait.pageStateSeen && records.some(record => changesPageState(document, record));
@@ -2186,7 +2170,6 @@ function createInlineController({ document, analyzer, generateCandidate, loadAdd
         if (typeof address[key] === 'string') candidate[key] = address[key];
       }
     }
-    // Before the question: without a usable number a telephone field alone is nothing to ask about.
     if (startingPolicy.fillTel && snapshot.entries.some(entry => entry.role === 'tel')) {
       try { candidate.tel = await cancellableRead(() => generatePhoneCandidate()) ?? undefined; } catch {}
       if (!operationCurrent(capturedRevision)) return;
@@ -2468,7 +2451,6 @@ async function installPage({ document, browserApi, isAllowedLocation, createSess
     return response;
   }
 
-  // The preview and the fill share these, so what the popup shows is what gets written.
   function manualValues({ fillPassword, fillTel }) {
     const { password, tel, ...values } = manualCandidate;
     return { ...values, ...(fillPassword && { password }), ...(fillTel && manualPhone && { tel: manualPhone }) };
@@ -2527,7 +2509,6 @@ async function installPage({ document, browserApi, isAllowedLocation, createSess
         candidateEvidenceKey = evidenceKey;
         return { ok: true, candidate: { ...candidate }, policy: fresh.policy, addressWarning };
       }
-      // The scan previews everything the policy allows. The popup can only leave some of it out.
       const allows = key => approved.policy[key] === true && (action === 'scan' || message.args[key] === true);
       const options = { fillPassword: allows('fillPassword'), fillTel: allows('fillTel') };
       if (action === 'scan') {
@@ -2565,7 +2546,6 @@ async function installPage({ document, browserApi, isAllowedLocation, createSess
     catch { if (live && captured === startupRevision && capturedWork === workRevision) stop(); return; }
     if (!live || captured !== startupRevision || capturedWork !== workRevision) return;
     if (!initial.ok) {
-      // A tab hidden mid-startup waits for the next visibilitychange; only a real denial is final.
       if (initial.reason !== 'inactive-document' && document.visibilityState === 'visible') stop();
       return;
     }

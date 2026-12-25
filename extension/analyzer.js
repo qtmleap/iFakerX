@@ -26,8 +26,8 @@ function analyzeForm(form, context) {
     map.get(role).push({ el, role, source: resolved.source, kana: resolved.kana, line1: resolved.line1, part: resolved.part });
   };
   const splitControls = new Set();
-  for (const { role, members } of splitGroups(form)) {
-    const blocked = members.map(({ el }) => autocompleteContext(el).scoped ? 'unsupported' : controlIneligibleReason(el));
+  for (const { role, members, foreign } of splitGroups(form)) {
+    const blocked = members.map(({ el }) => foreign || autocompleteContext(el).scoped ? 'unsupported' : controlIneligibleReason(el));
     members.forEach(({ el, part }, index) => {
       splitControls.add(el);
       if (blocked.some(Boolean)) skip(el, blocked[index] || 'incomplete');

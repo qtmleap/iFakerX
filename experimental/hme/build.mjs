@@ -27,7 +27,7 @@ function browserModule(entry, repositoryRoot) {
     if (pending.has(canonical)) throw new Error('Cyclic HME module');
     if (modules.has(canonical)) return modules.get(canonical);
     pending.add(canonical);
-    let source = fsSync.readFileSync(absolute, 'utf8');
+    let source = fsSync.readFileSync(absolute, 'utf8').replace(/^[ \t]*\/\/.*\n/gm, '');
     if (canonical === 'extension/analyzer.js') source = replaceOnce(source, 'export function inspectDocument(doc) {\n  return analyze(doc);\n}',
       'export function inspectRegistrationContext(doc) {\n  return signupContext(doc);\n}\n\nexport function inspectDocument(doc) {\n  return analyze(doc);\n}');
     source = source.replace(/^import\s+([\s\S]*?)\s+from\s+['"]([^'"]+)['"];?\s*$/gm, (statement, bindings, filename) => {
