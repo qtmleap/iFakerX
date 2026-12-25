@@ -351,7 +351,7 @@ return { text: negative ? [...PRINTABLE_ASCII].filter(character => !unique.inclu
 
 return Object.freeze({PASSWORD_CHARACTERS, PRINTABLE_ASCII, uniqueCharacters, intersectCharacters, characterKind, characterToken, patternCharacterClass});
 })();
-const passwordPattern = ((PRINTABLE_ASCII, patternCharacterClass) => {
+const passwordPattern = (({ PRINTABLE_ASCII, patternCharacterClass }) => {
 
 function repetition(source) {
 if (source === '') return { minimum: 1, maximum: 1 };
@@ -397,8 +397,8 @@ return { minimum, maximum, allowed: token.text, required };
 }
 
 return Object.freeze({parsePasswordPattern});
-})(passwordCharacters.PRINTABLE_ASCII, passwordCharacters.patternCharacterClass);
-const passwordRules = ((PRINTABLE_ASCII, characterKind, uniqueCharacters) => {
+})(passwordCharacters);
+const passwordRules = (({ PRINTABLE_ASCII, characterKind, uniqueCharacters }) => {
 
 function splitClauses(source, separator) {
 const parts = [];
@@ -467,8 +467,8 @@ return result;
 }
 
 return Object.freeze({parsePasswordRules});
-})(passwordCharacters.PRINTABLE_ASCII, passwordCharacters.characterKind, passwordCharacters.uniqueCharacters);
-const passwordForm = ((normalizePasswordPolicy, randomInt, PASSWORD_LENGTH_RANGE, PASSWORD_CHARACTERS, PRINTABLE_ASCII, characterKind, intersectCharacters, uniqueCharacters, parsePasswordPattern, parsePasswordRules) => {
+})(passwordCharacters);
+const passwordForm = ((normalizePasswordPolicy, randomInt, PASSWORD_LENGTH_RANGE, { PASSWORD_CHARACTERS, PRINTABLE_ASCII, characterKind, intersectCharacters, uniqueCharacters }, parsePasswordPattern, parsePasswordRules) => {
 
 
 
@@ -559,7 +559,7 @@ return matchesPasswordConstraints(password, rules) ? password : null;
 }
 
 return Object.freeze({passwordConstraintsFor, matchesPasswordConstraints, fitsDeclaredPasswordRules, generateFormPassword});
-})(generatorCore.normalizePasswordPolicy, generatorCore.randomInt, generatorCore.PASSWORD_LENGTH_RANGE, passwordCharacters.PASSWORD_CHARACTERS, passwordCharacters.PRINTABLE_ASCII, passwordCharacters.characterKind, passwordCharacters.intersectCharacters, passwordCharacters.uniqueCharacters, passwordPattern.parsePasswordPattern, passwordRules.parsePasswordRules);
+})(generatorCore.normalizePasswordPolicy, generatorCore.randomInt, generatorCore.PASSWORD_LENGTH_RANGE, passwordCharacters, passwordPattern.parsePasswordPattern, passwordRules.parsePasswordRules);
 const phoneData = (() => {
 const PHONE_DATA = {"payload":"{\"version\":1,\"asOf\":\"2026-12-01\",\"expiresAt\":\"2027-02-28T15:00:00.000Z\",\"prefixes\":[\"070500\",\"070580\",\"070637\",\"070638\",\"070639\",\"070686\",\"070687\",\"070688\",\"070689\",\"070967\",\"070968\",\"070969\",\"070980\",\"070981\",\"070982\",\"070983\",\"070984\",\"070985\",\"070986\",\"070987\",\"070988\",\"070989\",\"070990\",\"070991\",\"070992\",\"070993\",\"070994\",\"070995\",\"070996\",\"070997\",\"070998\",\"070999\"],\"sources\":[{\"url\":\"https://www.soumu.go.jp/main_sosiki/joho_tsusin/top/tel_number/number_shitei.html\",\"sha256\":\"e608e8810f37e15580b4e803be0bfbe451ccd20187c5fdf613e5ef903792752a\"},{\"url\":\"https://www.soumu.go.jp/main_content/001090878.xlsx\",\"sha256\":\"e26049bd8acbbffedce4087d42a516bcf3d301ef864ecfa369581b052c3ddc96\"}]}","sha256":"84a192d56ecf387c6acfde17597737db852887c44be3c1ad0435a42be74ea4b7"};
 
@@ -640,7 +640,135 @@ return /^070[1-9]\d{7}$/.test(digits) && verified.policy.prefixes.includes(digit
 
 return Object.freeze({validatePhoneData, generatePhoneCandidate, isPhoneCandidate});
 })(phoneData.PHONE_DATA, generatorCore.randomInt);
-const analyzerRoles = (() => {
+const analyzerHeadings = (() => {
+const HEADINGS = 'h1, h2, h3, h4, h5, h6, [role="heading"]';
+const NAV_FOOTER = 'nav, footer, [role="navigation"], [role="contentinfo"]';
+const MAIN_LANDMARK = 'main, [role="main"], section, article, dialog, [role="dialog"]';
+const CONTROLS = 'input:not([type=hidden]), select, textarea';
+const SECTION = 'section, article';
+
+const REGISTRATION_TITLE = /^(?:新規)?会員登録|^(?:(?:account|member|user) )?(?:sign[ -]?up|create (?:an? |your )?(?:account|profile)|(?:registration|register\b)(?![^(\-–—]*\b(?:shipping|billing|delivery|recipient|address|guardian|parent|child|spouse|emergency)))/;
+const CAPTION_PREFIX = /^(?:step\s*\d+[:.)]?\s*|\(?\d+[.):]\s*|[*※・]+\s*)/;
+const STEP_CAPTION = /^[([]?(?:(?:step|page|ステップ|ページ|手順) ?\d+(?: ?(?:of|\/) ?\d+)?|第? ?\d+ ?(?:of|\/) ?\d+ ?(?:ステップ|ページ)?|第? ?\d+ ?(?:ステップ|ページ)目?)[)\]]?$/;
+
+const normalized = (text) => String(text || '').normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
+const captionSubject = (text) => normalized(text).replace(CAPTION_PREFIX, '');
+const isRegistrationCaption = (text) => REGISTRATION_TITLE.test(captionSubject(text));
+function registrationText(text) {
+return /^(?:(?:新規)?(?:会員|メンバー|ユーザー|ユーザ|アカウント)(?:の)?登録|新規登録|sign[ -]?up\b|create (?:an? )?account\b|register(?: an? account)?\b)/.test(text);
+}
+const isStepCaption = (heading) => STEP_CAPTION.test(normalized(heading.textContent));
+const precedes = (node, other) => !!(node.compareDocumentPosition(other) & 4);
+
+function memo(cache, key, compute) {
+if (!cache.has(key)) cache.set(key, compute());
+return cache.get(key);
+}
+
+function hiddenReason(el) {
+const win = el.ownerDocument.defaultView;
+if (el.type === 'hidden' || el.closest('[hidden]')) return 'hidden';
+for (let node = el; node; node = node.parentElement) if (win.getComputedStyle(node).display === 'none') return 'hidden';
+const visibility = win.getComputedStyle(el).visibility;
+if (visibility === 'hidden' || visibility === 'collapse') return 'hidden';
+return null;
+}
+
+function ineligibleReason(el) {
+return hiddenReason(el) || (el.disabled || el.closest('fieldset[disabled]') ? 'disabled' : null) ||
+(el.readOnly ? 'readonly' : null) || (el.closest('[inert]') ? 'inert' : null);
+}
+
+const headingsIn = (node) => [...node.querySelectorAll(HEADINGS)];
+const visible = (heading) => !hiddenReason(heading);
+
+const headingRank = (heading) => Number(/^\s*(\d+)\s*$/.exec(heading.getAttribute('aria-level'))?.[1]) ||
+Number(/^h([1-6])$/.exec(heading.localName)?.[1] || 2);
+
+function topHeadings(headings) {
+const ranks = headings.map(headingRank);
+const top = ranks.reduce((least, rank) => Math.min(least, rank), Infinity);
+return headings.filter((heading, index) => ranks[index] === top);
+}
+
+function formContainers(form) {
+const containers = [form];
+for (let node = form.parentElement; node && !node.matches('body, html') &&
+[...node.querySelectorAll('form')].every((other) => other === form || ineligibleReason(other)); node = node.parentElement) containers.push(node);
+return containers;
+}
+
+function beside(node, selector, form) {
+let found = null;
+for (let at = node.closest(selector); at && !at.contains(form); at = at.parentElement?.closest(selector)) found = at;
+return found;
+}
+
+function blockBeside(heading, form) {
+let block = heading.parentElement;
+if (block.contains(form)) return null;
+while (!block.parentElement.contains(form)) block = block.parentElement;
+return block;
+}
+
+const ownHeadings = (form, own) => headingsIn(own || form)
+.filter((heading) => form.contains(heading) || heading.closest(SECTION) === own);
+
+function isSectionApart(section, form, veto, cache) {
+if (section.querySelector(`form, ${CONTROLS}`)) return true;
+let own = form.closest(SECTION);
+if (!veto) {
+if (section.querySelector('a, [role="link"]') || (own && memo(cache, own, () => ownHeadings(form, own).some(visible)))) return true;
+const top = topHeadings(headingsIn(section).filter(visible));
+return top.length !== 1 || headingRank(top[0]) !== 1;
+}
+do {
+const around = own;
+if (memo(cache, around || form, () => ownHeadings(form, around).some((heading) =>
+(isRegistrationCaption(heading.textContent) || registrationText(captionSubject(heading.textContent))) && visible(heading)))) return true;
+own = own?.parentElement?.closest(SECTION);
+} while (own && !own.contains(section));
+return false;
+}
+
+function apartFrom(node, form, veto = false, cache = new Map()) {
+if (node.closest(NAV_FOOTER) || node.closest('form') || beside(node, 'aside, [role="complementary"], [role="banner"]', form)) return true;
+const header = beside(node, 'header', form);
+if (header && !header.closest(MAIN_LANDMARK) &&
+(header.parentElement !== form.parentElement || header.parentElement.localName === 'body' || header.querySelector('nav, [role="navigation"]'))) return true;
+const section = beside(node, SECTION, form);
+return !!section && memo(cache, section, () => isSectionApart(section, form, veto, cache));
+}
+
+function titlesAnotherForm(heading, form, others, cache) {
+const block = blockBeside(heading, form) || heading;
+return memo(cache, block, () => others.some((other) => block.contains(other) || (precedes(block, other) && precedes(other, form))));
+}
+
+function formHeadings(form, includeAllBlocks = false, veto = includeAllBlocks) {
+const sections = new Map(), titleBlocks = new Map(), bodyBlocks = new Map();
+const outer = formContainers(form).pop();
+const { body } = form.ownerDocument;
+const root = veto && body && outer.parentElement === body ? body : outer;
+const others = root === outer ? [] : [...root.querySelectorAll('form')].filter((other) => other !== form && !ineligibleReason(other));
+const isTitleBlock = (block) => {
+const top = topHeadings(headingsIn(block).filter((other) => !apartFrom(other, form, veto, sections) && visible(other)));
+return top.length === 1 || top.filter((heading) => !isStepCaption(heading)).length === 1;
+};
+return headingsIn(root).filter((heading) => {
+if (form.contains(heading)) return true;
+if (apartFrom(heading, form, veto, sections)) return false;
+if (others.length && !outer.contains(heading) && titlesAnotherForm(heading, form, others, bodyBlocks)) return false;
+const block = includeAllBlocks ? null : blockBeside(heading, form);
+return !block || memo(titleBlocks, block, () => isTitleBlock(block));
+});
+}
+
+return Object.freeze({CONTROLS, HEADINGS, NAV_FOOTER, blockBeside, captionSubject, formHeadings, headingRank, hiddenReason, ineligibleReason, isRegistrationCaption, isStepCaption, memo, normalized, precedes, registrationText});
+})();
+const analyzerRoles = (({ CONTROLS, captionSubject, formHeadings, headingRank, hiddenReason, ineligibleReason, isRegistrationCaption, isStepCaption, normalized, precedes }) => {
+
+
 const ROLE_TEXT = {
 family: '姓 氏 苗字 名字 姓(漢字) lastname familyname surname'.split(' '),
 given: '名 名(漢字) firstname givenname forename'.split(' '),
@@ -729,73 +857,37 @@ const PROMO = /\b(?:free|no|without|save) (?:shipping|billing|delivery)(?: (?:in
 const PARTY_PHRASE = new RegExp(`^(?:(?:your|the) )?(?:${PARTY}|${RELATIVE})\\b|\\b${PARTY}[^a-z]*$|` +
 `${OWNED}|(?:\\b(?:of|for)\\b|[(\\[【/:]|[-–—])\\s*(?:(?:your|the|an?)\\s+)?${RELATIVE}(?:['’]?s)?\\b`);
 const PARTY_ATTRIBUTE = new RegExp(`(?:^|[^a-z0-9])(?:${PARTY}|guardian|parent|spouse|emergency|(?:ship|bill|child)(?:[^a-z0-9]|to))`);
-const REGISTRATION_TITLE = /^(?:新規)?会員登録|^(?:(?:account|member|user) )?(?:sign[ -]?up|create (?:an? |your )?(?:account|profile)|(?:registration|register\b)(?![^(\-–—]*\b(?:shipping|billing|delivery|recipient|address|guardian|parent|child|spouse|emergency)))/;
-const HEADINGS = 'h1, h2, h3, h4, h5, h6, [role=heading]';
 
-const normalized = (text) => String(text || '').normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
-const CAPTION_PREFIX = /^(?:step\s*\d+[:.)]?\s*|\(?\d+[.):]\s*|[*※・]+\s*)/;
 function namesOtherParty(text) {
-const phrase = normalized(text);
-return OTHER_PARTY.test(phrase.replace(/ /g, '')) || PARTY_PHRASE.test(phrase.replace(CAPTION_PREFIX, ''));
+const subject = captionSubject(text);
+return OTHER_PARTY.test(subject.replace(/ /g, '')) || PARTY_PHRASE.test(subject);
 }
-const titlesOtherParty = (text) => {
+const statesOtherOwner = (text) => {
 const phrase = normalized(text);
-const registers = REGISTRATION_TITLE.test(phrase.replace(CAPTION_PREFIX, ''));
-return JP_ALWAYS.test(phrase.replace(/ /g, '')) || OWNED_PHRASE.test(registers ? phrase.replace(PROMO, '') : phrase) ||
-(!registers && namesOtherParty(phrase));
+return JP_ALWAYS.test(phrase.replace(/ /g, '')) || OWNED_PHRASE.test(isRegistrationCaption(phrase) ? phrase.replace(PROMO, '') : phrase);
 };
+const titlesOtherParty = (text) => statesOtherOwner(text) || (!isRegistrationCaption(text) && namesOtherParty(text));
 const attributeOfOtherParty = (node) => ['name', 'id'].some((name) =>
 PARTY_ATTRIBUTE.test((node.getAttribute(name) || '').replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase()));
-
-function formContainers(form) {
-const containers = [form];
-for (let node = form.parentElement; node && !node.matches('body, html') &&
-[...node.querySelectorAll('form')].every((other) => other === form || ineligibleReason(other)); node = node.parentElement) containers.push(node);
-return containers;
-}
-
-const headingRank = (heading) => Number(/^\s*([1-6])\s*$/.exec(heading.getAttribute('aria-level'))?.[1] || /^h([1-6])$/.exec(heading.localName)?.[1] || 2);
-
-function apartFrom(node, form) {
-const [aside, section, header, owner] = ['aside, [role="complementary"]', 'section, article', 'header, [role="banner"]', 'form'].map((selector) => node.closest(selector));
-const hero = section && !section.querySelector('a, [role=link]') && [...section.querySelectorAll(HEADINGS)].every((h) => headingRank(h) === 1);
-return !!(node.closest('nav, footer, [role="navigation"], [role="contentinfo"]') || (aside && !aside.contains(form)) ||
-(section && !section.contains(form) && (form.closest('section, article') || !hero)) ||
-(header && !header.closest('main, section, article')) || (owner && owner !== form));
-}
-
-function formHeadings(form, includeAllBlocks = false) {
-const titleBlocks = new Map();
-const isTitleBlock = (block) => {
-const ranks = [...block.querySelectorAll(HEADINGS)].filter((other) => !apartFrom(other, form) && !hiddenReason(other)).map(headingRank);
-return ranks.filter((rank) => rank === Math.min(...ranks)).length === 1;
-};
-return [...formContainers(form).pop().querySelectorAll(HEADINGS)].filter((heading) => {
-if (form.contains(heading)) return true;
-if (apartFrom(heading, form)) return false;
-let block = heading.parentElement;
-if (includeAllBlocks || block.contains(form)) return true;
-while (!block.parentElement.contains(form)) block = block.parentElement;
-if (!titleBlocks.has(block)) titleBlocks.set(block, isTitleBlock(block));
-return titleBlocks.get(block);
-});
-}
 
 function underForeignHeading(el) {
 const { form } = el;
 if (!form) return false;
-const scope = formContainers(form).pop();
-const headings = formHeadings(form);
+const headings = formHeadings(form, true, true);
 if (!headings.some((heading) => titlesOtherParty(heading.textContent))) return false;
+const titles = new Set(formHeadings(form, false, true));
+const endsPart = (heading, index) => !isStepCaption(heading) || (index > 0 &&
+[...form.querySelectorAll(CONTROLS)].some((control) => precedes(headings[index - 1], control) && precedes(control, heading)));
 let rank = Infinity;
-for (const heading of headings.reverse()) {
+for (let index = headings.length - 1; index >= 0; index--) {
+const heading = headings[index];
 const own = headingRank(heading);
-if (own >= rank || !(heading.compareDocumentPosition(el) & 4) || hiddenReason(heading)) continue;
+if (own >= rank || !precedes(heading, el) || hiddenReason(heading)) continue;
 let block = heading.parentElement;
-while (block !== scope && !block.querySelector('input:not([type=hidden]), select, textarea')) block = block.parentElement;
-if (!block.contains(el)) continue;
-if (titlesOtherParty(heading.textContent)) return true;
-rank = own;
+while (block && !block.querySelector(CONTROLS)) block = block.parentElement;
+if (!block?.contains(el)) continue;
+if ((titles.has(heading) ? titlesOtherParty : statesOtherOwner)(heading.textContent)) return true;
+if (endsPart(heading, index)) rank = own;
 }
 return false;
 }
@@ -929,20 +1021,6 @@ return { ...resolved, emailLabel: emailText || (isTextInput(el) && isEmailLabel(
 ...(resolved.role === 'username' && (emailText || mentionsEmail(el)) ? { email: true } : {}) };
 }
 
-function hiddenReason(el) {
-const win = el.ownerDocument.defaultView;
-if (el.type === 'hidden' || el.closest('[hidden]')) return 'hidden';
-for (let node = el; node; node = node.parentElement) if (win.getComputedStyle(node).display === 'none') return 'hidden';
-const visibility = win.getComputedStyle(el).visibility;
-if (visibility === 'hidden' || visibility === 'collapse') return 'hidden';
-return null;
-}
-
-function ineligibleReason(el) {
-return hiddenReason(el) || (el.disabled || el.closest('fieldset[disabled]') ? 'disabled' : null) ||
-(el.readOnly ? 'readonly' : null) || (el.closest('[inert]') ? 'inert' : null);
-}
-
 const OFF_SCREEN = -500;
 const pixels = (value) => /%\s*$/.test(value) ? 0 : parseFloat(value) || 0;
 
@@ -1011,9 +1089,9 @@ const labels = labelTexts(el).map((text) => String(text).trim()).filter(Boolean)
 return { target: `${el.localName}${id}${name}`.slice(0, 80), label: (labels[0] || '').slice(0, 40) };
 }
 
-return Object.freeze({ADDRESS_ROLES, ADDRESS_VALUE_KEYS, KANA_ROLES, ROLE_ORDER, textKey, autocompleteTokens, autocompleteContext, labelTexts, resolveRole, formHeadings, headingRank, hiddenReason, ineligibleReason, controlIneligibleReason, describe});
-})();
-const analyzerSplit = ((autocompleteTokens, hiddenReason, labelTexts, textKey) => {
+return Object.freeze({ADDRESS_ROLES, ADDRESS_VALUE_KEYS, KANA_ROLES, ROLE_ORDER, textKey, autocompleteTokens, autocompleteContext, labelTexts, resolveRole, hiddenReason, controlIneligibleReason, describe});
+})(analyzerHeadings);
+const analyzerSplit = (({ autocompleteTokens, hiddenReason, labelTexts, textKey }) => {
 
 const SILENT = ['script', 'style', 'template', 'noscript', 'button', 'datalist', 'option', 'optgroup', 'svg'];
 const BUTTON_TYPES = ['hidden', 'submit', 'button', 'reset', 'image'];
@@ -1304,8 +1382,8 @@ return !(minimum !== null && read(value) < minimum) && !(maximum !== null && rea
 }
 
 return Object.freeze({splitGroups, isWholeSplit, isSplitMember, findDateOption, isEmptyDateSelect, datePartValues, optionFor, validBirthday, fitsRange});
-})(analyzerRoles.autocompleteTokens, analyzerRoles.hiddenReason, analyzerRoles.labelTexts, analyzerRoles.textKey);
-const analyzerValues = ((isPhoneCandidate, fitsDeclaredPasswordRules, ADDRESS_ROLES, ADDRESS_VALUE_KEYS, KANA_ROLES, describe, datePartValues, findDateOption, fitsRange, isEmptyDateSelect, optionFor, validBirthday) => {
+})(analyzerRoles);
+const analyzerValues = ((isPhoneCandidate, fitsDeclaredPasswordRules, { ADDRESS_ROLES, ADDRESS_VALUE_KEYS, KANA_ROLES, describe }, { datePartValues, findDateOption, fitsRange, isEmptyDateSelect, optionFor, validBirthday }) => {
 
 
 
@@ -1686,8 +1764,9 @@ return el.value === item.value || (['tel', 'postal'].includes(role) && el.value.
 }
 
 return Object.freeze({hintConstraint, fitsHint, controlFits, isEmptyControl, findPrefectureOption, fitsConstraints, buildPlan, holdsValue});
-})(phone.isPhoneCandidate, passwordForm.fitsDeclaredPasswordRules, analyzerRoles.ADDRESS_ROLES, analyzerRoles.ADDRESS_VALUE_KEYS, analyzerRoles.KANA_ROLES, analyzerRoles.describe, analyzerSplit.datePartValues, analyzerSplit.findDateOption, analyzerSplit.fitsRange, analyzerSplit.isEmptyDateSelect, analyzerSplit.optionFor, analyzerSplit.validBirthday);
-const analyzerSignup = ((autocompleteTokens, controlIneligibleReason, formHeadings, headingRank, hiddenReason, ineligibleReason, labelTexts, resolveRole, textKey, controlFits, hintConstraint) => {
+})(phone.isPhoneCandidate, passwordForm.fitsDeclaredPasswordRules, analyzerRoles, analyzerSplit);
+const analyzerSignup = (({ CONTROLS, HEADINGS, NAV_FOOTER, blockBeside, formHeadings, headingRank, hiddenReason, ineligibleReason, isStepCaption, memo, normalized, precedes, registrationText }, { autocompleteTokens, controlIneligibleReason, labelTexts, resolveRole, textKey }, { controlFits, hintConstraint }) => {
+
 
 
 function passwordSignals(form) {
@@ -1702,14 +1781,6 @@ else if (tokens.includes('new-password')) fresh.push(el);
 return { current, fresh };
 }
 
-function semanticText(text) {
-return String(text || '').normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
-}
-
-function registrationText(text) {
-return /^(?:(?:新規)?(?:会員|メンバー|ユーザー|ユーザ|アカウント)(?:の)?登録|新規登録|sign[ -]?up\b|create (?:an? )?account\b|register(?: an? account)?\b)/.test(text);
-}
-
 function negativeText(text) {
 return /^(?:log[ -]?in\b|sign[ -]?in\b|ログイン|(?:reset|change|forgot)(?: your)? password\b|password (?:reset|recovery|change)\b|パスワード(?:の)?(?:再設定|変更|リセット)|(?:お)?支払い|決済|購入手続き|checkout\b|payment\b|pay now\b|支払う)/.test(text) ||
 /^(?:account (?:settings|preferences|security)\b|(?:edit|update|manage)(?: your)? (?:account|profile)\b|(?:アカウント|会員|メンバー|ユーザー)(?:情報)?(?:の)?(?:設定|編集|変更))/.test(text);
@@ -1720,53 +1791,63 @@ return !ineligibleReason(form) && [...form.elements].some((control) =>
 ['text', 'email', 'password', 'tel'].includes(control.type) && !ineligibleReason(control));
 }
 
-const TITLES = 'h1, h2, h3, [role=heading]';
+const TITLES = 'h1, h2, h3, [role="heading"]';
+const LINKS = 'a, [role="link"]';
+const HEADER = 'header, [role="banner"]';
 const visibleTitles = (node) => [...node.querySelectorAll(TITLES)].filter((heading) => !ineligibleReason(heading));
-const isLinked = (heading) => !!heading.closest('a, [role=link]') || !!heading.querySelector('a, [role=link]');
-const registers = (heading) => !heading.closest('nav, footer') && !isLinked(heading) && registrationText(semanticText(heading.textContent));
+const isLinked = (heading) => !!heading.closest(LINKS) || !!heading.querySelector(LINKS);
+const registers = (heading) => registrationText(normalized(heading.textContent)) && !heading.closest(NAV_FOOTER) && !isLinked(heading);
 
-function inMasthead(heading, form) {
-const header = heading.closest('header, [role=banner]');
-if (!header || header.contains(form)) return false;
-const titles = visibleTitles(header);
-return titles.length > 1 && (titles.every(isLinked) || (visibleTitles(form).some(registers) &&
-(!!header.querySelector('nav, a, [role=link]') || titles.every((title) => negativeText(semanticText(title.textContent))))));
+function headerBeside(heading, form) {
+const header = heading.closest(HEADER);
+return header && !header.contains(form) ? header : null;
 }
 
-function advertises(heading, form) {
-const header = heading.closest('header, [role=banner]');
-return !!header && !header.contains(form) && visibleTitles(header).length > 1 &&
-[...header.querySelectorAll('a, [role=link]')].some((link) => registrationText(semanticText(link.textContent)));
+function isMasthead(header, form, cache) {
+const titles = visibleTitles(header);
+return titles.length > 1 && (titles.every(isLinked) || (memo(cache, form, () => visibleTitles(form).some(registers)) &&
+(!!header.querySelector(`nav, ${LINKS}`) || titles.every((title) => negativeText(normalized(title.textContent))))));
+}
+
+function advertises(heading, form, cache) {
+const header = headerBeside(heading, form);
+return [header, blockBeside(heading, form)].some((block) => block && memo(cache, block, () => [...block.querySelectorAll(LINKS)].some((link) =>
+registrationText(normalized(link.textContent)) && (block === header || !link.closest(NAV_FOOTER)) && !ineligibleReason(link))));
 }
 
 function openingTitle(form) {
-const [first, ...others] = visibleTitles(form);
-const control = form.querySelector('input:not([type=hidden]), select, textarea');
-return first && !(control && control.compareDocumentPosition(first) & 4) &&
+const [first, ...others] = visibleTitles(form).filter((heading) => !heading.closest(NAV_FOOTER));
+const control = form.querySelector(CONTROLS);
+return first && !(control && precedes(control, first)) &&
 others.every((other) => headingRank(other) > headingRank(first)) ? [first] : [];
 }
 
-const isShadowed = (heading, later) => later.some((other) => headingRank(other) < headingRank(heading) ||
-(headingRank(other) === headingRank(heading) && !heading.parentElement.contains(other)));
+const PART_CAPTION = /^(?:(?:your|account|basic|personal|user|member) )+(?:details|info(?:rmation)?|profile)$|^(?:お客様|会員|基本|個人|登録|アカウント)の?(?:情報|プロフィール)(?:の?ご?(?:入力|登録))?$/;
+const isShadowedBy = (heading, other) => headingRank(other) <= headingRank(heading) && !isStepCaption(other) &&
+!(headingRank(other) === headingRank(heading) && heading.parentElement.contains(other) && PART_CAPTION.test(normalized(other.textContent)));
 
 function scopedHeadings(form) {
-const precedes = (heading) => heading.compareDocumentPosition(form) & 4 && !inMasthead(heading, form);
-const texts = (list) => [...new Set(list.filter((heading) => heading?.matches(TITLES) && !ineligibleReason(heading))
-.map((heading) => semanticText(heading.textContent)).filter(Boolean))];
-const named = (form.getAttribute('aria-labelledby') || '').split(/\s+/).map((id) => form.ownerDocument.getElementById(id));
-const titles = formHeadings(form).filter((heading) => !ineligibleReason(heading));
-const before = titles.filter(precedes);
-const chain = [...before, ...openingTitle(form)];
-const covering = before.filter((heading, index) => !advertises(heading, form) && !isShadowed(heading, chain.slice(index + 1)));
-return { headings: texts([...formHeadings(form, true).filter((heading) => form.contains(heading) || precedes(heading)), ...named]),
-positiveHeadings: texts([...covering, ...titles.filter((heading) => form.contains(heading)), ...named]
-.filter((heading) => heading && !heading.closest('nav, footer') && !isLinked(heading))) };
+const mastheads = new Map(), offers = new Map();
+const leads = (heading) => {
+if (!precedes(heading, form)) return false;
+const header = headerBeside(heading, form);
+return !(header && memo(mastheads, header, () => isMasthead(header, form, mastheads)));
+};
+const named = (form.getAttribute('aria-labelledby') || '').split(/\s+/).map((id) => form.ownerDocument.getElementById(id))
+.filter((heading) => heading?.matches(HEADINGS) && !ineligibleReason(heading));
+const around = formHeadings(form, true).filter((heading) => (form.contains(heading) || leads(heading)) && !ineligibleReason(heading));
+const chain = [...around.filter((heading) => !form.contains(heading)), ...openingTitle(form)];
+const covers = (heading) => form.contains(heading) || (leads(heading) && !advertises(heading, form, offers) &&
+!chain.some((other) => precedes(heading, other) && isShadowedBy(heading, other)));
+const titles = [...formHeadings(form).filter((heading) => registers(heading) && !ineligibleReason(heading) && covers(heading)), ...named.filter(registers)];
+const texts = (list) => [...new Set(list.map((heading) => normalized(heading.textContent)).filter(Boolean))];
+return { headings: texts([...around, ...named]), positiveHeadings: texts(titles.filter((heading) => heading.matches(TITLES))) };
 }
 
 function formActions(form) {
 return [...form.querySelectorAll('button, input[type=submit], input[type=button], a')]
 .filter((control) => !ineligibleReason(control))
-.map((control) => ({ text: semanticText(control.localName === 'input' ? control.value : control.textContent),
+.map((control) => ({ text: normalized(control.localName === 'input' ? control.value : control.textContent),
 kind: control.localName === 'a' ? 'link' : 'control' })).filter((action) => action.text);
 }
 
@@ -1785,7 +1866,7 @@ function adjacentHint(control) {
 const hints = [];
 let container = control.parentElement;
 for (let depth = 0; depth < 2 && container && container !== control.form; depth++, container = container.parentElement) {
-if (container.querySelectorAll('input:not([type=hidden]), select, textarea').length !== 1) continue;
+if (container.querySelectorAll(CONTROLS).length !== 1) continue;
 let sibling = container.nextSibling;
 while (sibling && (sibling.nodeType === 8 || (sibling.nodeType === 3 && !sibling.textContent.trim()))) sibling = sibling.nextSibling;
 if (!sibling) continue;
@@ -1793,7 +1874,7 @@ let text;
 if (sibling.nodeType === 3) text = sibling.textContent;
 else if (sibling.nodeType === 1 && !ineligibleReason(sibling) &&
 !sibling.matches('script, style, template, input, select, textarea, button, a') && !sibling.children.length) text = sibling.textContent;
-if (text && semanticText(text)) hints.push(semanticText(text));
+if (text && normalized(text)) hints.push(normalized(text));
 }
 return hints.length === 1 ? hints[0] : '';
 }
@@ -1814,7 +1895,7 @@ const actionEvidence = formActions(form);
 const actions = actionEvidence.map((action) => action.text);
 const registrationActions = actionEvidence.filter((action) => action.kind === 'control').map((action) => action.text);
 const continuationActions = actionEvidence.filter((action) => action.kind === 'control' || action.text === '次へ進む').map((action) => action.text);
-const title = semanticText(doc.title);
+const title = normalized(doc.title);
 const pathname = doc.location.pathname;
 const actionPath = formActionPath(form);
 const registerAction = registrationActions.some((text) => registrationText(text) || /(?:^|\s|&)sign[ -]?up$/.test(text) || text === '登録');
@@ -1844,7 +1925,7 @@ if (usernames.length === 1 && hints.some((hint) => hint.control === usernames[0]
 const key = JSON.stringify({ title, pathname, actionPath, headings, positiveHeadings, actions, registrationActions, continuationActions,
 explicit: signals.fresh.length > 0,
 controls: controls.map((control, index) => [control.localName, control.type, control.id, control.name,
-control.getAttribute('autocomplete'), labelTexts(control).map(semanticText), reasons.get(control),
+control.getAttribute('autocomplete'), labelTexts(control).map(normalized), reasons.get(control),
 control.type === 'password' || resolveRole(control).role === 'birthday' ? [control.getAttribute('minlength'), control.getAttribute('maxlength'), control.getAttribute('pattern'), control.getAttribute('passwordrules')] : null,
 hints[index].text]), generationOptions });
 return { form, negative, candidate: !negative && (signals.fresh.length > 0 || semantic),
@@ -1862,8 +1943,8 @@ return { ok: true, ...candidates[0] };
 }
 
 return Object.freeze({passwordSignals, signupContext});
-})(analyzerRoles.autocompleteTokens, analyzerRoles.controlIneligibleReason, analyzerRoles.formHeadings, analyzerRoles.headingRank, analyzerRoles.hiddenReason, analyzerRoles.ineligibleReason, analyzerRoles.labelTexts, analyzerRoles.resolveRole, analyzerRoles.textKey, analyzerValues.controlFits, analyzerValues.hintConstraint);
-const analyzer = ((isProfileLocation, isPhoneCandidate, passwordConstraintsFor, ADDRESS_ROLES, ROLE_ORDER, autocompleteContext, autocompleteTokens, describe, controlIneligibleReason, resolveRole, buildPlan, controlFits, findPrefectureOption, fitsConstraints, fitsHint, holdsValue, isEmptyControl, isSplitMember, isWholeSplit, optionFor, splitGroups, passwordSignals, signupContext) => {
+})(analyzerHeadings, analyzerRoles, analyzerValues);
+const analyzer = ((isProfileLocation, isPhoneCandidate, passwordConstraintsFor, { ADDRESS_ROLES, ROLE_ORDER, autocompleteContext, autocompleteTokens, describe, controlIneligibleReason, resolveRole }, { buildPlan, controlFits, findPrefectureOption, fitsConstraints, fitsHint, holdsValue, isEmptyControl }, { isSplitMember, isWholeSplit, optionFor, splitGroups }, { passwordSignals, signupContext }) => {
 
 
 
@@ -2162,7 +2243,7 @@ return { ok: true, filled, skipped };
 }
 
 return Object.freeze({isAllowedLocation, inspectDocument, scanDocument, fillScanned, countFillable, createAnalyzerSession});
-})(locationProfile.isProfileLocation, phone.isPhoneCandidate, passwordForm.passwordConstraintsFor, analyzerRoles.ADDRESS_ROLES, analyzerRoles.ROLE_ORDER, analyzerRoles.autocompleteContext, analyzerRoles.autocompleteTokens, analyzerRoles.describe, analyzerRoles.controlIneligibleReason, analyzerRoles.resolveRole, analyzerValues.buildPlan, analyzerValues.controlFits, analyzerValues.findPrefectureOption, analyzerValues.fitsConstraints, analyzerValues.fitsHint, analyzerValues.holdsValue, analyzerValues.isEmptyControl, analyzerSplit.isSplitMember, analyzerSplit.isWholeSplit, analyzerSplit.optionFor, analyzerSplit.splitGroups, analyzerSignup.passwordSignals, analyzerSignup.signupContext);
+})(locationProfile.isProfileLocation, phone.isPhoneCandidate, passwordForm.passwordConstraintsFor, analyzerRoles, analyzerValues, analyzerSplit, analyzerSignup);
 const candidates = ((randomInt, DEFAULT_PASSWORD_POLICY, generateFormPassword) => {
 
 
@@ -2239,7 +2320,7 @@ try { normalizePasswordPolicy(value); return true; } catch { return false; }
 
 return Object.freeze({INLINE_ADDRESS_ROLES, INLINE_NAME_ROLES, INLINE_VALUE_KEYS, INLINE_CANDIDATE_KEYS, changesPageState, confirmMessageFor, inlinePolicyKey, mayRevealForm, validPasswordPolicy});
 })(generatorCore.normalizePasswordPolicy);
-const controllerModule = ((createGestureIntentRecorder, generatePhoneCandidate, describe, INLINE_ADDRESS_ROLES, INLINE_NAME_ROLES, INLINE_VALUE_KEYS, INLINE_CANDIDATE_KEYS, changesPageState, confirmMessageFor, inlinePolicyKey, mayRevealForm, validPasswordPolicy) => {
+const controllerModule = ((createGestureIntentRecorder, generatePhoneCandidate, describe, { INLINE_ADDRESS_ROLES, INLINE_NAME_ROLES, INLINE_VALUE_KEYS, INLINE_CANDIDATE_KEYS, changesPageState, confirmMessageFor, inlinePolicyKey, mayRevealForm, validPasswordPolicy }) => {
 
 
 
@@ -2632,7 +2713,7 @@ if (phase === 'authorizing') { revision++; cancelRequests(); phase = 'idle'; }
 return { start, destroy: stop };
 }
 return Object.freeze({createInlineController, confirmMessageFor});
-})(gesture.createGestureIntentRecorder, phone.generatePhoneCandidate, analyzerRoles.describe, inlineSupport.INLINE_ADDRESS_ROLES, inlineSupport.INLINE_NAME_ROLES, inlineSupport.INLINE_VALUE_KEYS, inlineSupport.INLINE_CANDIDATE_KEYS, inlineSupport.changesPageState, inlineSupport.confirmMessageFor, inlineSupport.inlinePolicyKey, inlineSupport.mayRevealForm, inlineSupport.validPasswordPolicy);
+})(gesture.createGestureIntentRecorder, phone.generatePhoneCandidate, analyzerRoles.describe, inlineSupport);
 return Object.freeze({ analyzer, generateCandidate: candidates.generatePageCandidate, generatePhoneCandidate: phone.generatePhoneCandidate, NAME_STYLES: generatorCore.NAME_STYLES,
 createController: controllerModule.createInlineController });
 };

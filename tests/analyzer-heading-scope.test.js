@@ -69,10 +69,10 @@ async function runBundle(context, script, markup, mode, page) {
   context.after(() => window.dispatchEvent(new window.Event('pagehide')));
   script.runInContext(dom.getInternalVMContext());
   for (let turn = 0; turn < 40; turn++) await new Promise(resolve => setImmediate(resolve));
-  return { username: window.document.getElementById('username')?.value ?? '', email: window.document.getElementById('email').value, filled: asked.includes('selected-fill'), confirmations };
+  return { name: window.document.getElementById('name')?.value ?? '', username: window.document.getElementById('username')?.value ?? '', email: window.document.getElementById('email').value, filled: asked.includes('selected-fill'), confirmations };
 }
 
-const UNTOUCHED = { username: '', email: '', filled: false, confirmations: [] };
+const UNTOUCHED = { name: '', username: '', email: '', filled: false, confirmations: [] };
 // The standard build never writes an email, so there a username field shows whether it would have asked to fill the form.
 const withUsername = markup => markup.replace(EMAIL, `<input id=username autocomplete=username>${EMAIL}`);
 async function assertUntouched(context, markup, page) {
@@ -96,6 +96,27 @@ const VETOED = {
   'a reset header with a link back': fields => `<main><header><h1>Reset password</h1><h2>Step 2 of 2</h2><a href="/help">Help</a></header>${form(fields)}</main>`,
 };
 
+const RESET = '<h1>Reset password</h1>';
+const inMain = before => fields => `<main>${before}${form(fields)}</main>`;
+Object.assign(VETOED, {
+  'a reset section with a step': inMain(`<section>${RESET}<h2>Step 2</h2></section>`),
+  'a reset section with a help link': inMain(`<section>${RESET}<p><a href="/help">Help</a></p></section>`),
+  'a reset section before an untitled section': fields => `<main><section>${RESET}</section><section>${form(fields)}</section></main>`,
+  'a reset section of a lower rank': inMain('<section><h2>Reset password</h2></section>'),
+  'a reset section with a hidden note': inMain(`<section>${RESET}<h2 hidden>Note</h2></section>`),
+  'a Japanese reset article': inMain('<article><h2>パスワードの再設定</h2><h3>ステップ2</h3></article>'),
+  'a reset section before a section with a hidden registration title': fields =>
+    `<main><section>${RESET}</section><section><h2 hidden>Create an account</h2>${form(fields)}</section></main>`,
+  'a reset header under a main role': fields => `<div role=main><header>${RESET}</header>${form(fields)}</div>`,
+  'a reset header of a card': fields => `<div class=auth-card><header>${RESET}</header>${form(fields)}</div>`,
+  'a reset block beside the only container': fields => `<div>${RESET}</div><div>${form(fields)}</div>`,
+  'a Japanese reset block beside the only container': fields => `<div><h1>パスワードの再設定</h1></div><div>${form(fields)}</div>`,
+  'a reset block beside a bare form': fields => `<div>${RESET}</div>${form(fields)}`,
+  'a low heading in the form': fields => `<main>${form(fields, '<h4>Reset password</h4>')}</main>`,
+  'a low heading before the form': inMain('<h5>Reset password</h5>'),
+  'a low Japanese heading before the form': inMain('<h6>パスワードの再設定</h6>'),
+});
+
 test('any heading before a form that names another purpose vetoes it', async context => {
   for (const [label, page] of Object.entries(VETOED)) {
     for (const password of [PLAIN, NEW]) {
@@ -111,6 +132,34 @@ const FOREIGN = {
   'beside a heading with an invalid level': '<h1>Emergency contact</h1><h2 aria-level=abc>Step 2 of 3</h2>',
 };
 
+const EMERGENCY = '<h1>Emergency contact</h1>';
+const FOREIGN_PAGES = {
+  'a section with a step': inMain(`<section>${EMERGENCY}<h2>Step 2</h2></section>`),
+  'a section of a lower rank before an untitled section': fields => `<main><section><h2>Guardian</h2></section><section>${form(fields)}</section></main>`,
+  'a header of a card': fields => `<div class=card><header>${EMERGENCY}</header>${form(fields)}</div>`,
+  'a block beside the only container': fields => `<div>${EMERGENCY}</div><div>${form(fields)}</div>`,
+  'a weaker caption beside the only container': fields => `<div><h1>保護者</h1></div><div>${form(fields)}</div>`,
+  'a step before a heading of its rank': wrapped('<h2>Step 2 of 2</h2>', '<h2>Emergency contact</h2>'),
+  'a step after a heading of its rank': wrapped('<h2>配送先情報</h2>', '<h2>ステップ2</h2>'),
+  'a step before a weaker caption': wrapped('<h2>Step 2 of 2</h2>', '<h2>Guardian</h2>'),
+  'a brand before a heading of its rank': wrapped('<h2>Acme</h2>', '<h2>Emergency contact</h2>'),
+  'a step in the form': fields => `<main>${form(fields, '<h2>配送先情報</h2><h2>ステップ2</h2>')}</main>`,
+};
+
+test('a foreign heading beside the form covers it', async context => {
+  for (const [label, page] of Object.entries(FOREIGN_PAGES)) {
+    assert.equal(fillName(context, page(NAME + EMAIL + NEW), REGISTRATION), '', label);
+    for (const mode of ['confirm', 'auto']) for (const [name, script] of [['standard', STANDARD], ['hme', HME]]) {
+      assert.deepEqual(await runBundle(context, script, page(NAME + EMAIL), mode, REGISTRATION), UNTOUCHED, `${name} ${mode} ${label}`);
+    }
+  }
+});
+
+test('a step ends the fields before it, but not the heading it follows', context => {
+  const fields = '<h2>Emergency contact</h2><input><h2>Step 2 of 2</h2>';
+  assert.equal(fillName(context, `<main><h1>Create an account</h1>${form(fields + NAME + EMAIL + NEW)}</main>`, REGISTRATION), FULL_NAME);
+});
+
 test('a foreign heading kept with its title block covers the form', async context => {
   for (const [label, headings] of Object.entries(FOREIGN)) {
     assert.equal(fillName(context, wrapped(headings)(NAME + EMAIL + NEW), REGISTRATION), '', label);
@@ -122,8 +171,8 @@ test('a foreign heading kept with its title block covers the form', async contex
 
 test('an invalid level falls back to the rank of the tag', context => {
   const { document } = open(context, '<h3></h3><h3 aria-level=abc></h3><h3 aria-level=0></h3><h3 aria-level=-1></h3><h3 aria-level=1.5></h3><h3 aria-level=""></h3>' +
-    '<h3 aria-level=5></h3><p role=heading></p><p role=heading aria-level=abc></p><p role=heading aria-level=4></p>', UNTITLED).window;
-  assert.deepEqual([...document.querySelectorAll('h3, p')].map(headingRank), [3, 3, 3, 3, 3, 3, 5, 2, 2, 4]);
+    '<h3 aria-level=5></h3><h3 aria-level=7></h3><p role=heading aria-level=12></p><p role=heading></p><p role=heading aria-level=abc></p><p role=heading aria-level=4></p>', UNTITLED).window;
+  assert.deepEqual([...document.querySelectorAll('h3, p')].map(headingRank), [3, 3, 3, 3, 3, 3, 5, 7, 12, 2, 2, 4]);
 });
 
 const ACCEPTED = {
@@ -138,6 +187,29 @@ const ACCEPTED = {
   'a menu of links': fields => `<main><header><h2><a href="/login">Log in</a></h2><h2><a href="/help">Help</a></h2></header><h1>Create an account</h1>${form(fields)}</main>`,
   'a section about something else': fields => `<main><section><h2>Log in</h2></section><section><h1>Create an account</h1>${form(fields)}</section></main>`,
 };
+
+Object.assign(ACCEPTED, {
+  'a hero section before an untitled section': fields => `<main><section><h1>Create an account</h1></section><section>${form(fields)}</section></main>`,
+  'a hero section with a step': inMain('<section><h1>Create an account</h1><h2>Step 1 of 3</h2></section>'),
+  'a Japanese hero section with a hidden note': inMain('<section><h1>新規会員登録</h1><h1 hidden>お知らせ</h1></section>'),
+  'a header under a main role': fields => `<div role=main><header><h1>Create an account</h1></header>${form(fields)}</div>`,
+  'a header of a card': fields => `<div class=card><header><h1>新規登録</h1></header>${form(fields)}</div>`,
+  'a title beside a Japanese step of its rank': wrapped('<h1>Acme</h1>', '<h2>新規登録</h2>', '<h2>ステップ1</h2>'),
+  'a title before a fraction of its rank': inMain('<h2>Create an account</h2><h2>1/3</h2>'),
+  'a title before a page number of its rank': inMain('<div><h2>Create an account</h2></div><div><h2>Page 1</h2></div>'),
+  'a title before a caption of its rank': inMain('<h2>Create an account</h2><h2>Your details</h2>'),
+  'a title below a level beyond six': wrapped('<div role=heading aria-level=7>Contact us</div>', '<h2>Create an account</h2>'),
+  'a title above a menu that offers the registration': inMain('<div><h1>Create an account</h1><nav><a href="/signup">Sign up</a></nav></div>'),
+  'a reset section before a titled section': fields =>
+    `<main><section>${RESET}</section><section><h2>Create an account</h2>${form(fields)}</section></main>`,
+  'a reset section before a nested part of a titled section': fields =>
+    `<main><section>${RESET}</section><section><h2>Create an account</h2><section><h3>Your details</h3>${form(fields)}</section></section></main>`,
+  'a reset section before a titled form': fields => `<main><section>${RESET}</section>${form(fields, '<h2>Create an account</h2>')}</main>`,
+  'a Japanese login section before a titled section': fields =>
+    `<main><section><h2>ログイン</h2></section><section><h1>新規登録</h1>${form(fields)}</section></main>`,
+  'landmarks of the body': fields => `<header><h1>Log in</h1></header><nav><h2>Log in</h2></nav><aside><h2>Checkout</h2></aside><div role=banner>${RESET}</div>` +
+    `<main><h1>Create an account</h1>${form(fields)}</main>`,
+});
 
 test('a registration title around the form supports a plain password', async context => {
   for (const [label, page] of Object.entries(ACCEPTED)) {
@@ -165,6 +237,28 @@ const PROMOTED = {
   'a header that links to the registration': `<main><header>${OFFER}<h3>Free shipping</h3><a href="/signup">Register now</a></header>${contact()}</main>`,
 };
 
+const LINK = '<a href="/signup">Register now</a>';
+Object.assign(PROMOTED, {
+  'a banner role in the main part': `<main><div role=banner>${OFFER}</div>${contact()}</main>`,
+  'a section with a link': `<main><section>${OFFER}${LINK}</section>${contact()}</main>`,
+  'a hero section with a link': `<main><section><h1>Create an account</h1>${LINK}</section>${contact()}</main>`,
+  'an article linked from the section around it': `<main><section><article><h1>Create an account</h1></article>${LINK}</section>${contact()}</main>`,
+  'a hero section before a titled section': `<main><section><h1>Create an account</h1></section><section><h2>Contact us</h2>${contact()}</section></main>`,
+  'a linked block below a brand': `<main><div><h1>Acme</h1>${OFFER}${LINK}</div>${contact()}</main>`,
+  'a linked header with one heading': `<main><header>${OFFER}<p>Free shipping</p>${LINK}</header>${contact()}</main>`,
+  'a linked block with one heading': `<main><div class=promo>${OFFER}<p>Free shipping</p>${LINK}</div>${contact()}</main>`,
+  'a Japanese linked block': `<main><div><h2>新規会員登録</h2><a href="/signup">新規登録</a></div>${contact()}</main>`,
+  'a plain block before two headings of its rank': `<main><div class=promo>${OFFER}</div><div class=header><h2>Contact us</h2><h2>We reply in 24h</h2></div>${contact()}</main>`,
+  'a heading of the same block': `<main><div><h1>Acme</h1>${OFFER}<h2>Contact us</h2></div>${contact()}</main>`,
+  'a heading of the same flat outline': `<main>${OFFER}<p>Join us.</p><h2>Contact us</h2>${contact()}</main>`,
+  'a heading over a block of its rank': `<main>${OFFER}<div><h2>Contact us</h2>${contact()}</div></main>`,
+  'a heading over a section of its rank': `<main>${OFFER}<section><h2>お問い合わせ</h2>${contact()}</section></main>`,
+  'a navigation in the form': `<main>${contact(`<nav>${OFFER}</nav>`)}</main>`,
+  'a navigation role in the form': `<main>${contact(`<div role=navigation>${OFFER}</div>`)}</main>`,
+  'a footer role in the form': `<main>${contact(`<div role=contentinfo>${OFFER}</div>`)}</main>`,
+  'a low heading in the form': `<main>${contact('<h4>Create an account</h4>')}</main>`,
+});
+
 test('an offer to register beside a contact form is no title of it', async context => {
   for (const [label, markup] of Object.entries(PROMOTED)) {
     assert.deepEqual(detect(context, markup, CONTACT_PAGE), { ok: false, reason: 'no-signup-form' }, label);
@@ -180,6 +274,21 @@ test('a section about shipping beside the registration does not own its fields',
   }
 });
 
+test('a Japanese title of the section keeps its fields from a section about shipping', context => {
+  for (const title of ['新規登録', 'アカウント登録', '新規会員登録']) {
+    const markup = `<main><section><h2>配送情報</h2></section><section><h3>${title}</h3>${form(NAME + EMAIL + NEW)}</section></main>`;
+    assert.equal(fillName(context, markup, UNTITLED), FULL_NAME, title);
+  }
+});
+
+test('a site header directly in the body neither vetoes nor owns a form beside it', context => {
+  for (const title of ['Delivery Club', 'Log in']) {
+    const markup = `<header><h1>${title}</h1></header>${form(NAME + EMAIL + NEW)}`;
+    assert.equal(detect(context, markup, REGISTRATION).ok, true, title);
+    assert.equal(fillName(context, markup, REGISTRATION), FULL_NAME, title);
+  }
+});
+
 test('blocks with several top headings are only read on request, and each block is judged once', context => {
   const { window } = open(context, `<main><h1>Create an account</h1><div id=panel>${'<h3>Benefit</h3>'.repeat(12)}</div>${form(EMAIL)}</main>`, UNTITLED);
   const target = window.document.querySelector('form');
@@ -189,4 +298,42 @@ test('blocks with several top headings are only read on request, and each block 
   panel.querySelectorAll = selector => { queries += 1; return query(selector); };
   assert.deepEqual([formHeadings(target).length, queries], [1, 1]);
   assert.deepEqual([formHeadings(target, true).length, queries], [13, 1]);
+});
+
+test('a heading in the body belongs to the form it leads to', context => {
+  const login = '<form><input type=email><input type=password autocomplete=current-password><button>Log in</button></form>';
+  for (const before of [`<div><h2>Log in</h2>${login}</div>`, `<h2>Log in</h2>${login}`, `<div><h2>Log in</h2></div>${login}`]) {
+    assert.equal(detect(context, `${before}<div><h2>Create an account</h2>${form(EMAIL + NEW)}</div>`, UNTITLED).ok, true, before);
+  }
+});
+
+test('detection reads the style of each heading a fixed number of times', context => {
+  const many = (count, heading) => heading.repeat(count);
+  const LAYOUTS = {
+    header: (count, heading) => `<main><header>${many(count, heading)}</header>${form(EMAIL)}</main>`,
+    'linked header': (count, heading) => `<main><header>${many(count, heading)}${LINK}</header>${form(EMAIL)}</main>`,
+    section: (count, heading) => `<main><section>${many(count, heading)}</section>${form(EMAIL)}</main>`,
+    'own section': (count, heading) => `<main><section><h1>Create an account</h1></section><section>${many(count, heading)}${form(EMAIL)}</section></main>`,
+    'sections beside a titled one': (count, heading) => `<main>${many(count, `<section>${heading}</section>`)}<section><h2>Sign up</h2>${form(EMAIL)}</section></main>`,
+    block: (count, heading) => `<div>${many(count, heading)}</div><div>${form(EMAIL)}</div>`,
+    form: (count, heading) => `<main><header><h1>Acme</h1><h2>Create an account</h2></header>${form(EMAIL + many(count, heading))}</main>`,
+  };
+  for (const [label, layout] of Object.entries(LAYOUTS)) for (const heading of ['<h2>Create an account</h2>', '<h3>Benefit</h3>']) {
+    const [once, twice, thrice] = [20, 40, 60].map(count => {
+      const { window } = open(context, layout(count, heading), UNTITLED);
+      const read = window.getComputedStyle.bind(window);
+      let reads = 0;
+      window.getComputedStyle = (...args) => { reads += 1; return read(...args); };
+      signupContext(window.document);
+      return reads;
+    });
+    assert.equal(thrice - twice, twice - once, `${label} ${heading}`);
+    assert.ok(twice - once <= 20 * 60, `${label} ${heading} ${twice - once}`);
+  }
+});
+
+test('the bundle with the anonymous address holds the heading rules once', () => {
+  const { inline } = buildHmeScripts({ profile: PROFILE });
+  for (const text of ['const MAIN_LANDMARK = ', 'function formHeadings(', 'function hiddenReason(', 'const ROLE_TEXT = ']) assert.equal(inline.split(text).length, 2, text);
+  assert.ok(Buffer.byteLength(inline) <= 250_000 && Buffer.byteLength(buildInlineScript({ profile: PROFILE })) <= 150_000);
 });
