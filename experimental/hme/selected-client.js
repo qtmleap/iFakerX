@@ -2,7 +2,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const REASONS = ['invalid-request', 'unsupported-profile', 'settings-unavailable', 'settings-changed', 'hme-disabled', 'catalog-unavailable', 'catalog-full', 'invalid-address'];
 const exact = (value, keys) => value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
 export function validSelectedAlias(value) {
-  if (typeof value !== 'string' || value.length > 254 || !/^[a-zA-Z0-9._+-]{1,64}@icloud\.com$/.test(value)) return false;
+  // Canonical form only, as HmeStore.swift and AliasSelection.swift store it. The pattern also bounds the length.
+  if (typeof value !== 'string' || !/^[a-z0-9._+-]{1,64}@icloud\.com$/.test(value)) return false;
   const local = value.split('@')[0];
   return !local.startsWith('.') && !local.endsWith('.') && !local.includes('..');
 }

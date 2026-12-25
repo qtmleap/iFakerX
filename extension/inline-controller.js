@@ -1,20 +1,16 @@
+import { describe } from './analyzer-roles.js';
 import { createGestureIntentRecorder } from './gesture-intent.js';
 import { generatePhoneCandidate } from './phone.js';
-import { INLINE_ADDRESS_ROLES, INLINE_VALUE_KEYS, INLINE_CANDIDATE_KEYS, inlineDescription, inlinePolicyKey, validPasswordPolicy } from './inline-support.js';
+import { INLINE_ADDRESS_ROLES, INLINE_VALUE_KEYS, INLINE_CANDIDATE_KEYS, confirmMessageFor, inlinePolicyKey, validPasswordPolicy } from './inline-support.js';
+
+export { confirmMessageFor };
 
 const LOAD_WAIT_MS = 5000;
 const LOAD_RETRY_MS = 500;
 const LOAD_MAX_RETRIES = 10;
 
-const CONFIRM_MESSAGES = Object.freeze({ en: 'Fill with dummy data?', ja: 'ダミーデータを入力しますか？' });
-
-export function confirmMessageFor(language) {
-  const primary = typeof language === 'string' ? language.trim().toLowerCase().split(/[-_]/)[0] : '';
-  return Object.hasOwn(CONFIRM_MESSAGES, primary) ? CONFIRM_MESSAGES[primary] : CONFIRM_MESSAGES.en;
-}
-
 export function createInlineController({ document, analyzer, generateCandidate, loadAddressCandidate,
-  readPolicy, subscribeSettings, language, gestureRecorder, confirmFill = message => document.defaultView.confirm(message), isTrusted = (event) => event?.isTrusted === true }) {
+  readPolicy, subscribeSettings, language, gestureRecorder, resolveConfirmMessage, confirmFill = message => document.defaultView.confirm(message), isTrusted = (event) => event?.isTrusted === true }) {
   const window = document.defaultView;
   const listeners = [];
   let started = false;
@@ -173,7 +169,7 @@ export function createInlineController({ document, analyzer, generateCandidate, 
       inspected.entries.length === snapshot.entries.length &&
       inspected.entries.every((entry, index) => {
         const previous = snapshot.entries[index];
-        const description = inlineDescription(entry.el);
+        const description = describe(entry.el);
         return previous.el === entry.el && previous.role === entry.role &&
           description.target === snapshot.fields[index].target && description.label === snapshot.fields[index].label;
       }) && JSON.stringify(inspected.skipped || []) === JSON.stringify(snapshot.skipped);
@@ -216,19 +212,30 @@ export function createInlineController({ document, analyzer, generateCandidate, 
         if (typeof address[key] === 'string') candidate[key] = address[key];
       }
     }
+    // Before the question: without a usable number a telephone field alone is nothing to ask about.
+    if (startingPolicy.fillTel && snapshot.entries.some(entry => entry.role === 'tel')) {
+      try { candidate.tel = await cancellableRead(() => generatePhoneCandidate()) ?? undefined; } catch {}
+      if (!operationCurrent(capturedRevision)) return;
+    }
     if (!await authorizeAction(capturedRevision)) return;
     if (!sameSnapshot()) { stop(); return; }
+    const options = { fillPassword: startingPolicy.fillPassword, fillTel: startingPolicy.fillTel };
     if (startingPolicy.mode === 'confirm') {
+      if (analyzer.countFillable(snapshot.entries, candidate, options) === 0) { stop(); return; }
+      let message = confirmMessageFor(language);
+      if (resolveConfirmMessage) {
+        const defaultMessage = message;
+        try {
+          const resolved = await cancellableRead(async options => resolveConfirmMessage({ language, defaultMessage, ...options }));
+          if (typeof resolved === 'string' && resolved) message = resolved;
+        } catch {}
+        if (!await authorizeAction(capturedRevision)) return;
+        if (!sameSnapshot()) { stop(); return; }
+      }
       let approved = false;
       confirmationShown = true;
-      try { approved = confirmFill(confirmMessageFor(language)) === true; } catch {}
+      try { approved = confirmFill(message) === true; } catch {}
       if (!approved) { stop(); return; }
-      if (!await authorizeAction(capturedRevision)) return;
-      if (!sameSnapshot()) { stop(); return; }
-    }
-    let phone = null;
-    if (startingPolicy.fillTel) {
-      try { phone = await cancellableRead(() => generatePhoneCandidate()); } catch {}
       if (!await authorizeAction(capturedRevision)) return;
       if (!sameSnapshot()) { stop(); return; }
     }
@@ -236,9 +243,7 @@ export function createInlineController({ document, analyzer, generateCandidate, 
     consumed = true;
     filling = true;
     try {
-      const values = { ...candidate };
-      if (phone) values.tel = phone;
-      analyzer.fillScanned(document, values, { fillPassword: startingPolicy.fillPassword, fillTel: startingPolicy.fillTel });
+      analyzer.fillScanned(document, { ...candidate }, options);
     } catch {} finally {
       filling = false;
       stop();
@@ -281,6 +286,11 @@ export function createInlineController({ document, analyzer, generateCandidate, 
     return target;
   }
 
+  function optedIn(entry) {
+    if (entry.role === 'tel') return startingPolicy.fillTel;
+    return !['newPassword', 'confirmPassword'].includes(entry.role) || startingPolicy.fillPassword;
+  }
+
   async function begin(focus = false) {
     if (stopped || consumed || phase !== 'idle' || !startingPolicy) return;
     if (focus && !focusedIntent()) return;
@@ -295,7 +305,7 @@ export function createInlineController({ document, analyzer, generateCandidate, 
     const target = focus ? focusedIntent() : null;
     if (!documentAllowed() || (focus && !target)) return;
     const inspected = analyzer.inspectDocument(document);
-    if (!inspected.ok) { waitForLoadForm(); return; }
+    if (!inspected.ok || !inspected.entries.some(optedIn)) { waitForLoadForm(); return; }
     if (target && (!visibleControl(target, true) || !inspected.entries.some((entry) => entry.el === target))) return;
     if (!target && !inspected.entries.some((entry) => visibleControl(entry.el, true))) { waitForLoadForm(); return; }
     stopLoadWait();

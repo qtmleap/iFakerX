@@ -42,6 +42,8 @@ const session = (() => {
 const PROTOCOL = 4;
 const PORT_NAME = 'ifakerx-page-v4';
 const REQUEST_TIMEOUT_MS = 10000;
+// Kept below MAX_IN_FLIGHT in background.js so repeated cancellation never looks like a flood.
+const MAX_WIRE_IN_FLIGHT = 3;
 
 const hasExactKeys = (message, keys) => !!message && typeof message === 'object' && !Array.isArray(message) &&
   Object.keys(message).length === keys.length && keys.every(key => Object.hasOwn(message, key));
@@ -52,6 +54,12 @@ function createPageSession({ browserApi, location, onInvalidate = () => {} }) {
   let nextId = 0;
   let tail = Promise.resolve();
   const pending = new Map();
+  const unanswered = new Set();
+  const slotWaiters = [];
+
+  function wakeWaiters() {
+    for (const wake of slotWaiters.splice(0)) wake();
+  }
 
   function shutdown(stopId) {
     if (stopped) return;
@@ -60,6 +68,8 @@ function createPageSession({ browserApi, location, onInvalidate = () => {} }) {
       resolve({ ok: false, reason: 'session-closed' });
     }
     pending.clear();
+    unanswered.clear();
+    wakeWaiters();
     if (port) {
       port.onMessage.removeListener(onMessage);
       port.onDisconnect.removeListener(close);
@@ -85,6 +95,7 @@ function createPageSession({ browserApi, location, onInvalidate = () => {} }) {
       return;
     }
     if (message.type !== 'response') { shutdown(); return; }
+    if (unanswered.delete(message.requestId)) wakeWaiters();
     const operation = pending.get(message.requestId);
     if (!operation) return;
     if (message.ok === true && operation.type === 'authorize' && (message.origin !== location.origin ||
@@ -116,15 +127,28 @@ function createPageSession({ browserApi, location, onInvalidate = () => {} }) {
       signal?.removeEventListener('abort', abort);
       resolveRequest(response);
     }
-    function abort() { finish({ ok: false, reason: 'cancelled' }); }
+    function abort() {
+      finish({ ok: false, reason: 'cancelled' });
+      wakeWaiters();
+    }
+    function restartTimer() {
+      if (timer !== null) clearTimeout(timer);
+      timer = setTimeout(close, REQUEST_TIMEOUT_MS);
+    }
     signal?.addEventListener('abort', abort, { once: true });
-    const dispatched = tail.then(() => {
+    const dispatched = tail.then(async () => {
       if (finished) return;
       if (signal?.aborted) { abort(); return; }
+      while (!finished && !stopped && unanswered.size >= MAX_WIRE_IN_FLIGHT) {
+        if (timer === null) restartTimer();
+        await new Promise(resolve => { slotWaiters.push(resolve); });
+      }
+      if (finished) return;
       if (stopped || !port) { finish({ ok: false, reason: 'session-unavailable' }); return; }
       requestId = ++nextId;
-      timer = setTimeout(close, REQUEST_TIMEOUT_MS);
+      restartTimer();
       pending.set(requestId, { resolve: finish, type });
+      unanswered.add(requestId);
       try { port.postMessage({ protocol: PROTOCOL, type, requestId, ...(operation ? { operation } : {}) }); }
       catch { close(); }
       return request;
@@ -507,11 +531,13 @@ function generateFormPassword(source, inputPolicy, constraints) {
     if (!allowed) return null;
     groups.push(intersectCharacters(allowed, Object.values(PASSWORD_CHARACTERS).join('')) || allowed.replaceAll(' ', '') || allowed);
   }
-  const requirements = [...new Set(groups)];
+  // Narrow classes first: their character often covers a wider class too, which keeps short maximum lengths satisfiable.
+  const requirements = [...new Set(groups)].sort((left, right) => left.length - right.length);
   const alphabet = uniqueCharacters(requirements.join(''));
   if (alphabet.length < 2 || [...alphabet].some(character => !PRINTABLE_ASCII.includes(character))) return null;
   const pick = choices => choices[randomInt(choices.length, source)];
   const characters = [];
+  // A pick is only added when no earlier one belongs to its class, so these are all different and never form a run.
   for (const group of requirements) if (!characters.some(character => group.includes(character))) characters.push(pick(group));
   if (characters.length > length) return null;
   while (characters.length < length) {
@@ -533,13 +559,14 @@ function generateFormPassword(source, inputPolicy, constraints) {
 return Object.freeze({passwordConstraintsFor, matchesPasswordConstraints, fitsDeclaredPasswordRules, generateFormPassword});
 })(generatorCore.normalizePasswordPolicy, generatorCore.randomInt, generatorCore.PASSWORD_LENGTH_RANGE, passwordCharacters.PASSWORD_CHARACTERS, passwordCharacters.PRINTABLE_ASCII, passwordCharacters.characterKind, passwordCharacters.intersectCharacters, passwordCharacters.uniqueCharacters, passwordPattern.parsePasswordPattern, passwordRules.parsePasswordRules);
 const phoneData = (() => {
-const PHONE_DATA = {"payload":"{\"version\":1,\"asOf\":\"2026-10-01\",\"expiresAt\":\"2026-10-31T15:00:00.000Z\",\"prefixes\":[\"070500\",\"070580\",\"070637\",\"070638\",\"070639\",\"070686\",\"070687\",\"070688\",\"070689\",\"070967\",\"070968\",\"070969\",\"070980\",\"070981\",\"070982\",\"070983\",\"070984\",\"070985\",\"070986\",\"070987\",\"070988\",\"070989\",\"070990\",\"070991\",\"070992\",\"070993\",\"070994\",\"070995\",\"070996\",\"070997\",\"070998\",\"070999\"],\"sources\":[{\"url\":\"https://www.soumu.go.jp/main_sosiki/joho_tsusin/top/tel_number/number_shitei.html\",\"sha256\":\"d0e78486de3209ec97a16e8524b1bde59e75837a6150df56c082a2e02e5ef871\"},{\"url\":\"https://www.soumu.go.jp/main_content/001090878.xlsx\",\"sha256\":\"e26049bd8acbbffedce4087d42a516bcf3d301ef864ecfa369581b052c3ddc96\"}]}","sha256":"34f0a07ddd6ac8bf79db8c7461fd7d86d799c15c1b9ce3224eff1ee408b6c10d"};
+const PHONE_DATA = {"payload":"{\"version\":1,\"asOf\":\"2026-12-01\",\"expiresAt\":\"2027-02-28T15:00:00.000Z\",\"prefixes\":[\"070500\",\"070580\",\"070637\",\"070638\",\"070639\",\"070686\",\"070687\",\"070688\",\"070689\",\"070967\",\"070968\",\"070969\",\"070980\",\"070981\",\"070982\",\"070983\",\"070984\",\"070985\",\"070986\",\"070987\",\"070988\",\"070989\",\"070990\",\"070991\",\"070992\",\"070993\",\"070994\",\"070995\",\"070996\",\"070997\",\"070998\",\"070999\"],\"sources\":[{\"url\":\"https://www.soumu.go.jp/main_sosiki/joho_tsusin/top/tel_number/number_shitei.html\",\"sha256\":\"e608e8810f37e15580b4e803be0bfbe451ccd20187c5fdf613e5ef903792752a\"},{\"url\":\"https://www.soumu.go.jp/main_content/001090878.xlsx\",\"sha256\":\"e26049bd8acbbffedce4087d42a516bcf3d301ef864ecfa369581b052c3ddc96\"}]}","sha256":"84a192d56ecf387c6acfde17597737db852887c44be3c1ad0435a42be74ea4b7"};
 
 return Object.freeze({PHONE_DATA});
 })();
 const phone = ((PHONE_DATA, randomInt) => {
 
 
+const PHONE_DATA_TTL_DAYS = 90;
 const INDEX_URL = 'https://www.soumu.go.jp/main_sosiki/joho_tsusin/top/tel_number/number_shitei.html';
 const DAY = 86_400_000;
 let verified = null;
@@ -553,35 +580,50 @@ function isCurrent(policy, now) {
   return typeof now === 'number' && Number.isFinite(now) && now >= policy.start && now < policy.deadline;
 }
 
-async function validatePhoneData(data = PHONE_DATA, { now = Date.now(), crypto: source = globalThis.crypto } = {}) {
+function inspection(status, { asOf = null, expiresAt = null, daysRemaining = null, policy = null } = {}) {
+  return { status, asOf, expiresAt, daysRemaining, policy };
+}
+
+async function inspectPhoneData(data = PHONE_DATA, { now = Date.now(), crypto: source = globalThis.crypto } = {}) {
   try {
     if (!exactKeys(data, ['payload', 'sha256']) || typeof data.payload !== 'string' || data.payload.length > 100_000 ||
-      !/^[a-f0-9]{64}$/.test(data.sha256)) return null;
+      !/^[a-f0-9]{64}$/.test(data.sha256) || typeof now !== 'number' || !Number.isFinite(now)) return inspection('invalid');
     const bytes = await source.subtle.digest('SHA-256', new TextEncoder().encode(data.payload));
     const digest = Array.from(new Uint8Array(bytes), value => value.toString(16).padStart(2, '0')).join('');
-    if (digest !== data.sha256) return null;
+    if (digest !== data.sha256) return inspection('invalid');
     const payload = JSON.parse(data.payload);
     if (!exactKeys(payload, ['version', 'asOf', 'expiresAt', 'prefixes', 'sources']) || payload.version !== 1 ||
-      typeof payload.asOf !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(payload.asOf)) return null;
+      typeof payload.asOf !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(payload.asOf)) return inspection('invalid');
     const start = Date.parse(payload.asOf + 'T00:00:00+09:00');
-    const deadline = start + 31 * DAY;
+    const deadline = start + PHONE_DATA_TTL_DAYS * DAY;
     if (!Number.isFinite(start) || new Date(start + 9 * 3_600_000).toISOString().slice(0, 10) !== payload.asOf ||
-      payload.expiresAt !== new Date(deadline).toISOString() || !isCurrent({ start, deadline }, now)) return null;
+      payload.expiresAt !== new Date(deadline).toISOString()) return inspection('invalid');
     if (!Array.isArray(payload.prefixes) || payload.prefixes.length > 900 ||
       payload.prefixes.some(prefix => typeof prefix !== 'string' || !/^070[1-9]\d{2}$/.test(prefix)) ||
-      payload.prefixes.some((prefix, index) => index > 0 && payload.prefixes[index - 1] >= prefix)) return null;
+      payload.prefixes.some((prefix, index) => index > 0 && payload.prefixes[index - 1] >= prefix)) return inspection('invalid');
     if (!Array.isArray(payload.sources) || payload.sources.length !== 2 || payload.sources.some(item =>
       !exactKeys(item, ['url', 'sha256']) || typeof item.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(item.sha256)) ||
-      payload.sources[0].url !== INDEX_URL || !/^https:\/\/www\.soumu\.go\.jp\/main_content\/[0-9]{9}\.xlsx$/.test(payload.sources[1].url)) return null;
-    return Object.freeze({ start, deadline, prefixes: Object.freeze([...payload.prefixes]) });
-  } catch { return null; }
+      payload.sources[0].url !== INDEX_URL || !/^https:\/\/www\.soumu\.go\.jp\/main_content\/[0-9]{9}\.xlsx$/.test(payload.sources[1].url)) return inspection('invalid');
+    const { asOf, expiresAt } = payload;
+    if (now < start) return inspection('not-yet-valid', { asOf, expiresAt });
+    if (now >= deadline) return inspection('expired', { asOf, expiresAt, daysRemaining: 0 });
+    const policy = Object.freeze({ start, deadline, prefixes: Object.freeze([...payload.prefixes]) });
+    return inspection('valid', { asOf, expiresAt, daysRemaining: Math.ceil((deadline - now) / DAY), policy });
+  } catch { return inspection('invalid'); }
+}
+
+async function validatePhoneData(data = PHONE_DATA, options = {}) {
+  const result = await inspectPhoneData(data, options);
+  return result.status === 'valid' ? result.policy : null;
 }
 
 async function generatePhoneCandidate({ data = PHONE_DATA, now = Date.now(), crypto: source = globalThis.crypto } = {}) {
   verified = null;
-  const policy = await validatePhoneData(data, { now });
-  if (!policy || policy.prefixes.length === 0) return null;
   try {
+    // A source that only replaces the random generator keeps the platform digest.
+    const digestCrypto = source && 'subtle' in source ? source : globalThis.crypto;
+    const policy = await validatePhoneData(data, { now, crypto: digestCrypto });
+    if (!policy || policy.prefixes.length === 0) return null;
     const value = policy.prefixes[randomInt(policy.prefixes.length, source)] + String(randomInt(100_000, source)).padStart(5, '0');
     verified = { data, payload: data.payload, sha256: data.sha256, policy };
     return value;
@@ -603,18 +645,18 @@ const ROLE_TEXT = {
   given: ['名', '名(漢字)', 'firstname', 'givenname', 'forename'],
   fullName: ['氏名', 'お名前', '氏名(漢字)', 'お名前(漢字)', 'fullname'],
   familyKana: ['セイ', 'せい', 'ミョウジ', 'みょうじ', '姓(カナ)', '姓(フリガナ)', '姓(ふりがな)', '姓カナ', '姓フリガナ',
-    'フリガナ(姓)', 'ふりがな(姓)', 'lastnamekana', 'familynamekana', 'lastnamefurigana'],
+    'フリガナ(姓)', 'ふりがな(姓)', 'フリガナ(セイ)', 'ふりがな(せい)', 'カナ(セイ)', '姓(セイ)', '姓(せい)', 'セイ(カナ)', 'せい(ふりがな)', 'lastnamekana', 'familynamekana', 'lastnamefurigana'],
   givenKana: ['メイ', 'めい', '名(カナ)', '名(フリガナ)', '名(ふりがな)', '名カナ', '名フリガナ',
-    'フリガナ(名)', 'ふりがな(名)', 'firstnamekana', 'givennamekana', 'firstnamefurigana'],
+    'フリガナ(名)', 'ふりがな(名)', 'フリガナ(メイ)', 'ふりがな(めい)', 'カナ(メイ)', '名(メイ)', '名(めい)', 'メイ(カナ)', 'めい(ふりがな)', 'firstnamekana', 'givennamekana', 'firstnamefurigana'],
   fullKana: ['フリガナ', 'ふりがな', 'カナ', '氏名(フリガナ)', '氏名(ふりがな)', '氏名(カナ)', 'お名前(フリガナ)',
-    'お名前(ふりがな)', 'お名前(カナ)', 'fullnamekana', 'furigana', 'kana'],
+    'お名前(ふりがな)', 'お名前(カナ)', 'フリガナ(カナ)', 'ふりがな(ふりがな)', 'fullnamekana', 'furigana', 'kana'],
   username: ['ユーザー名', 'ユーザ名', 'ユーザーid', 'ユーザid', 'ログインid', 'username', 'userid', 'loginid'],
   postal: ['郵便番号', '〒'],
   prefecture: ['都道府県'],
   city: ['市区町村'],
   town: ['町名', '町域', '大字'],
-  tel: ['電話番号', 'tel'],
-  unsupported: ['住所', '住所1', '住所2'],
+  tel: ['電話番号', 'お電話番号', '携帯電話番号', '携帯番号', '携帯電話', 'tel'],
+  unsupported: ['住所', '住所1', '住所2', 'ご住所', 'ご住所1', 'ご住所2'],
 };
 const ATTR_ROLE = {
   family_name: 'family', last_name: 'family', lastname: 'family',
@@ -637,13 +679,32 @@ const KANA_ROLES = ['familyKana', 'givenKana', 'fullKana'];
 const ADDRESS_ROLES = ['postal', 'prefecture', 'city', 'town'];
 const ADDRESS_VALUE_KEYS = { postal: 'postalCode', prefecture: 'prefecture', city: 'city', town: 'town' };
 
+// Only annotations made up entirely of these format words are dropped; the script they ask for (カナ, ふりがな, 漢字) stays.
+const NEED = '(?:必須|任意)';
+const HYPHEN = 'ハイフン(?:なし|無し|不要)';
+const FORMAT_NOTE = new RegExp(`^(?:${NEED}[・、,/]?)?(?:全角(カタカナ|カナ|フリガナ|ひらがな|ふりがな|かな|漢字)?|半角(?:英数字?|英字|数字)?(?:[・、,/]?${HYPHEN})?|${HYPHEN})` +
+  `(?:で)?(?:入力|のみ)?(?:[・、,/]?${NEED})?$`);
+const SCRIPTS = { カタカナ: '(カナ)', カナ: '(カナ)', フリガナ: '(カナ)', ひらがな: '(ふりがな)', ふりがな: '(ふりがな)', かな: '(ふりがな)', 漢字: '(漢字)' };
+
 function textKey(text) {
   return String(text || '').normalize('NFKC').toLowerCase()
-    .replace(/[(\[]?\s*(必須|任意|required|optional)\s*[)\]]?/g, '')
+    .replace(/[(\[【]([^()[\]【】]*)[)\]】]/g, (whole, note) => {
+      const match = FORMAT_NOTE.exec(note.replace(/[*※\s]/g, ''));
+      return match ? SCRIPTS[match[1]] || '' : whole;
+    })
+    .replace(/[(\[【]?\s*(必須|任意|required|optional)\s*[)\]】]?/g, '')
     .replace(/[*＊※:：\s]/g, '');
 }
 const TEXT_INDEX = new Map();
 for (const role of Object.keys(ROLE_TEXT)) for (const text of ROLE_TEXT[role]) TEXT_INDEX.set(textKey(text), role);
+const HALF_WIDTH_ROLES = ['username', 'postal', 'tel'];
+
+// A label asking for a width that our value for the role does not have is not recognized.
+function labelRole(text) {
+  const role = TEXT_INDEX.get(textKey(text));
+  if (!role || role === 'unsupported') return role;
+  return String(text).normalize('NFKC').includes(HALF_WIDTH_ROLES.includes(role) ? '全角' : '半角') ? undefined : role;
+}
 
 function autocompleteTokens(el) {
   const autocomplete = el.getAttribute('autocomplete');
@@ -668,14 +729,22 @@ function autocompleteContext(el) {
   };
 }
 
+// The choices of a select wrapped in its own label are not part of the label.
+function labelText(node) {
+  if (!node.querySelector('select, datalist')) return node.textContent;
+  const copy = node.cloneNode(true);
+  for (const choices of copy.querySelectorAll('select, datalist')) choices.remove();
+  return copy.textContent;
+}
+
 function labelTexts(el, includePlaceholder = true) {
   const doc = el.ownerDocument;
   const out = [];
-  if (el.labels) for (const label of el.labels) out.push(label.textContent);
+  if (el.labels) for (const label of el.labels) out.push(labelText(label));
   const aria = el.getAttribute('aria-label');
   if (aria) out.push(aria);
   const labelledBy = el.getAttribute('aria-labelledby');
-  if (labelledBy) for (const id of labelledBy.split(/\s+/)) { const node = doc.getElementById(id); if (node) out.push(node.textContent); }
+  if (labelledBy) for (const id of labelledBy.split(/\s+/)) { const node = doc.getElementById(id); if (node) out.push(labelText(node)); }
   const placeholder = el.getAttribute('placeholder');
   if (includePlaceholder && placeholder) out.push(placeholder);
   return out;
@@ -711,9 +780,9 @@ function resolveRole(el) {
   let kana = 'kata';
   const texts = labelTexts(el);
   for (const text of texts) {
-    const labelRole = TEXT_INDEX.get(textKey(text));
-    if (labelRole) {
-      roles.add(labelRole);
+    const role = labelRole(text);
+    if (role) {
+      roles.add(role);
       if (/[ぁ-ゖ]/.test(text) && !/[ァ-ヶ]/.test(text)) kana = 'hira';
     }
   }
@@ -743,6 +812,40 @@ function ineligibleReason(el) {
     (el.readOnly ? 'readonly' : null) || (el.closest('[inert]') ? 'inert' : null);
 }
 
+function offScreen(node, style) {
+  if (!['absolute', 'fixed', 'relative'].includes(style.position) || !(parseFloat(style.left) <= -999 || parseFloat(style.top) <= -999)) return false;
+  // A slider may shift a wide track while its current slide stays on screen. Without layout the declared position decides.
+  const { width, height, right, bottom } = node.getBoundingClientRect();
+  const { scrollX, scrollY } = node.ownerDocument.defaultView;
+  return !(width > 0 && height > 0 && right + scrollX > 0 && bottom + scrollY > 0);
+}
+
+function clippedAway(style) {
+  const [top, right, bottom, left] = (/^rect\(([^)]*)\)$/.exec(style.clip)?.[1] ?? '').split(/[\s,]+/).map(parseFloat);
+  return ['absolute', 'fixed'].includes(style.position) && (bottom <= top || right <= left);
+}
+
+// True for a control that is rendered but that nobody can see, as in a bot trap. Everything here relies on declared
+// styles, because a zero-size rectangle alone also means that there is no layout yet.
+function isConcealed(el) {
+  const win = el.ownerDocument.defaultView;
+  const unreachable = el.getAttribute('tabindex') === '-1' || !!el.closest('[aria-hidden="true"]');
+  for (let node = el; node; node = node.parentElement) {
+    const style = win.getComputedStyle(node);
+    if (parseFloat(style.opacity) === 0 || clippedAway(style)) return true;
+    if (offScreen(el, style)) return true;
+    if (unreachable && (node === el || ['hidden', 'clip'].includes(style.overflow)) &&
+      (parseFloat(style.width) <= 1 || parseFloat(style.height) <= 1)) return true;
+  }
+  return false;
+}
+
+// Only for controls that would be read or filled. Headings, buttons and payment fields keep counting against a form
+// when they are concealed, so they use ineligibleReason or hiddenReason.
+function controlIneligibleReason(el) {
+  return ineligibleReason(el) || (isConcealed(el) ? 'hidden' : null);
+}
+
 function describe(el) {
   const id = el.id ? `#${el.id}` : '';
   const name = el.getAttribute('name') ? `[name=${el.getAttribute('name')}]` : '';
@@ -750,13 +853,25 @@ function describe(el) {
   return { target: `${el.localName}${id}${name}`.slice(0, 80), label: (labels[0] || '').slice(0, 40) };
 }
 
-return Object.freeze({ADDRESS_ROLES, ADDRESS_VALUE_KEYS, KANA_ROLES, ROLE_ORDER, textKey, autocompleteTokens, autocompleteContext, labelTexts, resolveRole, hiddenReason, ineligibleReason, describe});
+return Object.freeze({ADDRESS_ROLES, ADDRESS_VALUE_KEYS, KANA_ROLES, ROLE_ORDER, textKey, autocompleteTokens, autocompleteContext, labelTexts, resolveRole, hiddenReason, ineligibleReason, controlIneligibleReason, describe});
 })();
 const analyzerValues = ((isPhoneCandidate, fitsDeclaredPasswordRules, ADDRESS_ROLES, ADDRESS_VALUE_KEYS, KANA_ROLES, describe) => {
 
 
 
 const POSTAL_CODE = /^[0-9]{7}$/;
+const PATTERN_INPUT_LIMIT = 256;
+const PATTERN_DEPTH_LIMIT = 6;
+const PATTERN_QUANTIFIER_LIMIT = 24;
+const PATTERN_BACKTRACK_LIMIT = 300_000;
+const GROUP_OPENING = /\((?:\?(?:[:=!]|<[A-Za-z_$][\w$]*>))?/y;
+const QUANTIFIER = /(?:([*+?])|\{(\d{1,6})(?:(,)(\d{0,6}))?\})\??/y;
+// Escapes longer than two characters must stay one atom, or their tail would pass for literals.
+const LONG_ESCAPE = /\\(?:(?:[pP]|u)\{[^{}]*\}|u[\dA-Fa-f]{4}|x[\dA-Fa-f]{2}|c[A-Za-z])/y;
+// Character sets are ASCII bit masks. null means unknown, which is never treated as disjoint from anything.
+const codeRange = (from, to) => ((1n << BigInt(to - from + 1)) - 1n) << BigInt(from);
+const DIGIT_SET = codeRange(48, 57);
+const WORD_SET = DIGIT_SET | codeRange(65, 90) | codeRange(95, 95) | codeRange(97, 122);
 
 function hintConstraint(text, role) {
   const compact = text.replace(/\s/g, '');
@@ -781,10 +896,18 @@ function controlFits(el, role) {
   return el.type === 'text';
 }
 
+const PLACEHOLDER_OPTION = /^(?:都道府県名?)?を?(?:(?:ご?選択|お選び)(?:して)?(?:(?:くだ|下)さい)?)?$/;
+
 function isEmptyControl(el) {
   if (el.localName !== 'select') return el.value === '';
   const selected = el.options[el.selectedIndex];
-  return !!selected && selected.getAttribute('value') === '';
+  if (!selected) return false;
+  const value = selected.getAttribute('value');
+  if (value === '') return true;
+  if (el.selectedIndex !== 0) return false;
+  const text = normalizeOptionText(selected.text.slice(0, 80)).replace(/^[-ー―─–—=▼▽(【\[]+|[-ー―─–—=▼▽)】\].。…]+$/g, '');
+  // Lists numbered from zero may start with a real prefecture.
+  return PLACEHOLDER_OPTION.test(text) || (value === '0' && !/[都道府県]$/.test(text));
 }
 
 function normalizeOptionText(text) {
@@ -798,17 +921,204 @@ function findPrefectureOption(select, prefecture) {
   return matches.length === 1 ? matches[0] : null;
 }
 
+function matchAt(expression, source, index) {
+  expression.lastIndex = index;
+  return expression.exec(source);
+}
+
+function scanCharacterClass(pattern, start) {
+  let depth = 0;
+  let strings = 0;
+  let setNotation = false;
+  for (let index = start; index < pattern.length; index++) {
+    const character = pattern[index];
+    if (character === '\\') {
+      if (pattern.startsWith('q{', index + 1)) { setNotation = true; strings = Math.max(strings, 1); }
+      index++;
+    } else if (character === '[') {
+      if (++depth > 1) setNotation = true;
+    } else if (character === ']') {
+      if (--depth === 0) return { end: index + 1, setNotation, strings };
+    } else if (character === '|' && strings) strings++;
+    else if ((character === '&' || character === '-') && pattern[index + 1] === character) setNotation = true;
+  }
+  return null;
+}
+
+// The code of a token that stands for exactly one ASCII character, otherwise -1.
+function tokenCode(token) {
+  if (token.length === 1) return token.charCodeAt(0) < 128 ? token.charCodeAt(0) : -1;
+  return /^\\[!-/:-@[-`{-~]$/.test(token) ? token.charCodeAt(1) : -1;
+}
+
+const escapeSet = (token) => token === '\\d' ? DIGIT_SET : token === '\\w' ? WORD_SET : null;
+
+function atomSet(token) {
+  const code = '^$.'.includes(token) ? -1 : tokenCode(token);
+  return code < 0 ? escapeSet(token) : codeRange(code, code);
+}
+
+function classSet(body) {
+  if (body.startsWith('^')) return null;
+  const tokens = body.match(/\\[\s\S]|[\s\S]/g) ?? [];
+  let set = 0n;
+  for (let index = 0; index < tokens.length; index++) {
+    const shorthand = escapeSet(tokens[index]);
+    if (shorthand !== null) { set |= shorthand; continue; }
+    const ranged = tokens[index + 1] === '-' && index + 2 < tokens.length;
+    const from = tokenCode(tokens[index]);
+    const to = ranged ? tokenCode(tokens[index + 2]) : from;
+    if (from < 0 || to < from) return null;
+    set |= codeRange(from, to);
+    if (ranged) index += 2;
+  }
+  return set;
+}
+
+const disjoint = (first, second) => first !== null && second !== null && (first & second) === 0n;
+
+const newSequence = () => ({ paths: 1, work: 0, atom: null, run: null, shape: [] });
+const newGroup = (lookahead) => ({ lookahead, sequence: newSequence(), paths: 0, work: 0, repeats: false, alternation: false });
+const simpleAtom = (set = null) => ({ group: false, paths: 1, work: 0, repeats: false, alternation: false, delimited: false, set });
+
+// A variable run of one character set can only be followed by a mandatory, disjoint atom at its greedy end, so its
+// other lengths are tried and dropped instead of multiplying the paths.
+function settleRun(sequence, follower, minimum) {
+  const { run } = sequence;
+  if (!run) return;
+  if (minimum >= 1 && disjoint(run.set, follower)) sequence.work += sequence.paths * run.counts;
+  else sequence.paths *= run.counts;
+  sequence.run = null;
+}
+
+function commitAtom(group, length, minimum = 1, maximum = 1, bare = true) {
+  const { sequence } = group;
+  const { atom } = sequence;
+  if (!atom) return;
+  settleRun(sequence, atom.set, minimum);
+  const iterations = Math.min(maximum, Math.max(minimum, length));
+  const counts = Math.max(1, Math.min(maximum, length) - Math.min(minimum, length) + 1);
+  if (atom.set !== null) {
+    if (counts > 1) sequence.run = { set: atom.set, counts };
+  } else if (atom.delimited && maximum > 1) {
+    // Every delimiter starts an iteration, so each end position is reached in only one way.
+    sequence.work += sequence.paths * (length + 1);
+    sequence.paths *= length + 1;
+  } else {
+    const paths = counts * atom.paths ** iterations;
+    sequence.work += sequence.paths * paths * atom.work * Math.max(1, iterations);
+    sequence.paths *= paths;
+  }
+  sequence.shape.push({ set: atom.set, bare });
+  sequence.atom = null;
+  group.repeats ||= atom.repeats || maximum > 1;
+  group.alternation ||= atom.alternation;
+}
+
+function finishBranch(group, length) {
+  commitAtom(group, length);
+  settleRun(group.sequence, null, 0);
+  group.paths += group.sequence.paths;
+  group.work += group.sequence.work;
+  group.sequence = newSequence();
+}
+
+// `(\.[a-z]+)`: one fixed delimiter, then one atom that can never consume it.
+function isDelimited({ lookahead, alternation }, { shape }) {
+  return !lookahead && !alternation && shape.length === 2 && shape[0].bare && disjoint(shape[0].set, shape[1].set);
+}
+
+// One linear pass over an untrusted pattern. Returns null when it could backtrack excessively on a value of the given
+// length: besides rejecting known shapes, it bounds the number of match paths, which also covers `.*.*.*` and `(?:.?){24}`.
+function inspectPattern(pattern, length) {
+  const groups = [newGroup(false)];
+  let quantifiers = 0;
+  let setNotation = false;
+  let index = 0;
+  while (index < pattern.length) {
+    const group = groups.at(-1);
+    const character = pattern[index];
+    if ('*+?{'.includes(character)) {
+      const { atom } = group.sequence;
+      const match = matchAt(QUANTIFIER, pattern, index);
+      if (!atom || !match || ++quantifiers > PATTERN_QUANTIFIER_LIMIT) return null;
+      const [text, symbol, lower, comma, upper] = match;
+      const minimum = symbol ? Number(symbol === '+') : Number(lower);
+      const maximum = symbol ? (symbol === '?' ? 1 : Infinity) : !comma ? minimum : upper === '' ? Infinity : Number(upper);
+      const ambiguous = !atom.delimited && (atom.repeats || atom.alternation);
+      if (atom.group && ((maximum > 1 && ambiguous) || minimum > PATTERN_INPUT_LIMIT)) return null;
+      commitAtom(group, length, minimum, maximum, false);
+      index += text.length;
+      continue;
+    }
+    commitAtom(group, length);
+    if (character === '\\') {
+      if (/^\\(?:[1-9]|k<)/.test(pattern.slice(index, index + 3))) return null;
+      const token = matchAt(LONG_ESCAPE, pattern, index)?.[0] ?? pattern.slice(index, index + 2);
+      group.sequence.atom = simpleAtom(atomSet(token));
+      index += token.length;
+    } else if (character === '[') {
+      const scanned = scanCharacterClass(pattern, index);
+      if (!scanned) return null;
+      setNotation ||= scanned.setNotation;
+      group.sequence.atom = scanned.strings ? { ...simpleAtom(), group: true, paths: scanned.strings, alternation: true } :
+        simpleAtom(scanned.setNotation ? null : classSet(pattern.slice(index + 1, scanned.end - 1)));
+      index = scanned.end;
+    } else if (character === '(') {
+      const opening = matchAt(GROUP_OPENING, pattern, index)[0];
+      if ((opening === '(' && pattern[index + 1] === '?') || groups.length > PATTERN_DEPTH_LIMIT) return null;
+      groups.push(newGroup(opening === '(?=' || opening === '(?!'));
+      index += opening.length;
+    } else if (character === ')') {
+      if (groups.length === 1) return null;
+      const { sequence } = group;
+      finishBranch(group, length);
+      groups.pop();
+      const { lookahead, paths, work, repeats, alternation } = group;
+      groups.at(-1).sequence.atom = { group: true, paths: lookahead ? 1 : paths, work: lookahead ? work + paths : work, repeats, alternation,
+        delimited: isDelimited(group, sequence), set: null };
+      index++;
+    } else {
+      if (character === '|') { finishBranch(group, length); group.alternation = true; }
+      else group.sequence.atom = simpleAtom(atomSet(character));
+      index++;
+    }
+  }
+  if (groups.length !== 1) return null;
+  finishBranch(groups[0], length);
+  return groups[0].paths + groups[0].work <= PATTERN_BACKTRACK_LIMIT ? { setNotation } : null;
+}
+
+let flagSupport = { constructor: null, sets: false };
+
+function supportsSetsFlag(constructor) {
+  if (flagSupport.constructor !== constructor) {
+    let sets = true;
+    try { new constructor('', 'v'); } catch { sets = false; }
+    flagSupport = { constructor, sets };
+  }
+  return flagSupport.sets;
+}
+
+function matchesHtmlPattern(pattern, value) {
+  if (pattern === null || pattern === '') return true;
+  if (typeof pattern !== 'string' || pattern.length > PATTERN_INPUT_LIMIT) return false;
+  if (typeof value !== 'string' || value.length > PATTERN_INPUT_LIMIT) return false;
+  const inspected = inspectPattern(pattern, value.length);
+  if (!inspected) return false;
+  const Expression = globalThis.RegExp;
+  const sets = supportsSetsFlag(Expression);
+  // iOS 16.4-16.7 has no `v` flag; set notation would silently mean something else under `u`.
+  if (!sets && inspected.setNotation) return false;
+  try { return new Expression(`^(?:${pattern})$`, sets ? 'v' : 'u').test(value); }
+  catch { return false; }
+}
+
 function fitsConstraints(el, value) {
   if (el.type === 'password' && !fitsDeclaredPasswordRules(el, value)) return false;
   if (el.maxLength >= 0 && value.length > el.maxLength) return false;
   if (el.minLength > 0 && value.length < el.minLength) return false;
-  const pattern = el.getAttribute('pattern');
-  if (!pattern) return true;
-  try {
-    return new RegExp(`^(?:${pattern})$`, 'v').test(value);
-  } catch {
-    return false;
-  }
+  return matchesHtmlPattern(el.getAttribute('pattern'), value);
 }
 
 function compatibleValue(el, candidates) {
@@ -849,6 +1159,35 @@ function validBirthday(value) {
   return calendar.getUTCFullYear() === year && calendar.getUTCMonth() + 1 === month && calendar.getUTCDate() === day;
 }
 
+function usernameCandidates(value, maxLength) {
+  const match = /^([a-z]+)([-_])([a-z0-9]{4,})$/.exec(value);
+  if (!match) return [value];
+  const [, base, separator, suffix] = match;
+  const separators = [...new Set([separator, '', '_'])];
+  const candidates = separators.map((join) => base + join + suffix);
+  if (maxLength < 4 || value.length <= maxLength) return candidates;
+  // Shorten the name before the random suffix so the username stays hard to collide with.
+  for (const join of separators) {
+    const room = maxLength - suffix.length - join.length;
+    if (room >= 1) candidates.push(base.slice(0, room) + join + suffix);
+  }
+  if (maxLength <= suffix.length) {
+    const named = base.slice(0, 1) + suffix.slice(0, maxLength - 1);
+    const random = suffix.slice(0, maxLength);
+    // At four characters all of them stay random; above that the leading letter costs nothing below the floor.
+    candidates.push(...(maxLength === 4 ? [random, named] : [named, random]));
+  }
+  return candidates;
+}
+
+function candidateValuesFor(entry, value) {
+  if (entry.role === 'username') return usernameCandidates(value, entry.el.maxLength);
+  if ((entry.role === 'fullName' || entry.role === 'fullKana') && value.includes(' ')) {
+    return [value, value.replaceAll(' ', ''), value.replaceAll(' ', '\u3000')];
+  }
+  return [value];
+}
+
 function buildPlan(entries, values, options, skipped) {
   const plan = new Map();
   const passwordEntries = entries.filter(entry => entry.role === 'newPassword' || entry.role === 'confirmPassword');
@@ -886,8 +1225,10 @@ function buildPlan(entries, values, options, skipped) {
       continue;
     }
     if (KANA_ROLES.includes(entry.role) && entry.kana === 'hira') value = toHiragana(value);
-    if (!fitsHint(entry, value)) { skipped.push({ reason: 'incompatible', ...describe(entry.el) }); continue; }
-    plan.set(entry, { value });
+    const compatible = fitsHint(entry, value) ?
+      candidateValuesFor(entry, value).find((candidate) => fitsConstraints(entry.el, candidate) && fitsHint(entry, candidate)) : undefined;
+    if (compatible === undefined) skipped.push({ reason: 'incompatible', ...describe(entry.el) });
+    else plan.set(entry, { value: compatible });
   }
   return plan;
 }
@@ -898,7 +1239,7 @@ function holdsValue(entry, item) {
 
 return Object.freeze({hintConstraint, fitsHint, controlFits, isEmptyControl, findPrefectureOption, fitsConstraints, buildPlan, holdsValue});
 })(phone.isPhoneCandidate, passwordForm.fitsDeclaredPasswordRules, analyzerRoles.ADDRESS_ROLES, analyzerRoles.ADDRESS_VALUE_KEYS, analyzerRoles.KANA_ROLES, analyzerRoles.describe);
-const analyzerSignup = ((autocompleteTokens, hiddenReason, ineligibleReason, labelTexts, resolveRole, textKey, controlFits, hintConstraint) => {
+const analyzerSignup = ((autocompleteTokens, controlIneligibleReason, hiddenReason, ineligibleReason, labelTexts, resolveRole, textKey, controlFits, hintConstraint) => {
 
 
 function passwordSignals(form) {
@@ -957,7 +1298,9 @@ function formActions(form) {
 }
 
 function formActionPath(form) {
-  try { return new URL(form.action, form.ownerDocument.location.href).pathname; } catch { return ''; }
+  // form.action would be the control in a form containing <input name="action">.
+  const action = form.getAttribute('action') || '';
+  try { return new URL(action, action ? form.ownerDocument.baseURI : form.ownerDocument.location.href).pathname; } catch { return ''; }
 }
 
 function confirmationPassword(control) {
@@ -986,7 +1329,8 @@ function adjacentHint(control) {
 function formContext(form, forms, doc) {
   const signals = passwordSignals(form);
   const controls = [...form.elements].filter((control) => ['input', 'select', 'textarea'].includes(control.localName));
-  const visible = controls.filter((control) => !ineligibleReason(control));
+  const reasons = new Map(controls.map((control) => [control, controlIneligibleReason(control)]));
+  const visible = controls.filter((control) => !reasons.get(control));
   const usernames = visible.filter((control) => controlFits(control, 'username') && resolveRole(control).role === 'username');
   const emails = visible.filter((control) => control.type === 'email' || autocompleteTokens(control)?.includes('email') ||
     labelTexts(control).some((text) => /^(?:email(?: address)?|メールアドレス)(?:[ (（]|$)/i.test(String(text).trim())));
@@ -1028,7 +1372,7 @@ function formContext(form, forms, doc) {
   const key = JSON.stringify({ title, pathname, actionPath, headings, positiveHeadings, actions, registrationActions, continuationActions,
     explicit: signals.fresh.length > 0,
     controls: controls.map((control, index) => [control.localName, control.type, control.id, control.name,
-      control.getAttribute('autocomplete'), labelTexts(control).map(semanticText), ineligibleReason(control),
+      control.getAttribute('autocomplete'), labelTexts(control).map(semanticText), reasons.get(control),
       control.type === 'password' || resolveRole(control).role === 'birthday' ? [control.getAttribute('minlength'), control.getAttribute('maxlength'), control.getAttribute('pattern'), control.getAttribute('passwordrules')] : null,
       hints[index].text]), generationOptions });
   return { form, negative, candidate: !negative && (signals.fresh.length > 0 || semantic),
@@ -1046,8 +1390,8 @@ function signupContext(doc) {
 }
 
 return Object.freeze({passwordSignals, signupContext});
-})(analyzerRoles.autocompleteTokens, analyzerRoles.hiddenReason, analyzerRoles.ineligibleReason, analyzerRoles.labelTexts, analyzerRoles.resolveRole, analyzerRoles.textKey, analyzerValues.controlFits, analyzerValues.hintConstraint);
-const analyzer = ((isProfileLocation, isPhoneCandidate, passwordConstraintsFor, ADDRESS_ROLES, ROLE_ORDER, autocompleteContext, autocompleteTokens, describe, ineligibleReason, resolveRole, buildPlan, controlFits, findPrefectureOption, fitsConstraints, fitsHint, holdsValue, isEmptyControl, passwordSignals, signupContext) => {
+})(analyzerRoles.autocompleteTokens, analyzerRoles.controlIneligibleReason, analyzerRoles.hiddenReason, analyzerRoles.ineligibleReason, analyzerRoles.labelTexts, analyzerRoles.resolveRole, analyzerRoles.textKey, analyzerValues.controlFits, analyzerValues.hintConstraint);
+const analyzer = ((isProfileLocation, isPhoneCandidate, passwordConstraintsFor, ADDRESS_ROLES, ROLE_ORDER, autocompleteContext, autocompleteTokens, describe, controlIneligibleReason, resolveRole, buildPlan, controlFits, findPrefectureOption, fitsConstraints, fitsHint, holdsValue, isEmptyControl, passwordSignals, signupContext) => {
 
 
 
@@ -1096,7 +1440,7 @@ function analyzeForm(form, context) {
       if (isAddress) addressBlocked = true;
       continue;
     }
-    const ineligible = ineligibleReason(el);
+    const ineligible = controlIneligibleReason(el);
     if (ineligible) { skip(el, ineligible); if (isAddress) addressBlocked = true; continue; }
     collect(isAddress ? addressByRole : byRole, role, el, resolved);
   }
@@ -1134,7 +1478,7 @@ function analyzeForm(form, context) {
   const passwords = [];
   let incomplete = false;
   for (const el of fresh) {
-    const ineligible = ineligibleReason(el);
+    const ineligible = controlIneligibleReason(el);
     if (ineligible) { skip(el, ineligible); incomplete = true; } else passwords.push(el);
   }
   if (incomplete) passwords.forEach((el) => skip(el, 'incomplete'));
@@ -1201,6 +1545,11 @@ function fillScanned(doc, values, options = {}) {
   return fillUsing(doc, values, options, STATE);
 }
 
+// How many controls a fill with these values and options would write, without touching the page or a pending scan.
+function countFillable(entries, values, options = {}) {
+  return buildPlan(entries, values, options, []).size;
+}
+
 function createAnalyzerSession() {
   const scanState = new WeakMap();
   return Object.freeze({ isAllowedLocation, inspectDocument,
@@ -1231,7 +1580,7 @@ function fillUsing(doc, values, options, scanState) {
     const currentDescription = describe(entry.el);
     const currentRole = isPassword ? entry.role : resolveRole(entry.el).role;
     return entry.el.isConnected && entry.el.form === state.form && isEmptyControl(entry.el) &&
-      !ineligibleReason(entry.el) && currentRole === entry.role && !passwordSignals(state.form).current &&
+      !controlIneligibleReason(entry.el) && currentRole === entry.role && !passwordSignals(state.form).current &&
       (!isPassword || (entry.el.type === 'password' && (entry.passwordSource === 'signup-context' || !!autocompleteTokens(entry.el)?.includes('new-password')))) &&
       (isPassword || controlFits(entry.el, entry.role)) &&
       (!item.option || findPrefectureOption(entry.el, values.prefecture) === item.option) &&
@@ -1266,8 +1615,8 @@ function fillUsing(doc, values, options, scanState) {
   return { ok: true, filled, skipped };
 }
 
-return Object.freeze({isAllowedLocation, inspectDocument, scanDocument, fillScanned, createAnalyzerSession});
-})(locationProfile.isProfileLocation, phone.isPhoneCandidate, passwordForm.passwordConstraintsFor, analyzerRoles.ADDRESS_ROLES, analyzerRoles.ROLE_ORDER, analyzerRoles.autocompleteContext, analyzerRoles.autocompleteTokens, analyzerRoles.describe, analyzerRoles.ineligibleReason, analyzerRoles.resolveRole, analyzerValues.buildPlan, analyzerValues.controlFits, analyzerValues.findPrefectureOption, analyzerValues.fitsConstraints, analyzerValues.fitsHint, analyzerValues.holdsValue, analyzerValues.isEmptyControl, analyzerSignup.passwordSignals, analyzerSignup.signupContext);
+return Object.freeze({isAllowedLocation, inspectDocument, scanDocument, fillScanned, countFillable, createAnalyzerSession});
+})(locationProfile.isProfileLocation, phone.isPhoneCandidate, passwordForm.passwordConstraintsFor, analyzerRoles.ADDRESS_ROLES, analyzerRoles.ROLE_ORDER, analyzerRoles.autocompleteContext, analyzerRoles.autocompleteTokens, analyzerRoles.describe, analyzerRoles.controlIneligibleReason, analyzerRoles.resolveRole, analyzerValues.buildPlan, analyzerValues.controlFits, analyzerValues.findPrefectureOption, analyzerValues.fitsConstraints, analyzerValues.fitsHint, analyzerValues.holdsValue, analyzerValues.isEmptyControl, analyzerSignup.passwordSignals, analyzerSignup.signupContext);
 const nameData = (() => {
 const NAME_DATA = {
   "family": [
@@ -17334,21 +17683,11 @@ const INLINE_ADDRESS_ROLES = ['postal', 'prefecture', 'city', 'town'];
 const INLINE_VALUE_KEYS = { postal: 'postalCode', prefecture: 'prefecture', city: 'city', town: 'town' };
 const INLINE_CANDIDATE_KEYS = ['family', 'given', 'fullName', 'familyKana', 'givenKana', 'fullKana', 'username', 'password', 'birthday'];
 
-function inlineDescription(element) {
-  const labels = [...(element.labels || [])].map((label) => label.textContent);
-  const aria = element.getAttribute('aria-label');
-  if (aria) labels.push(aria);
-  const labelledBy = element.getAttribute('aria-labelledby');
-  if (labelledBy) for (const identifier of labelledBy.split(/\s+/)) {
-    const label = element.ownerDocument.getElementById(identifier);
-    if (label) labels.push(label.textContent);
-  }
-  const placeholder = element.getAttribute('placeholder');
-  if (placeholder) labels.push(placeholder);
-  const identifier = element.id ? `#${element.id}` : '';
-  const name = element.getAttribute('name') ? `[name=${element.getAttribute('name')}]` : '';
-  return { target: `${element.localName}${identifier}${name}`.slice(0, 80),
-    label: (labels.map((value) => String(value).trim()).find(Boolean) || '').slice(0, 40) };
+const CONFIRM_MESSAGES = Object.freeze({ en: 'Fill with dummy data?', ja: 'ダミーデータを入力しますか？' });
+
+function confirmMessageFor(language) {
+  const primary = typeof language === 'string' ? language.trim().toLowerCase().split(/[-_]/)[0] : '';
+  return Object.hasOwn(CONFIRM_MESSAGES, primary) ? CONFIRM_MESSAGES[primary] : CONFIRM_MESSAGES.en;
 }
 
 function inlinePolicyKey(value) {
@@ -17362,9 +17701,11 @@ function validPasswordPolicy(value) {
   try { normalizePasswordPolicy(value); return true; } catch { return false; }
 }
 
-return Object.freeze({INLINE_ADDRESS_ROLES, INLINE_VALUE_KEYS, INLINE_CANDIDATE_KEYS, inlineDescription, inlinePolicyKey, validPasswordPolicy});
+return Object.freeze({INLINE_ADDRESS_ROLES, INLINE_VALUE_KEYS, INLINE_CANDIDATE_KEYS, confirmMessageFor, inlinePolicyKey, validPasswordPolicy});
 })(generatorCore.normalizePasswordPolicy);
-const controllerModule = ((createGestureIntentRecorder, generatePhoneCandidate, INLINE_ADDRESS_ROLES, INLINE_VALUE_KEYS, INLINE_CANDIDATE_KEYS, inlineDescription, inlinePolicyKey, validPasswordPolicy) => {
+const controllerModule = ((createGestureIntentRecorder, generatePhoneCandidate, describe, INLINE_ADDRESS_ROLES, INLINE_VALUE_KEYS, INLINE_CANDIDATE_KEYS, confirmMessageFor, inlinePolicyKey, validPasswordPolicy) => {
+
+
 
 
 
@@ -17372,15 +17713,8 @@ const LOAD_WAIT_MS = 5000;
 const LOAD_RETRY_MS = 500;
 const LOAD_MAX_RETRIES = 10;
 
-const CONFIRM_MESSAGES = Object.freeze({ en: 'Fill with dummy data?', ja: 'ダミーデータを入力しますか？' });
-
-function confirmMessageFor(language) {
-  const primary = typeof language === 'string' ? language.trim().toLowerCase().split(/[-_]/)[0] : '';
-  return Object.hasOwn(CONFIRM_MESSAGES, primary) ? CONFIRM_MESSAGES[primary] : CONFIRM_MESSAGES.en;
-}
-
 function createInlineController({ document, analyzer, generateCandidate, loadAddressCandidate,
-  readPolicy, subscribeSettings, language, gestureRecorder, confirmFill = message => document.defaultView.confirm(message), isTrusted = (event) => event?.isTrusted === true }) {
+  readPolicy, subscribeSettings, language, gestureRecorder, resolveConfirmMessage, confirmFill = message => document.defaultView.confirm(message), isTrusted = (event) => event?.isTrusted === true }) {
   const window = document.defaultView;
   const listeners = [];
   let started = false;
@@ -17539,7 +17873,7 @@ function createInlineController({ document, analyzer, generateCandidate, loadAdd
       inspected.entries.length === snapshot.entries.length &&
       inspected.entries.every((entry, index) => {
         const previous = snapshot.entries[index];
-        const description = inlineDescription(entry.el);
+        const description = describe(entry.el);
         return previous.el === entry.el && previous.role === entry.role &&
           description.target === snapshot.fields[index].target && description.label === snapshot.fields[index].label;
       }) && JSON.stringify(inspected.skipped || []) === JSON.stringify(snapshot.skipped);
@@ -17582,19 +17916,30 @@ function createInlineController({ document, analyzer, generateCandidate, loadAdd
         if (typeof address[key] === 'string') candidate[key] = address[key];
       }
     }
+    // Before the question: without a usable number a telephone field alone is nothing to ask about.
+    if (startingPolicy.fillTel && snapshot.entries.some(entry => entry.role === 'tel')) {
+      try { candidate.tel = await cancellableRead(() => generatePhoneCandidate()) ?? undefined; } catch {}
+      if (!operationCurrent(capturedRevision)) return;
+    }
     if (!await authorizeAction(capturedRevision)) return;
     if (!sameSnapshot()) { stop(); return; }
+    const options = { fillPassword: startingPolicy.fillPassword, fillTel: startingPolicy.fillTel };
     if (startingPolicy.mode === 'confirm') {
+      if (analyzer.countFillable(snapshot.entries, candidate, options) === 0) { stop(); return; }
+      let message = confirmMessageFor(language);
+      if (resolveConfirmMessage) {
+        const defaultMessage = message;
+        try {
+          const resolved = await cancellableRead(async options => resolveConfirmMessage({ language, defaultMessage, ...options }));
+          if (typeof resolved === 'string' && resolved) message = resolved;
+        } catch {}
+        if (!await authorizeAction(capturedRevision)) return;
+        if (!sameSnapshot()) { stop(); return; }
+      }
       let approved = false;
       confirmationShown = true;
-      try { approved = confirmFill(confirmMessageFor(language)) === true; } catch {}
+      try { approved = confirmFill(message) === true; } catch {}
       if (!approved) { stop(); return; }
-      if (!await authorizeAction(capturedRevision)) return;
-      if (!sameSnapshot()) { stop(); return; }
-    }
-    let phone = null;
-    if (startingPolicy.fillTel) {
-      try { phone = await cancellableRead(() => generatePhoneCandidate()); } catch {}
       if (!await authorizeAction(capturedRevision)) return;
       if (!sameSnapshot()) { stop(); return; }
     }
@@ -17602,9 +17947,7 @@ function createInlineController({ document, analyzer, generateCandidate, loadAdd
     consumed = true;
     filling = true;
     try {
-      const values = { ...candidate };
-      if (phone) values.tel = phone;
-      analyzer.fillScanned(document, values, { fillPassword: startingPolicy.fillPassword, fillTel: startingPolicy.fillTel });
+      analyzer.fillScanned(document, { ...candidate }, options);
     } catch {} finally {
       filling = false;
       stop();
@@ -17647,6 +17990,11 @@ function createInlineController({ document, analyzer, generateCandidate, loadAdd
     return target;
   }
 
+  function optedIn(entry) {
+    if (entry.role === 'tel') return startingPolicy.fillTel;
+    return !['newPassword', 'confirmPassword'].includes(entry.role) || startingPolicy.fillPassword;
+  }
+
   async function begin(focus = false) {
     if (stopped || consumed || phase !== 'idle' || !startingPolicy) return;
     if (focus && !focusedIntent()) return;
@@ -17661,7 +18009,7 @@ function createInlineController({ document, analyzer, generateCandidate, loadAdd
     const target = focus ? focusedIntent() : null;
     if (!documentAllowed() || (focus && !target)) return;
     const inspected = analyzer.inspectDocument(document);
-    if (!inspected.ok) { waitForLoadForm(); return; }
+    if (!inspected.ok || !inspected.entries.some(optedIn)) { waitForLoadForm(); return; }
     if (target && (!visibleControl(target, true) || !inspected.entries.some((entry) => entry.el === target))) return;
     if (!target && !inspected.entries.some((entry) => visibleControl(entry.el, true))) { waitForLoadForm(); return; }
     stopLoadWait();
@@ -17742,7 +18090,7 @@ function createInlineController({ document, analyzer, generateCandidate, loadAdd
   return { start, destroy: stop };
 }
 return Object.freeze({createInlineController, confirmMessageFor});
-})(gesture.createGestureIntentRecorder, phone.generatePhoneCandidate, inlineSupport.INLINE_ADDRESS_ROLES, inlineSupport.INLINE_VALUE_KEYS, inlineSupport.INLINE_CANDIDATE_KEYS, inlineSupport.inlineDescription, inlineSupport.inlinePolicyKey, inlineSupport.validPasswordPolicy);
+})(gesture.createGestureIntentRecorder, phone.generatePhoneCandidate, analyzerRoles.describe, inlineSupport.INLINE_ADDRESS_ROLES, inlineSupport.INLINE_VALUE_KEYS, inlineSupport.INLINE_CANDIDATE_KEYS, inlineSupport.confirmMessageFor, inlineSupport.inlinePolicyKey, inlineSupport.validPasswordPolicy);
 return Object.freeze({ analyzer, generateCandidate: generator.generateCandidate, generatePhoneCandidate: phone.generatePhoneCandidate, NAME_STYLES: generator.NAME_STYLES,
   createController: controllerModule.createInlineController });
 };
@@ -17753,7 +18101,7 @@ const PROTOCOL = 4;
 const ACTION_KEYS = ['protocol', 'type', 'action', 'args', 'documentEpoch'];
 const ARGUMENT_KEYS = ['nameStyle', 'fillPassword', 'fillTel'];
 const DENIAL_REASONS = ['site-excluded', 'settings-unavailable', 'stale-document', 'native-timeout', 'native-unavailable',
-  'native-invalid-settings', 'native-settings-absent', 'policy-changed'];
+  'native-invalid-settings', 'native-settings-absent', 'policy-changed', 'inactive-document'];
 
 const hasExactKeys = (message, keys) => !!message && typeof message === 'object' && !Array.isArray(message) &&
   Object.keys(message).length === keys.length && keys.every(key => Object.hasOwn(message, key));
@@ -17908,7 +18256,7 @@ async function installPage({ document, browserApi, isAllowedLocation, createSess
       const fillPassword = message.args.fillPassword === true && approved.policy.fillPassword === true;
       const fillTel = message.args.fillTel === true && approved.policy.fillTel === true;
       const values = {};
-      for (const key of ['family', 'given', 'fullName', 'familyKana', 'givenKana', 'fullKana', 'username', 'postalCode', 'prefecture', 'city', 'town']) {
+      for (const key of ['family', 'given', 'fullName', 'familyKana', 'givenKana', 'fullKana', 'username', 'birthday', 'postalCode', 'prefecture', 'city', 'town']) {
         if (typeof manualCandidate[key] === 'string') values[key] = manualCandidate[key];
       }
       if (fillPassword) values.password = manualCandidate.password;
@@ -17932,6 +18280,7 @@ async function installPage({ document, browserApi, isAllowedLocation, createSess
   session = createSession({ browserApi, location: new URL(document.location.href), onInvalidate: stop });
 
   async function initialize() {
+    if (!live || epoch !== null || document.visibilityState !== 'visible') return;
     const captured = ++startupRevision;
     cancelStartup();
     const capturedWork = workRevision;
@@ -17939,7 +18288,11 @@ async function installPage({ document, browserApi, isAllowedLocation, createSess
     try { initial = await authorizeOwned('scan', startupRequests); }
     catch { if (live && captured === startupRevision && capturedWork === workRevision) stop(); return; }
     if (!live || captured !== startupRevision || capturedWork !== workRevision) return;
-    if (!initial.ok) { stop(); return; }
+    if (!initial.ok) {
+      // A tab hidden mid-startup waits for the next visibilitychange; only a real denial is final.
+      if (initial.reason !== 'inactive-document' && document.visibilityState === 'visible') stop();
+      return;
+    }
     epoch = initial.documentEpoch;
     try {
       features = loadFeatures();
@@ -17960,7 +18313,8 @@ async function installPage({ document, browserApi, isAllowedLocation, createSess
     } catch { stop(); }
   }
 
-  void initialize();
+  if (document.visibilityState === 'visible') void initialize();
+  else resolveStartup(live ? { destroy: stop } : undefined);
   return startup;
 }
 

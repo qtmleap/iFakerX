@@ -133,7 +133,7 @@ test('preflight rejects missing corrupt and expired phone data even with rebuilt
       else {
         const payload = JSON.parse(data.payload);
         payload.asOf = '2020-01-01';
-        payload.expiresAt = '2020-01-31T15:00:00.000Z';
+        payload.expiresAt = '2020-03-30T15:00:00.000Z';
         data.payload = JSON.stringify(payload);
         data.sha256 = crypto.createHash('sha256').update(data.payload).digest('hex');
       }
@@ -143,8 +143,25 @@ test('preflight rejects missing corrupt and expired phone data even with rebuilt
       const builder = await import(pathToFileURL(path.join(root, 'extension/build.js')).href);
       await write(path.join(root, 'extension/inline.js'), builder.buildInlineScript());
     }
-    await assert.rejects(release.preflightRelease({ repositoryRoot: root }), mutation === 'missing' ? /resource|ENOENT/i : /phone/i, mutation);
+    const expected = { missing: /resource|ENOENT/i, expired: /Phone data expired on 2020-03-30T15:00:00\.000Z \(asOf 2020-01-01\); run "bun run update:phones && bun run build"/ }[mutation] || /phone/i;
+    await assert.rejects(release.preflightRelease({ repositoryRoot: root }), expected, mutation);
   }
+});
+
+test('preflight reports phone data freshness and flags the last fourteen days', async (context) => {
+  const root = await fixture(context);
+  const { asOf, expiresAt } = JSON.parse(await fs.readFile(path.join(root, 'data/phones/metadata.json')));
+  const day = 86_400_000;
+  const deadline = Date.parse(expiresAt);
+  for (const [now, daysRemaining, expiringSoon] of [[deadline - 15 * day, 15, false], [deadline - 14 * day - 1, 15, false],
+    [deadline - 14 * day, 14, true], [deadline - 1, 1, true]]) {
+    const report = await release.preflightRelease({ repositoryRoot: root, now });
+    assert.deepEqual(report.phoneData, { asOf, expiresAt, daysRemaining, expiringSoon });
+  }
+  await assert.rejects(release.preflightRelease({ repositoryRoot: root, now: deadline }),
+    { message: `Phone data expired on ${expiresAt} (asOf ${asOf}); run "bun run update:phones && bun run build"` });
+  await assert.rejects(release.preflightRelease({ repositoryRoot: root, now: Date.parse(`${asOf}T00:00:00+09:00`) - 1 }), /invalid or expired/);
+  assert.equal((await release.preflightRelease({ repositoryRoot: root })).phoneData.expiringSoon, false);
 });
 
 test('preflight requires the privacy artifact and valid opaque correctly sized PNG assets', async (context) => {

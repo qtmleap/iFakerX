@@ -4,10 +4,10 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { fingerprint, validateConfig } from './preflight.mjs';
 import { sha256 } from './preflight.mjs';
 import { patchDevelopmentSigning } from './development.mjs';
-import { hostLocaleFilesFor, hmeCompilationArguments, validateArtifactFlavor, validateCompileLog } from './artifact-flavor.mjs';
+import { hostLocaleFilesFor, hmeCompilationArguments, validateArtifactFlavor, validateCompileLog, compileModulesFor } from './artifact-flavor.mjs';
 import { stageKeyboard } from './keyboard-composition.mjs';
 import { validateKeyboardBuildSettings, validateKeyboardDevelopmentBundle } from './keyboard-bundle.mjs';
-import { KEYBOARD_BUNDLE_ID, validateKeyboardConfig, validateKeyboardManifest, same } from './keyboard-contract.mjs';
+import { KEYBOARD_BUNDLE_ID, KEYBOARD_TARGET, validateKeyboardConfig, validateKeyboardManifest, same } from './keyboard-contract.mjs';
 import { execute, runCommand, reportTo, checkFingerprint } from './release-io.mjs';
 
 const repositoryRoot = fileURLToPath(new URL('../../', import.meta.url));
@@ -98,7 +98,8 @@ export async function buildKeyboardDevelopment({ preparedDir, outputDir, signing
   const settings = await execute(run, 'xcodebuild', [...common, '-alltargets', '-sdk', 'iphoneos', '-showBuildSettings'], { logPath: path.join(outputDir, 'build-settings.log') });
   validateKeyboardBuildSettings(settings.stdout || '', { config, signing });
   const built = await execute(run, 'xcodebuild', [...common, '-scheme', config.appName, '-destination', `platform=iOS,id=${deviceId}`, '-derivedDataPath', derivedData, 'build'], { logPath: path.join(outputDir, 'build.log') });
-  validateCompileLog(`${built.stdout || ''}${built.stderr || ''}`, 'debug-hme');
+  // The command-line HME condition also reaches the keyboard target, so its compile commands are expected.
+  validateCompileLog(`${built.stdout || ''}${built.stderr || ''}`, 'debug-hme', { ...compileModulesFor(config.appName), additionalModules: [KEYBOARD_TARGET] });
   await checkFingerprint(copiedProject, finalProjectFingerprint);
   if (!same(await buildSourceHashes(), keyboardBuildSources)) throw new Error('Keyboard build implementation changed during build');
   const appPath = path.join(derivedData, 'Build/Products/Debug-iphoneos', `${config.appName}.app`);

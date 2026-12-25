@@ -2,6 +2,7 @@ import { randomInt } from './generator.js';
 
 const SHARD_PATH = /^data\/addresses-[0-9]{2}\.json$/;
 const POSTAL_CODE = /^[0-9]{7}$/;
+const MAX_CACHED_SHARDS = 12;
 
 let cachedIndex = null;
 const cachedShards = new Map();
@@ -54,6 +55,16 @@ async function readJson(url, fetchImpl) {
   return response.json();
 }
 
+// Map iteration order is insertion order, so re-inserting on every use keeps the least recently used shard first.
+async function loadShard(file, runtime, fetchImpl) {
+  const shard = cachedShards.get(file.path)
+    ?? validateShard(await readJson(runtime.getURL(file.path), fetchImpl), file);
+  cachedShards.delete(file.path);
+  cachedShards.set(file.path, shard);
+  if (cachedShards.size > MAX_CACHED_SHARDS) cachedShards.delete(cachedShards.keys().next().value);
+  return shard;
+}
+
 export async function loadAddressCandidate({
   crypto = globalThis.crypto,
   runtime = globalThis.browser?.runtime,
@@ -64,9 +75,6 @@ export async function loadAddressCandidate({
   }
   if (!cachedIndex) cachedIndex = validateIndex(await readJson(runtime.getURL('data/index.json'), fetchImpl));
   const { file, rowIndex } = selectFile(cachedIndex, randomInt(cachedIndex.total, crypto));
-  if (!cachedShards.has(file.path)) {
-    cachedShards.set(file.path, validateShard(await readJson(runtime.getURL(file.path), fetchImpl), file));
-  }
-  const [postalCode, city, town] = cachedShards.get(file.path).rows[rowIndex];
+  const [postalCode, city, town] = (await loadShard(file, runtime, fetchImpl)).rows[rowIndex];
   return { postalCode, prefecture: file.prefecture, city, town };
 }

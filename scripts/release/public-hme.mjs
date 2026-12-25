@@ -8,7 +8,7 @@ import { STANDALONE_APP_SOURCES } from './host-sources.mjs';
 
 const HME_INPUTS = ['build.mjs', 'project.mjs', 'selected-background.js', 'selected-page.js', 'selected-client.js',
   'authority.js', 'email-analyzer.js', 'registration-adapter.js',
-  'native/HmeStore.swift', 'native/HmeBridge.swift', 'native/HmeSettingsView.swift',
+  'native/HmeStore.swift', 'native/HmeBridge.swift', 'native/HmeSetupState.swift', 'native/HmeSettingsView.swift',
   ...HME_LOCALE_FILES.map(filename => 'locales/' + filename)];
 
 export async function publicSourceFingerprint(repositoryRoot) {

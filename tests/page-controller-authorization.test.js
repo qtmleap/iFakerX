@@ -57,9 +57,13 @@ test('denied, excluded, malformed, wrong-origin, epoch-less and stale first resp
   context.after(() => hidden.window.close());
   Object.defineProperty(hidden.window.document, 'visibilityState', { configurable: true, value: 'hidden' });
   let loads = 0;
-  await module.installPage({ document: hidden.window.document, browserApi: { runtime: { onMessage: messages() } }, isAllowedLocation, createSession: stubSession(),
+  let authorizations = 0;
+  const waiting = await module.installPage({ document: hidden.window.document, browserApi: { runtime: { onMessage: messages() } }, isAllowedLocation,
+    createSession: () => ({ ...stubSession()(), authorize: async () => { authorizations += 1; return good; } }),
     loadFeatures: () => { loads += 1; return features(); } });
-  assert.equal(loads, 0);
+  await settle();
+  assert.deepEqual([loads, authorizations], [0, 0]);
+  waiting.destroy();
 });
 
 test('an allowed first response loads features exactly once and registers one manual listener', async context => {

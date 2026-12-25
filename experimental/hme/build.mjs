@@ -15,6 +15,7 @@ function replaceOnce(source, anchor, replacement) {
   return source.replace(anchor, () => replacement);
 }
 
+// A map of names to entries shares one copy of every common dependency between them.
 function browserModule(entry, repositoryRoot) {
   const definitions = [], modules = new Map(), pending = new Set();
   const overrides = new Set(['extension/location-profile.js', 'release/location-profile.js']);
@@ -53,7 +54,8 @@ function browserModule(entry, repositoryRoot) {
     pending.delete(canonical);
     return identifier;
   }
-  const root = visit(entry);
+  const root = typeof entry === 'string' ? visit(entry) :
+    `Object.freeze({${Object.entries(entry).map(([name, filename]) => `${name}: ${visit(filename)}`).join(', ')}})`;
   return `(() => {\n${definitions.join('\n')}\nreturn ${root};\n})()`;
 }
 
@@ -68,23 +70,29 @@ export function buildHmeScripts({ profile = { kind: 'permission-scoped-https' },
     `const hmeRuntime = ${browserModule('experimental/hme/selected-background.js', repositoryRoot)};\nhmeRuntime.installHmeBackground({browserApi: globalThis.browser, installStandard: browserApi => background.installBackground({browserApi, profile: locationProfile.PROFILE})});`);
   const anchor = 'Promise.resolve(page.installPage({ document, browserApi: globalThis.browser, isAllowedLocation, createSession: session.createPageSession,\n  loadFeatures })).catch(() => {});';
   const inline = replaceOnce(buildInlineScript({ profile }), anchor,
-    `const hmePage = ${browserModule('experimental/hme/selected-page.js', repositoryRoot)};
-const hmeAnalyzer = ${buildHmeRegistrationInspector({ repositoryRoot })};
+    `const {hmePage, hmeAnalyzer} = ${browserModule({ hmePage: 'experimental/hme/selected-page.js', hmeAnalyzer: 'extension/analyzer.js' }, repositoryRoot)};
 const hmeController = (() => {
   try { return hmePage.installHmePage({document, browserApi: globalThis.browser, inspectRegistration: hmeAnalyzer.inspectRegistrationContext}); }
-  catch { return {captureRegistration: () => null, notifyStandardFill: () => {}}; }
+  catch { return {captureRegistration: () => null, notifyStandardFill: () => {}, prepareConfirm: ({defaultMessage}) => defaultMessage}; }
 })();
-const wrapHmeAnalyzer = analyzer => Object.freeze({...analyzer,
+const wrapHmeAnalyzer = (analyzer, fillSource = () => 'manual') => Object.freeze({...analyzer,
   ...(typeof analyzer.createAnalyzerSession === 'function' ? {createAnalyzerSession: () => wrapHmeAnalyzer(analyzer.createAnalyzerSession())} : {}),
   fillScanned: (...args) => {
     const captured = hmeController.captureRegistration();
     const result = analyzer.fillScanned(...args);
-    hmeController.notifyStandardFill(captured, result);
+    hmeController.notifyStandardFill(captured, result, {source: fillSource()});
     return result;
   }
 });
 Promise.resolve(page.installPage({ document, browserApi: globalThis.browser, isAllowedLocation, createSession: session.createPageSession,
-  loadFeatures: () => { const features = loadFeatures(); return {...features, analyzer: wrapHmeAnalyzer(features.analyzer)}; } })).catch(() => {});`);
+  loadFeatures: () => {
+    const features = loadFeatures();
+    return {...features, analyzer: wrapHmeAnalyzer(features.analyzer), createController: options => {
+      let confirmAsked = false;
+      return features.createController({...options, analyzer: wrapHmeAnalyzer(features.analyzer, () => confirmAsked ? 'confirmed' : 'automatic'),
+        resolveConfirmMessage: details => { confirmAsked = true; return hmeController.prepareConfirm(details); }});
+    }};
+  } })).catch(() => {});`);
   return { inline, background };
 }
 
@@ -92,7 +100,7 @@ export async function composeHmeHostSource({ standardSource, target, repositoryR
   if (!['debug-hme', 'public-hme'].includes(artifactFlavor)) throw new Error('Unsupported HME artifact flavor');
   if (!['app', 'extension'].includes(target)) throw new Error('Unsupported HME assembly target');
   config ||= JSON.parse(await fs.readFile(path.join(repositoryRoot, 'release/config.json'), 'utf8'));
-  const files = ['HmeStore.swift', 'HmeBridge.swift', ...(target === 'app' ? ['HmeSettingsView.swift'] : [])];
+  const files = ['HmeStore.swift', 'HmeBridge.swift', ...(target === 'app' ? ['HmeSetupState.swift', 'HmeSettingsView.swift'] : [])];
   const addition = (await Promise.all(files.map(file => fs.readFile(path.join(repositoryRoot, 'experimental/hme/native', file), 'utf8')))).join('\n')
     .replaceAll('__APP_GROUP_IDENTIFIER__', `group.${config.bundleId}`);
   let result = standardSource;

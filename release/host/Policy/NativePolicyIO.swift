@@ -17,7 +17,7 @@ struct NativePolicySystemIO: NativePolicyFileIO {
     init() {}
 
     func read(_ url: URL) throws -> Data? {
-        let descriptor = open(url.path, O_RDONLY | O_CLOEXEC)
+        let descriptor = open(url.path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW)
         if descriptor < 0 {
             if errno == ENOENT { return nil }
             throw NativePolicyIOFailure()
@@ -36,10 +36,15 @@ struct NativePolicySystemIO: NativePolicyFileIO {
 
     func writeAtomically(_ data: Data, to url: URL) throws {
         let temporary = url.deletingLastPathComponent().appendingPathComponent(".tmp-" + UUID().uuidString)
-        let descriptor = open(temporary.path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
+        let descriptor = open(temporary.path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0o600)
         guard descriptor >= 0 else { throw NativePolicyIOFailure() }
         var succeeded = false
         defer { if !succeeded { unlink(temporary.path) } }
+        #if os(iOS)
+        // Best effort: this is already the default class for app group files, and the rename keeps it.
+        try? FileManager.default.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
+                                               ofItemAtPath: temporary.path)
+        #endif
         var offset = 0
         let total = data.count
         while offset < total {
@@ -57,6 +62,15 @@ struct NativePolicySystemIO: NativePolicyFileIO {
         guard close(descriptor) == 0 else { throw NativePolicyIOFailure() }
         guard rename(temporary.path, url.path) == 0 else { throw NativePolicyIOFailure() }
         succeeded = true
+        try synchronizeDirectory(url.deletingLastPathComponent())
+    }
+
+    /// The rename is durable only once the directory entry itself reaches storage.
+    private func synchronizeDirectory(_ directory: URL) throws {
+        let descriptor = open(directory.path, O_RDONLY | O_CLOEXEC)
+        guard descriptor >= 0 else { throw NativePolicyIOFailure() }
+        defer { close(descriptor) }
+        guard fsync(descriptor) == 0 else { throw NativePolicyIOFailure() }
     }
 
     func remove(_ url: URL) throws {

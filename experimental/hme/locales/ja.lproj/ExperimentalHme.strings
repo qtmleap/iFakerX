@@ -18,3 +18,9 @@
 "hme-no-addresses" = "アドレス未選択";
 "hme-catalog-error" = "アドレスを読み込めません。";
 "hme-invalid-address" = "「メールを非公開」で@icloud.comアドレスを選んでください。";
+"hme-avoid-personal-email" = "個人用のApple Accountのメールアドレスは選ばないでください。";
+"hme-candidate-warning" = "個人用のApple Accountではなく、「メールを非公開」のアドレスか確認してください。ホワイトリスト以外の対応サイトで共通して使用します。";
+"hme-choose-again" = "選び直す";
+"hme-confirm-title" = "このアドレスを登録に使いますか？";
+"hme-confirm-message" = "個人用のApple Accountのメールアドレスの場合は、キャンセルして選び直してください。";
+"hme-confirm-use" = "このアドレスを使用";

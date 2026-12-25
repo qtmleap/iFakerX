@@ -1,4 +1,4 @@
-import { autocompleteTokens, hiddenReason, ineligibleReason, labelTexts, resolveRole, textKey } from './analyzer-roles.js';
+import { autocompleteTokens, controlIneligibleReason, hiddenReason, ineligibleReason, labelTexts, resolveRole, textKey } from './analyzer-roles.js';
 import { controlFits, hintConstraint } from './analyzer-values.js';
 
 export function passwordSignals(form) {
@@ -57,7 +57,9 @@ function formActions(form) {
 }
 
 function formActionPath(form) {
-  try { return new URL(form.action, form.ownerDocument.location.href).pathname; } catch { return ''; }
+  // form.action would be the control in a form containing <input name="action">.
+  const action = form.getAttribute('action') || '';
+  try { return new URL(action, action ? form.ownerDocument.baseURI : form.ownerDocument.location.href).pathname; } catch { return ''; }
 }
 
 function confirmationPassword(control) {
@@ -86,7 +88,8 @@ function adjacentHint(control) {
 function formContext(form, forms, doc) {
   const signals = passwordSignals(form);
   const controls = [...form.elements].filter((control) => ['input', 'select', 'textarea'].includes(control.localName));
-  const visible = controls.filter((control) => !ineligibleReason(control));
+  const reasons = new Map(controls.map((control) => [control, controlIneligibleReason(control)]));
+  const visible = controls.filter((control) => !reasons.get(control));
   const usernames = visible.filter((control) => controlFits(control, 'username') && resolveRole(control).role === 'username');
   const emails = visible.filter((control) => control.type === 'email' || autocompleteTokens(control)?.includes('email') ||
     labelTexts(control).some((text) => /^(?:email(?: address)?|メールアドレス)(?:[ (（]|$)/i.test(String(text).trim())));
@@ -128,7 +131,7 @@ function formContext(form, forms, doc) {
   const key = JSON.stringify({ title, pathname, actionPath, headings, positiveHeadings, actions, registrationActions, continuationActions,
     explicit: signals.fresh.length > 0,
     controls: controls.map((control, index) => [control.localName, control.type, control.id, control.name,
-      control.getAttribute('autocomplete'), labelTexts(control).map(semanticText), ineligibleReason(control),
+      control.getAttribute('autocomplete'), labelTexts(control).map(semanticText), reasons.get(control),
       control.type === 'password' || resolveRole(control).role === 'birthday' ? [control.getAttribute('minlength'), control.getAttribute('maxlength'), control.getAttribute('pattern'), control.getAttribute('passwordrules')] : null,
       hints[index].text]), generationOptions });
   return { form, negative, candidate: !negative && (signals.fresh.length > 0 || semantic),

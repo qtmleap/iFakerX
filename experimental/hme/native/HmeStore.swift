@@ -130,7 +130,10 @@ func hmeIsOne(_ value: Any?) -> Bool {
 final class NativeHmeStore {
     private let directory: URL?
     private let io: HmeFileIO
-    init(directory: URL?, io: HmeFileIO = HmeSystemIO()) { self.directory = directory; self.io = io }
+    private let waitForLock: () -> Void
+    init(directory: URL?, io: HmeFileIO = HmeSystemIO(), waitForLock: @escaping () -> Void = { usleep(15000) }) {
+        self.directory = directory; self.io = io; self.waitForLock = waitForLock
+    }
 
     static func appGroup() -> NativeHmeStore {
         let identifier = "__APP_GROUP_IDENTIFIER__"
@@ -144,7 +147,13 @@ final class NativeHmeStore {
         let descriptor = open(directory.appendingPathComponent("hme-" + name + ".lock").path, O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0o600)
         guard descriptor >= 0 else { throw unavailable }
         defer { close(descriptor) }
-        guard flock(descriptor, LOCK_EX | LOCK_NB) == 0 else { throw unavailable }
+        var attempts = 1
+        while flock(descriptor, LOCK_EX | LOCK_NB) != 0 {
+            if errno == EINTR { continue }
+            guard errno == EWOULDBLOCK, attempts < 4 else { throw unavailable }
+            attempts += 1
+            waitForLock()
+        }
         defer { flock(descriptor, LOCK_UN) }
         return try action(directory)
     }

@@ -114,6 +114,9 @@
 "add" = "追加";
 "error-native-unavailable" = "共有設定を読み書きできません。入力補助は停止します。";
 "error-native-invalid-settings" = "設定が不正です。URL・重複・件数を確認してください。";
+"error-invalid-origin" = "公開サイトの正しいHTTPS URLを入力してください。";
+"error-duplicate-origin" = "このサイトは追加済みです。";
+"error-site-limit" = "追加できるサイトは100件までです。";
 "error-native-unsupported" = "この設定形式は未対応です。入力補助は停止します。";
 "error-native-invalid-request" = "設定の要求が不正です。";
 "error-native-profile-unavailable" = "移行元のSafariプロファイルを確認できません。";

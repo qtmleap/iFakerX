@@ -7,7 +7,7 @@ import { execute } from './release-io.mjs';
 export const KEYBOARD_TARGET = 'iFakerXKeyboard';
 export const KEYBOARD_BUNDLE_ID = 'jp.qleap.ifakerx.Keyboard';
 export const KEYBOARD_PRIVACY_SHA256 = '921b1a56bddd02cdaa565dacd69133f9070aeae0679383dd3490e713dc2e4442';
-export const KEYBOARD_SOURCES = Object.freeze(['ProfileDataset.swift', 'AliasSelection.swift', 'KeyboardEnvironment.swift', 'KeyboardViewController.swift']);
+export const KEYBOARD_SOURCES = Object.freeze(['ProfileDataset.swift', 'AliasSelection.swift', 'KeyboardAliasPresenter.swift', 'KeyboardEnvironment.swift', 'KeyboardViewController.swift']);
 export const KEYBOARD_DATA_FILES = Object.freeze(['KeyboardData/names.json', 'KeyboardData/index.json',
   ...Array.from({ length: 47 }, (_, index) => `KeyboardData/data/addresses-${String(index + 1).padStart(2, '0')}.json`)].sort());
 export const KEYBOARD_LOCALES = Object.freeze(['en.lproj/Localizable.strings', 'ja.lproj/Localizable.strings']);

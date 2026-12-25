@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync, lstatSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync, lstatSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,7 +11,7 @@ import { SCENARIOS, DEFAULT_URL, DEFAULT_VALUES } from '../tests/fixtures/regist
 import { buildRegistrationDemo } from './build-registration-demo.mjs';
 import { buildNativeRegistrationChecks } from './build-native-registration-checks.mjs';
 
-const root = mkdtempSync(join(tmpdir(), 'native-checks-'));
+const root = mkdtempSync(join(realpathSync(tmpdir()), 'native-checks-'));
 const base = join(root, 'base');
 const out = join(root, 'out');
 const script = fileURLToPath(new URL('./build-native-registration-checks.mjs', import.meta.url));

@@ -91,7 +91,7 @@ When generating a new LAN profile directory, create a fresh packager project wit
 | --- | --- | --- |
 | Names | User-supplied fictional-name files: `given_names.csv`, `surnames.csv`, `ifakerx_surnames.json`. Selected pools: 5,000 surnames, 5,000 male names, 5,000 female names and 1,000 neutral names. | Originals: `data/names/source/`. Counts, normalization and SHA-256: `data/names/metadata.json`. No separate data license was supplied; fictional names can coincidentally match real people. See [name data](docs/name-data-research.md). |
 | Postal codes and addresses | [Japan Post's nationwide UTF-8 postal-code data](https://www.post.japanpost.jp/service/search/zipcode/download/utf-zip.html). Bundled as 115,909 filtered rows across 47 prefectures, keeping postal code, prefecture, city and town together. These are real localities, not guaranteed fictional addresses; house numbers are not generated. | Source, processing, [redistribution terms](https://www.post.japanpost.jp/service/search/zipcode/download/utf-readme.html) and hashes: `extension/data/index.json`. See [address data](docs/address-data.md). |
-| Optional telephone numbers | [MIC telecommunications number allocation data](https://www.soumu.go.jp/main_sosiki/joho_tsusin/top/tel_number/number_shitei.html), limited to explicitly unassigned 070 prefixes. The bundled snapshot has 32 prefixes, with an index reference date of 2026-10-01. | Sources, hashes and expiry: `data/phones/metadata.json`. Unassigned does not mean permanently reserved or guaranteed unused. Expired, future-dated or unverifiable data stops telephone input. See [phone data](docs/phone-data.md). |
+| Optional telephone numbers | [MIC telecommunications number allocation data](https://www.soumu.go.jp/main_sosiki/joho_tsusin/top/tel_number/number_shitei.html), limited to explicitly unassigned 070 prefixes. The bundled snapshot has 32 prefixes, with an index reference date of 2026-12-01; it expires 90 days after that date. | Sources, hashes and expiry: `data/phones/metadata.json`. Unassigned does not mean permanently reserved or guaranteed unused. Expired, future-dated or unverifiable data stops telephone input. See [phone data](docs/phone-data.md). |
 
 Birthdays and passwords use local generation rules, not external personal records. Birthday dates use the demo range described above. All dictionaries are bundled; filling a form does not contact the data providers. Data refresh is a developer operation, shipped through app updates.
 
@@ -120,7 +120,7 @@ Node tests cover the extension, fixture, corpus and LAN boundary; Python tests c
 
 ## Beta preparation
 
-See [TestFlight readiness](docs/testflight-readiness.md), `release/config.json` and `scripts/release/` for the permission-scoped HTTPS Release packaging path (minimum iOS/iPadOS16.4). It excludes the LAN debug profile and development tooling and does not upload or invite testers. App Store Connect identity/metadata, final native verification and publisher declarations remain separate gates.
+See [TestFlight readiness](docs/testflight-readiness.md), `release/config.json` and `scripts/release/` for the permission-scoped HTTPS Release packaging path (version 1.0.0, build 12; minimum iOS/iPadOS16.4). It excludes the LAN debug profile and development tooling and does not upload or invite testers. App Store Connect identity/metadata, final native verification and publisher declarations remain separate gates.
 
 ## Development keyboard
 

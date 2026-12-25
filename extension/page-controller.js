@@ -5,7 +5,7 @@ const PROTOCOL = 4;
 const ACTION_KEYS = ['protocol', 'type', 'action', 'args', 'documentEpoch'];
 const ARGUMENT_KEYS = ['nameStyle', 'fillPassword', 'fillTel'];
 const DENIAL_REASONS = ['site-excluded', 'settings-unavailable', 'stale-document', 'native-timeout', 'native-unavailable',
-  'native-invalid-settings', 'native-settings-absent', 'policy-changed'];
+  'native-invalid-settings', 'native-settings-absent', 'policy-changed', 'inactive-document'];
 
 const hasExactKeys = (message, keys) => !!message && typeof message === 'object' && !Array.isArray(message) &&
   Object.keys(message).length === keys.length && keys.every(key => Object.hasOwn(message, key));
@@ -160,7 +160,7 @@ export async function installPage({ document, browserApi, isAllowedLocation, cre
       const fillPassword = message.args.fillPassword === true && approved.policy.fillPassword === true;
       const fillTel = message.args.fillTel === true && approved.policy.fillTel === true;
       const values = {};
-      for (const key of ['family', 'given', 'fullName', 'familyKana', 'givenKana', 'fullKana', 'username', 'postalCode', 'prefecture', 'city', 'town']) {
+      for (const key of ['family', 'given', 'fullName', 'familyKana', 'givenKana', 'fullKana', 'username', 'birthday', 'postalCode', 'prefecture', 'city', 'town']) {
         if (typeof manualCandidate[key] === 'string') values[key] = manualCandidate[key];
       }
       if (fillPassword) values.password = manualCandidate.password;
@@ -184,6 +184,7 @@ export async function installPage({ document, browserApi, isAllowedLocation, cre
   session = createSession({ browserApi, location: new URL(document.location.href), onInvalidate: stop });
 
   async function initialize() {
+    if (!live || epoch !== null || document.visibilityState !== 'visible') return;
     const captured = ++startupRevision;
     cancelStartup();
     const capturedWork = workRevision;
@@ -191,7 +192,11 @@ export async function installPage({ document, browserApi, isAllowedLocation, cre
     try { initial = await authorizeOwned('scan', startupRequests); }
     catch { if (live && captured === startupRevision && capturedWork === workRevision) stop(); return; }
     if (!live || captured !== startupRevision || capturedWork !== workRevision) return;
-    if (!initial.ok) { stop(); return; }
+    if (!initial.ok) {
+      // A tab hidden mid-startup waits for the next visibilitychange; only a real denial is final.
+      if (initial.reason !== 'inactive-document' && document.visibilityState === 'visible') stop();
+      return;
+    }
     epoch = initial.documentEpoch;
     try {
       features = loadFeatures();
@@ -212,6 +217,7 @@ export async function installPage({ document, browserApi, isAllowedLocation, cre
     } catch { stop(); }
   }
 
-  void initialize();
+  if (document.visibilityState === 'visible') void initialize();
+  else resolveStartup(live ? { destroy: stop } : undefined);
   return startup;
 }

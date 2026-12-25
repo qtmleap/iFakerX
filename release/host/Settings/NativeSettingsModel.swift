@@ -7,7 +7,10 @@ final class NativeSettingsModel: ObservableObject {
     static let selectableTriggers = ["load", "focus"]
     @Published private(set) var snapshot: NativePolicySnapshot?
     @Published private(set) var pending: NativeMigrationCandidate?
+    /// A store or read failure. It stops editing until the settings are reloaded.
     @Published private(set) var errorCode: String?
+    /// A rejected entry in an editor. The loaded settings stay valid and editable.
+    @Published private(set) var inputErrorCode: String?
     @Published private(set) var reloadNeeded = false
     @Published private(set) var isMissing = false
     @Published private(set) var cleanupNeeded = false
@@ -20,6 +23,7 @@ final class NativeSettingsModel: ObservableObject {
 
     func reload() {
         errorCode = nil
+        inputErrorCode = nil
         isMissing = false
         snapshot = nil
         pending = nil
@@ -52,18 +56,19 @@ final class NativeSettingsModel: ObservableObject {
         } catch { setError(error); return false }
     }
 
+    func clearInputError() { inputErrorCode = nil }
+
+    private func rejectInput(_ code: String) -> Bool { inputErrorCode = code; return false }
 
     @discardableResult
     func addExcluded(_ input: String, expectedRevision: String?) -> Bool {
+        inputErrorCode = nil
         guard var policy = snapshot?.policy else { errorCode = "native-settings-absent"; return false }
-        do {
-            let origin = try NativeOrigin.normalize(input)
-            guard !policy.excludedOrigins.contains(origin), policy.excludedOrigins.count < 100 else {
-                errorCode = "native-invalid-settings"; return false
-            }
-            policy.excludedOrigins.append(origin)
-            return save(policy, expectedRevision: expectedRevision)
-        } catch { setError(error); return false }
+        guard let origin = try? NativeOrigin.normalize(input) else { return rejectInput("invalid-origin") }
+        guard !policy.excludedOrigins.contains(origin) else { return rejectInput("duplicate-origin") }
+        guard policy.excludedOrigins.count < 100 else { return rejectInput("site-limit") }
+        policy.excludedOrigins.append(origin)
+        return save(policy, expectedRevision: expectedRevision)
     }
 
     @discardableResult
@@ -75,25 +80,23 @@ final class NativeSettingsModel: ObservableObject {
 
     @discardableResult
     func saveSite(_ site: NativeSiteOverride, originalOrigin: String?, expectedRevision: String?) -> Bool {
+        inputErrorCode = nil
         guard var policy = snapshot?.policy else { errorCode = "native-settings-absent"; return false }
-        guard Self.selectableTriggers.contains(site.trigger), site.passwordPolicy?.isValid ?? true else { errorCode = "native-invalid-settings"; return false }
-        do {
-            var normalized = site
-            normalized.origin = try NativeOrigin.normalize(site.origin)
-            guard !policy.siteOverrides.contains(where: { $0.origin == normalized.origin && $0.origin != originalOrigin }) else {
-                errorCode = "native-invalid-settings"; return false
+        guard Self.selectableTriggers.contains(site.trigger), site.passwordPolicy?.isValid ?? true else { return rejectInput("native-invalid-settings") }
+        guard let origin = try? NativeOrigin.normalize(site.origin) else { return rejectInput("invalid-origin") }
+        var normalized = site
+        normalized.origin = origin
+        guard !policy.siteOverrides.contains(where: { $0.origin == origin && $0.origin != originalOrigin }) else { return rejectInput("duplicate-origin") }
+        if let originalOrigin {
+            guard let index = policy.siteOverrides.firstIndex(where: { $0.origin == originalOrigin }) else {
+                errorCode = "stale-settings"; return false
             }
-            if let originalOrigin {
-                guard let index = policy.siteOverrides.firstIndex(where: { $0.origin == originalOrigin }) else {
-                    errorCode = "stale-settings"; return false
-                }
-                policy.siteOverrides[index] = normalized
-            } else {
-                guard policy.siteOverrides.count < 100 else { errorCode = "native-invalid-settings"; return false }
-                policy.siteOverrides.append(normalized)
-            }
-            return save(policy, expectedRevision: expectedRevision)
-        } catch { setError(error); return false }
+            policy.siteOverrides[index] = normalized
+        } else {
+            guard policy.siteOverrides.count < 100 else { return rejectInput("site-limit") }
+            policy.siteOverrides.append(normalized)
+        }
+        return save(policy, expectedRevision: expectedRevision)
     }
 
     @discardableResult

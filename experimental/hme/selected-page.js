@@ -5,13 +5,30 @@ import { validSelectedAlias } from './selected-client.js';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const exact = (value, keys) => value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
 const BINDING = ['documentEpoch', 'revision', 'policyRevision', 'catalogRevision'];
+// Never include the address itself: the page can hook window.confirm and would read it before consent.
+const DISCLOSURES = Object.freeze({ en: 'Fill with dummy data and your selected anonymous email address?',
+  ja: 'ダミーデータと選択済みの匿名メールアドレスを入力しますか？' });
+
+function disclosureFor(language) {
+  const primary = typeof language === 'string' ? language.trim().toLowerCase().split(/[-_]/)[0] : '';
+  return Object.hasOwn(DISCLOSURES, primary) ? DISCLOSURES[primary] : DISCLOSURES.en;
+}
+
+function settledOrAborted(promise, signal) {
+  if (!signal) return promise;
+  return new Promise(resolve => {
+    const finish = () => { signal.removeEventListener('abort', finish); resolve(); };
+    signal.addEventListener('abort', finish);
+    promise.then(finish, finish);
+  });
+}
 
 export function installHmePage({ document, browserApi, inspectRegistration }) {
   const window = document.defaultView;
   const registration = createRegistrationAdapter({ document, inspectRegistration });
   let live = !!window && window.top === window && document.location.protocol === 'https:';
-  let port, pending, binding, emailSession, fillResult;
-  let sequence = 0, generation = 0, waiting = false, started = false;
+  let port, pending, binding, emailSession, fillResult, eligibility;
+  let sequence = 0, generation = 0, waiting = false, started = false, confirmDisclosed = false;
   const visible = () => live && document.visibilityState === 'visible';
   const closePort = () => {
     const previous = port;
@@ -48,14 +65,19 @@ export function installHmePage({ document, browserApi, inspectRegistration }) {
     if (!visible() || !waiting || started || !binding || pending) return;
     started = true;
     const captured = generation;
-    emailSession = createEmailSession({ document, inspectRegistration: registration.inspect, withOwnEvent: registration.withOwnEvent });
-    const session = emailSession;
-    const scan = session.scan();
-    if (!scan.ok) { session.destroy(); emailSession = undefined; return; }
-    const response = await request('selected-fill');
-    if (visible() && generation === captured && session === emailSession && response.ok) fillResult = Object.freeze(session.fill(response.alias, scan));
-    session.destroy();
-    if (emailSession === session) emailSession = undefined;
+    let session;
+    try {
+      session = createEmailSession({ document, inspectRegistration: registration.inspect, withOwnEvent: registration.withOwnEvent });
+      emailSession = session;
+      const scan = session.scan();
+      if (!scan.ok) return;
+      const response = await request('selected-fill');
+      if (visible() && generation === captured && session === emailSession && response.ok) fillResult = Object.freeze(session.fill(response.alias, scan));
+    } finally {
+      session?.destroy();
+      if (emailSession === session) emailSession = undefined;
+      registration.clear();
+    }
   }
   async function initialize() {
     if (!visible()) return;
@@ -72,12 +94,25 @@ export function installHmePage({ document, browserApi, inspectRegistration }) {
         void tryFill();
       }
     } catch { closePort(); }
+    if (captured === generation && !binding) registration.clear();
+  }
+  function connect() {
+    const current = initialize().finally(() => { if (eligibility === current) eligibility = undefined; });
+    eligibility = current;
+  }
+  async function prepareConfirm({ language, defaultMessage, signal } = {}) {
+    confirmDisclosed = false;
+    if (!registration.capture()) return defaultMessage;
+    if (eligibility) await settledOrAborted(eligibility, signal);
+    if (!visible() || signal?.aborted || !binding || !registration.capture()) return defaultMessage;
+    confirmDisclosed = true;
+    return disclosureFor(language);
   }
   function visibility() {
-    generation++; waiting = false; started = false;
+    generation++; waiting = false; started = false; confirmDisclosed = false;
     emailSession?.destroy(); emailSession = undefined;
     registration.clear(); closePort();
-    if (visible()) void initialize();
+    if (visible()) connect();
   }
   function destroy() {
     if (!live) return;
@@ -90,12 +125,15 @@ export function installHmePage({ document, browserApi, inspectRegistration }) {
   if (live) {
     window.addEventListener('pagehide', destroy);
     document.addEventListener('visibilitychange', visibility);
-    void initialize();
+    connect();
   }
   return Object.freeze({
     captureRegistration: registration.capture,
-    notifyStandardFill: (captured, result) => {
-      if (!live || started || !registration.commit(captured, result)) return;
+    prepareConfirm,
+    notifyStandardFill: (captured, result, { source } = {}) => {
+      // Only automatic fills and disclosed confirmations carry consent. Manual or unknown sources never add the address.
+      if (source !== 'automatic' && !(source === 'confirmed' && confirmDisclosed)) return;
+      if (!live || started || !binding && !eligibility || !registration.commit(captured, result)) return;
       waiting = true;
       queueMicrotask(() => { void tryFill(); });
     },

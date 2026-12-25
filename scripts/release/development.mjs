@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { fingerprint, validateConfig } from './preflight.mjs';
 import { runCommand, validateNativeBundle } from './release.mjs';
-import { validateArtifactFlavor, hostLocaleFilesFor, hmeCompilationArguments, validateBuildSettingsOutput, validateCompileLog } from './artifact-flavor.mjs';
+import { validateArtifactFlavor, hostLocaleFilesFor, hmeCompilationArguments, validateBuildSettingsOutput, validateCompileLog, compileModulesFor } from './artifact-flavor.mjs';
 import { validateKeyboardManifest, validateKeyboardEntitlements, keyboardBundleEntries } from './keyboard-contract.mjs';
 
 const DEVELOPMENT_FLAVORS = ['standard', 'debug-hme'];
@@ -145,7 +145,7 @@ export async function buildDevelopment({ preparedDir, outputDir, signingPath, de
     validateBuildSettingsOutput(`${settings.stdout || ''}`, { appName: config.appName, flavor });
   }
   const built = await execute(run, 'xcodebuild', [...common, 'build'], { logPath: path.join(outputDir, 'build.log') });
-  validateCompileLog(`${built.stdout || ''}${built.stderr || ''}`, flavor);
+  validateCompileLog(`${built.stdout || ''}${built.stderr || ''}`, flavor, compileModulesFor(config.appName));
   const appPath = path.join(derivedData, 'Build/Products/Debug-iphoneos', `${config.appName}.app`);
   await validateDevelopmentBundle({ appPath, report, signing, deviceId, logDir: outputDir, run });
   const result = { ...report, phase: 'development-verified', deviceId, appPath, signing, installed: false, upload: 'not-run' };

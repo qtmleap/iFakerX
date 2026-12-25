@@ -273,10 +273,12 @@ export function createSiteAuthority({ browserApi, profile = PROFILE, loadAddress
 
   async function getAddress(context) {
     const initial = await authorize(context, 'generate');
-    if (!initial.ok) throw new Error('site-not-allowed');
+    if (!initial.ok) throw Object.assign(new Error('site-not-allowed'), { reason: initial.reason });
     const result = await loadAddressCandidate();
     const final = await authorize(context, 'generate');
-    if (!final.ok || final.revision !== initial.revision || final.documentEpoch !== initial.documentEpoch) throw new Error('stale');
+    if (!final.ok || final.revision !== initial.revision || final.documentEpoch !== initial.documentEpoch) {
+      throw Object.assign(new Error('stale'), { reason: final.reason });
+    }
     if (!/^[0-9]{7}$/.test(result?.postalCode) || ['prefecture', 'city', 'town'].some(key => typeof result[key] !== 'string' || !result[key] || result[key].length > 150)) throw new Error('invalid-address');
     return { postalCode: result.postalCode, prefecture: result.prefecture, city: result.city, town: result.town };
   }

@@ -65,11 +65,13 @@ export function generateFormPassword(source, inputPolicy, constraints) {
     if (!allowed) return null;
     groups.push(intersectCharacters(allowed, Object.values(PASSWORD_CHARACTERS).join('')) || allowed.replaceAll(' ', '') || allowed);
   }
-  const requirements = [...new Set(groups)];
+  // Narrow classes first: their character often covers a wider class too, which keeps short maximum lengths satisfiable.
+  const requirements = [...new Set(groups)].sort((left, right) => left.length - right.length);
   const alphabet = uniqueCharacters(requirements.join(''));
   if (alphabet.length < 2 || [...alphabet].some(character => !PRINTABLE_ASCII.includes(character))) return null;
   const pick = choices => choices[randomInt(choices.length, source)];
   const characters = [];
+  // A pick is only added when no earlier one belongs to its class, so these are all different and never form a run.
   for (const group of requirements) if (!characters.some(character => group.includes(character))) characters.push(pick(group));
   if (characters.length > length) return null;
   while (characters.length < length) {

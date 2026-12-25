@@ -12,6 +12,7 @@ struct ProfileDataset {
         struct Item: Decodable {
             let path: String
             let prefecture: String
+            let count: Int
         }
         let files: [Item]
     }
@@ -24,7 +25,7 @@ struct ProfileDataset {
     private enum DatasetFailure: Error { case invalid }
     private let directory: URL
     private let families: [String]
-    private let givenGroups: [[String]]
+    private let givenNames: [String]
     private let files: [AddressIndex.Item]
 
     init(directory: URL) throws {
@@ -33,21 +34,22 @@ struct ProfileDataset {
         let names = try decoder.decode([String: [[String]]].self,
                                        from: Data(contentsOf: directory.appendingPathComponent("names.json")))
         families = names["family", default: []].compactMap { $0.first }.filter { !$0.isEmpty }
-        givenGroups = ["male", "female", "neutral"].map { group in
+        // One flat pool, so every entry is equally likely however small its group is.
+        givenNames = ["male", "female", "neutral"].flatMap { group in
             names[group, default: []].compactMap { $0.first }.filter { !$0.isEmpty }
-        }.filter { !$0.isEmpty }
+        }
         files = try decoder.decode(AddressIndex.self,
                                    from: Data(contentsOf: directory.appendingPathComponent("index.json"))).files
-        guard !families.isEmpty, !givenGroups.isEmpty, !files.isEmpty,
+        guard !families.isEmpty, !givenNames.isEmpty, !files.isEmpty,
               files.allSatisfy({ $0.path.range(of: "^data/addresses-[0-9]{2}\\.json$", options: .regularExpression) != nil
-                  && !$0.prefecture.isEmpty }) else { throw DatasetFailure.invalid }
+                  && !$0.prefecture.isEmpty && (1...1_000_000).contains($0.count) }) else { throw DatasetFailure.invalid }
     }
 
     private func addressFile(at index: Int) throws -> AddressFile {
         guard files.indices.contains(index) else { throw DatasetFailure.invalid }
         let file = try JSONDecoder().decode(AddressFile.self,
                                             from: Data(contentsOf: directory.appendingPathComponent(files[index].path)))
-        guard file.prefecture == files[index].prefecture, !file.rows.isEmpty else { throw DatasetFailure.invalid }
+        guard file.prefecture == files[index].prefecture, file.rows.count == files[index].count else { throw DatasetFailure.invalid }
         return file
     }
 
@@ -59,18 +61,36 @@ struct ProfileDataset {
                                 townAddress: prefecture + row[1] + row[2])
     }
 
-    func generate(prefectureIndex: Int? = nil, rowIndex: Int? = nil) throws -> GeneratedProfile {
-        let file = try addressFile(at: prefectureIndex ?? Int.random(in: files.indices))
-        let chosenRow = rowIndex ?? Int.random(in: file.rows.indices)
-        guard file.rows.indices.contains(chosenRow), let family = families.randomElement(),
-              let group = givenGroups.randomElement(), let given = group.randomElement() else { throw DatasetFailure.invalid }
-        return try profile(row: file.rows[chosenRow], prefecture: file.prefecture, name: family + " " + given)
+    /// Maps a draw over all rows to its shard, so each prefecture weighs as much as it holds (as in the extension).
+    private func locate(_ offset: Int) -> (prefecture: Int, row: Int)? {
+        guard offset >= 0 else { return nil }
+        var remaining = offset
+        for (index, file) in files.enumerated() {
+            if remaining < file.count { return (index, remaining) }
+            remaining -= file.count
+        }
+        return nil
+    }
+
+    /// `random` returns a value in `0..<bound`; the checks replace it to observe the weighting.
+    func generate(prefectureIndex: Int? = nil, rowIndex: Int? = nil,
+                  random: (Int) -> Int = { Int.random(in: 0..<$0) }) throws -> GeneratedProfile {
+        let drawn = prefectureIndex == nil ? locate(random(files.reduce(0) { $0 + $1.count })) : nil
+        guard let prefecture = prefectureIndex ?? drawn?.prefecture else { throw DatasetFailure.invalid }
+        let file = try addressFile(at: prefecture)
+        let chosenRow = rowIndex ?? drawn?.row ?? random(file.rows.count)
+        let family = random(families.count)
+        let given = random(givenNames.count)
+        guard file.rows.indices.contains(chosenRow), families.indices.contains(family),
+              givenNames.indices.contains(given) else { throw DatasetFailure.invalid }
+        return try profile(row: file.rows[chosenRow], prefecture: file.prefecture,
+                           name: families[family] + " " + givenNames[given])
     }
 
     func containsName(_ value: String) -> Bool {
         let parts = value.split(separator: " ", omittingEmptySubsequences: false)
         return parts.count == 2 && families.contains(String(parts[0]))
-            && givenGroups.contains { $0.contains(String(parts[1])) }
+            && givenNames.contains(String(parts[1]))
     }
 
     func containsAddress(_ value: String) -> Bool {
