@@ -1,0 +1,162 @@
+// Whose data a form asks for and what it is for, said by possessives, part captions, groups around it, accessible names and title parts.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { scanDocument } from '../extension/analyzer.js';
+import { ALIAS, EMAIL, FULL_NAME, HME, STANDARD, assertUntouched, detect, fillName, open, refusal, runBundle, withUsername } from './helpers/heading-scope.js';
+
+const REGISTRATION = { title: 'Create account', path: '/register' };
+const UNTITLED = { title: 'Acme', path: '/start' };
+const NAME = '<input id=name autocomplete=name>';
+const PLAIN = '<input id=password type=password>';
+const NEW = '<input id=password type=password autocomplete=new-password>';
+const TITLE = '<h1>Create an account</h1>';
+const form = (fields, title = '', button = 'Next') => `<form>${title}${fields}<button>${button}</button></form>`;
+const page = (...parts) => `<main>${parts.join('')}</main>`;
+const titled = (title, button) => fields => page(`<h1>${title}</h1>`, form(fields, '', button));
+const group = (legend, content, attributes = '') => `<fieldset><legend ${attributes}>${legend}</legend>${content}</fieldset>`;
+// The fields of a form that stand behind it, each naming it.
+const owned = fields => fields.replaceAll('<input', '<input form=f');
+
+// A form about someone else has nothing to fill, one for another purpose is no registration, and neither build touches either.
+async function assertForeign(context, target, layouts, bundled = 1) {
+  for (const [index, layout] of layouts.entries()) {
+    assert.equal(refusal(context, layout(NAME + EMAIL + NEW), target), 'nothing-to-fill', layout(''));
+    if (index < bundled) await assertUntouched(context, layout(EMAIL), target);
+  }
+}
+async function assertRefused(context, target, layouts, bundled = 1) {
+  for (const [index, layout] of layouts.entries()) {
+    assert.equal(detect(context, layout(NAME + EMAIL + NEW), target).ok, false, layout(''));
+    if (index < bundled) await assertUntouched(context, layout(EMAIL), target);
+  }
+}
+// Both builds must write on an accepted page, which also shows that each part of the bundle got the names it needs.
+async function assertAccepted(context, target, layouts, bundled = 1) {
+  for (const [index, layout] of layouts.entries()) {
+    assert.equal(fillName(context, layout(NAME + EMAIL + PLAIN), target), FULL_NAME, layout(''));
+    if (index >= bundled) continue;
+    assert.equal((await runBundle(context, HME, layout(EMAIL), 'auto', target)).email, ALIAS, layout(''));
+    assert.notEqual((await runBundle(context, STANDARD, withUsername(layout(EMAIL)), 'auto', target)).username, '', layout(''));
+  }
+}
+
+const POSSESSIVES = ["Registration - Child's full name", "Registration - Child's date of birth", "Registration - Child's login details", "Create account - Child's birthday", "Registration - Children's full names",
+  "Registration - Child's account", 'Registration - Child’s profile', "Registration - Guardian's full name", "Registration - Child's account - Macy's Kids", "Register your child's account", "Register your child's details"];
+test('a possessive names whose data a registration asks for, in a heading, a page title and a button', async context => {
+  await assertForeign(context, REGISTRATION, POSSESSIVES.map(text => titled(text)), 2);
+  for (const text of POSSESSIVES) {
+    assert.notEqual(refusal(context, titled(text)(NAME + EMAIL + PLAIN), UNTITLED), 'ok', text);
+    assert.equal(detect(context, page(TITLE, form(EMAIL + NEW)), { title: text, path: '/register' }).ok, false, text);
+    assert.equal(detect(context, titled('Create an account', text)(EMAIL + NEW), REGISTRATION).ok, false, text);
+  }
+  for (const text of POSSESSIVES.slice(-2)) assert.equal(detect(context, titled(text)(EMAIL + PLAIN), UNTITLED).ok, false, `${text} titles no registration`);
+  await assertRefused(context, { title: POSSESSIVES[0], path: '/register' }, [fields => page(TITLE, form(fields))]);
+});
+
+test('the possessive of a place or a shop is nobody\'s', async context => {
+  const own = ["Create account - Children's Hospital", "Registration - Children's Museum", 'Sign up for the Children’s Theatre', "Sign up for Children's Hospital", "Register - Macy's", "Create account - Macy's Rewards"];
+  await assertAccepted(context, UNTITLED, own.map(text => titled(text)));
+  for (const text of own) assert.equal(fillName(context, titled('Create an account', text)(NAME + EMAIL + PLAIN), { title: text, path: '/register' }), FULL_NAME, text);
+  await assertForeign(context, REGISTRATION, [titled("Registration - Children's place of birth")], 0);
+});
+
+const PARTIES = [["Register your child's account", 'Your details'], ['お子様のアカウント作成', '基本情報'], ['Acme School - Register your child', 'Your details'], ['お子様の登録', 'ログイン情報'], ['Emergency contact', 'Account information']];
+test('a caption of a part does not end a heading of its rank about someone else', async context => {
+  await assertForeign(context, REGISTRATION, PARTIES.map(([title, part]) => fields => page(`<h2>${title}</h2>`, form(fields, `<h2>${part}</h2>`))), 2);
+  // It does once that heading had fields of its own, which are then the only ones left out.
+  const layout = fields => page(TITLE, form(`<h2>Emergency contact</h2><input id=other autocomplete=tel><h2>Your details</h2>${fields}`));
+  await assertAccepted(context, REGISTRATION, [layout]);
+  const { document } = open(context, layout(NAME + EMAIL + NEW), REGISTRATION).window;
+  assert.deepEqual(scanDocument(document).skipped.map(({ target, reason }) => [target, reason]), [['input#other', 'unsupported']]);
+});
+
+test('an inert heading neither ends nor starts what is about someone else', async context => {
+  await assertForeign(context, REGISTRATION, ['<h1 inert>Create account</h1>', '<div inert><h1>Create account</h1></div>'].map(idle => fields => page('<h1>Register your child</h1>', idle, form(fields))));
+  await assertForeign(context, REGISTRATION, [fields => page('<h1>Register your child</h1>', form(fields, '<h1 inert>Create account</h1>'))]);
+  await assertAccepted(context, UNTITLED, [fields => page(TITLE, '<h2 inert>Emergency contact</h2>', form(fields))]);
+});
+
+test('the legend of a group around the form says whose data it asks for', async context => {
+  await assertForeign(context, REGISTRATION, ['Register your child', 'お子様の情報', 'Shipping address', 'Emergency contact', '<img alt="Guardian">'].map(legend => fields => page(TITLE, group(legend, form(fields)))), 2);
+  await assertForeign(context, REGISTRATION, [fields => page(TITLE, group('Emergency contact', `<form><input type=search></form><fieldset>${form(fields)}</fieldset>`)),
+    fields => page(TITLE, `<form id=f>${fields}</form>`, group('Register your child', '<button form=f>Next</button>'))]);
+  await assertAccepted(context, UNTITLED, [fields => page(TITLE, group('Your details', form(fields))), fields => page(TITLE, group('Emergency contact', form(fields), 'hidden')), fields => page(TITLE, group('Emergency contact', form(fields), 'inert')),
+    fields => page(group('Shipping address', `<form><input type=email><button>Send</button></form><div>${TITLE}${form(fields)}</div>`))]);
+});
+
+test('a group of controls elsewhere speaks for those alone', async context => {
+  const layout = fields => page(TITLE, `<form id=f>${fields}<button>Next</button></form>`, group('Emergency contact', '<input id=other form=f autocomplete=tel>'));
+  await assertAccepted(context, UNTITLED, [layout]);
+  const { document } = open(context, layout(NAME + EMAIL + NEW), REGISTRATION).window;
+  assert.deepEqual(scanDocument(document).skipped.map(({ target, reason }) => [target, reason]), [['input#other', 'unsupported']]);
+});
+
+test('the group around an image button elsewhere speaks against its form', async context => {
+  const layout = (legend, attributes) => fields => page(TITLE, `<form id=f>${fields}</form>`, group(legend, '<input form=f type=image alt=Next>', attributes));
+  await assertRefused(context, REGISTRATION, [layout('Reset password'), layout('パスワードの再設定'), layout('<img alt="Reset password">')]);
+  await assertAccepted(context, UNTITLED, [layout('Your details'), layout('Reset password', 'hidden')]);
+  const root = `<form id=f>${EMAIL}${NEW}</form><fieldset><legend>Reset password</legend><input form=f type=image alt=Next></fieldset>`;
+  assert.equal(detect(context, root, REGISTRATION).ok, false, 'a group directly in the body');
+});
+
+test('a heading before the fields behind an empty form speaks against it', async context => {
+  const behind = (heading, inside = '') => fields => page(`<form id=f>${inside}</form>`, heading, owned(fields.replace(/<\/?label>|Email/g, '')), '<button form=f>Next</button>');
+  const email = '<input id=email type=email autocomplete=email>';
+  for (const heading of ['<h1>Reset password</h1>', '<div><h2>パスワード再設定</h2></div>']) for (const inside of ['', '<input type=hidden name=token>', '<button>Next</button>']) {
+    assert.equal(detect(context, behind(heading, inside)(email + NEW), REGISTRATION).ok, false, heading + inside);
+  }
+  assert.equal(detect(context, behind('<h1>Your details</h1>')(email + NEW), REGISTRATION).ok, true);
+  assert.equal(detect(context, behind('<h1>Create account</h1>')(email + PLAIN), UNTITLED).ok, false, 'it only speaks against the form');
+  assert.equal(detect(context, page(TITLE, behind('<h1>Your details</h1>')(email + PLAIN)), UNTITLED).ok, true, 'and replaces no title before it');
+  const complete = page(TITLE, `<form id=f>${EMAIL}${NEW}<button>Next</button></form>`, '<h1>Reset password</h1><input form=f name=other>');
+  assert.equal(detect(context, complete, REGISTRATION).ok, true, 'a heading behind the fields of the form');
+  for (const [name, script] of [['standard', STANDARD], ['hme', HME]]) for (const mode of ['confirm', 'auto']) {
+    const fields = name === 'standard' ? `<input id=username autocomplete=username>${email}` : email;
+    const run = (heading, target) => runBundle(context, script, behind(heading)(fields), mode, target);
+    const refused = await run('<h1>Reset password</h1>', REGISTRATION), accepted = await run('<h1>Your details</h1>', REGISTRATION);
+    assert.deepEqual([refused.username, refused.email, refused.filled, refused.confirmations], ['', '', false, []], `${name} ${mode}`);
+    assert.ok(accepted.username || accepted.email === ALIAS, `${name} ${mode}`);
+  }
+});
+
+test('a heading speaks by its accessible names too', async context => {
+  const named = text => [`<h1><img alt="${text}"></h1>`, `<h1 aria-label="${text}"><svg></svg></h1>`, `<span id=label hidden>${text}</span><h1 aria-labelledby=label>→</h1>`];
+  const above = heading => fields => page(heading, form(fields));
+  await assertRefused(context, REGISTRATION, [...named('Reset password'), ...named('パスワード再設定')].map(above), 3);
+  await assertForeign(context, REGISTRATION, [...named('Register your child'), ...named('お子様のアカウント作成')].map(above), 2);
+  await assertRefused(context, REGISTRATION, [fields => page('<header><h1><img alt="Reset password"></h1><h2>Welcome</h2><a href="/help">Help</a></header>', form(fields, '<h2>Create an account</h2>'))]);
+  await assertAccepted(context, UNTITLED, ['<h2><img alt="Acme"></h2>', '<h2 aria-label="Your details">→</h2>'].map(heading => fields => page(TITLE, form(fields, heading))), 2);
+});
+
+test('spaces between Japanese words hide no owner', async context => {
+  const parts = '<span id=a>お子様の</span><span id=b>アカウント作成</span>';
+  await assertRefused(context, REGISTRATION, [fields => page(TITLE, parts, form(fields).replace('<button>Next', '<button aria-labelledby="a b">→'))]);
+  await assertRefused(context, { title: 'お子様の アカウント作成', path: '/register' }, [fields => page(TITLE, form(fields))]);
+  await assertRefused(context, { title: 'Acme | お子様の　会員 登録', path: '/register' }, [fields => page(TITLE, form(fields))], 0);
+  await assertForeign(context, REGISTRATION, [titled('お子様の アカウント 作成'), titled('<span>お子様の</span>\n<span>登録</span>')]);
+  assert.equal(fillName(context, page(TITLE, form(NAME + EMAIL + NEW)), { title: '子ども服の ミキ 会員登録', path: '/register' }), FULL_NAME);
+});
+
+test('what a colon adds to login data in a page title stays with it', async context => {
+  const refused = ['Acme | Sign in info: recover', 'Acme | ログイン情報：変更', 'Acme | ログイン用パスワード：再設定', 'Acme - Login details: change', 'Acme: Login details: change', 'Sign in info: recover', 'Acme: Reset password', 'Acme：パスワード再設定'];
+  await assertRefused(context, { title: refused[0], path: '/start' }, [fields => page(form(fields))]);
+  for (const title of refused) assert.equal(detect(context, page(form(EMAIL + NEW)), { title, path: '/start' }).ok, false, title);
+  for (const title of ['Acme | Login details: email and password', 'Acme | ログイン情報：入力', 'Acme: Create account', 'Create account: Acme']) {
+    assert.equal(detect(context, page(TITLE, form(EMAIL + NEW)), { title, path: '/start' }).ok, true, title);
+  }
+});
+
+test('further wordings of a recovery or a change are known, and a note about later is none', async context => {
+  const changes = ['ログインパスワードの再作成', 'ログインIDの再通知', 'ログインIDの再取得', 'パスワードの再通知', 'ログインID（メールアドレス）の変更', '登録情報を変更', '会員情報を変更する', 'メールアドレス・パスワードの変更', 'Change your login details',
+    'Update your sign-in information', 'Edit your login info', 'Forgot your login ID?'];
+  await assertRefused(context, REGISTRATION, changes.map(text => titled(text)), 1);
+  for (const text of changes) assert.equal(detect(context, titled('Create an account', text)(EMAIL + NEW), REGISTRATION).ok, false, text);
+  const notes = ['ログイン情報（後から変更できます）', 'Login details (you can change these later)', 'ログイン情報 ※後から変更できます', 'ログイン情報【後で変更可】', 'アカウントを作成', 'Update me by email', 'Choose your login ID'];
+  await assertAccepted(context, UNTITLED, notes.map(note => fields => page(TITLE, form(fields, `<h2>${note}</h2>`))), 2);
+});
+
+test('a selected switch is no offer in any case of its state', async context => {
+  const beside = state => fields => page('<h2>Create your account</h2>', `<button type=button ${state}>Sign up</button>`, form(fields));
+  await assertAccepted(context, UNTITLED, ['aria-selected=TRUE', 'aria-pressed=True'].map(beside), 2);
+  assert.equal(detect(context, beside('aria-pressed=FALSE')(EMAIL + PLAIN), UNTITLED).ok, false);
+});

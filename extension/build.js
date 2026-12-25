@@ -32,8 +32,8 @@ function locationBundle(profile) {
 }
 
 // Page scripts are read on every page, so their modules carry no blank lines, no indentation and no line breaks inside a statement or list.
-// Lines other than exports also lose the spaces around their punctuation and the brackets around a single parameter outside literals, except
-// the spaces around equality, which tests look up.
+// Lines other than exports, which tests look up, also lose the spaces around their punctuation, except around equality, the brackets around a single
+// parameter and the semicolon before a closing brace outside literals. A loop without a body would no longer parse, so there may be none.
 // No bundled module may have a template literal over several lines, or a comment behind code. A line with `//` is never joined to the next, which
 // a comment would swallow.
 export function joinLines(lines) {
@@ -50,8 +50,10 @@ function pageModule(...args) {
     if (/\S\s+\/\/ /.test(line)) throw new Error(`Unsupported comment behind code: ${args[0]}`);
     if (line.split('`').length % 2 === 0 && !/\/.*`.*\//.test(line)) throw new Error(`Unsupported template literal: ${args[0]}`);
   }
-  return joinLines(lines.map(line => line.split('`').length > 3 || /^return Object\.freeze/.test(line) ? line : line.split(LITERAL).map((part, index) =>
-    index % 2 ? part : part.replace(/ *(=>|&&|\|\||\?\?|[(){}[\],;:?]) *| ([=+*-]|[<>]=?) (?![=+-])/g, '$1$2').replace(/(?<![\w$])\((\w+)\)=>/g, '$1=>')).join('')));
+  const compact = part => part.replace(/ *(=>|&&|\|\||\?\?|[(){}[\],;:?]) *| ([=+*-]|[<>]=?) (?![=+-])/g, '$1$2')
+    .replace(/[;,](?=})|(?<=}=) |(?<=\breturn) (?=!|$)/g, '').replace(/(?<![\w$])\((\w+)\)=>/g, '$1=>');
+  return joinLines(lines.map((line, at) => line.includes('//') || !lines[at + 1]?.startsWith('}') ? line : line.replace(/;$/, ''))
+    .map(line => line.split('`').length > 3 || /^return Object\.freeze/.test(line) ? line : line.split(LITERAL).map((part, index) => index % 2 ? part : compact(part)).join('')));
 }
 
 export function buildInlineScript({ profile = PROFILE } = {}) {
@@ -66,18 +68,18 @@ const session = ${pageModule('page-session.js', ['createPageSession'])};
 const gesture = ${pageModule('gesture-intent.js', ['createGestureIntentRecorder'])};
 const loadFeatures = () => {
 const generatorCore = ${pageModule('generator-core.js', ['randomInt', 'NAME_STYLES', 'DEFAULT_PASSWORD_POLICY', 'normalizePasswordPolicy', 'PASSWORD_LENGTH_RANGE'])};
-const passwordCharacters = ${pageModule('password-characters.js', ['PASSWORD_CHARACTERS', 'PRINTABLE_ASCII', 'uniqueCharacters', 'intersectCharacters', 'characterKind', 'characterToken', 'patternCharacterClass'])};
+const passwordCharacters = ${pageModule('password-characters.js', ['PASSWORD_CHARACTERS', 'PRINTABLE_ASCII', 'uniqueCharacters', 'intersectCharacters', 'characterKind', 'patternCharacterClass'])};
 const passwordPattern = ${pageModule('password-pattern.js', ['parsePasswordPattern'], members('passwordCharacters', ['PRINTABLE_ASCII', 'patternCharacterClass']))};
 const passwordRules = ${pageModule('password-rules.js', ['parsePasswordRules'], members('passwordCharacters', ['PRINTABLE_ASCII', 'characterKind', 'uniqueCharacters']))};
-const passwordForm = ${pageModule('password-form.js', ['passwordConstraintsFor', 'matchesPasswordConstraints', 'fitsDeclaredPasswordRules', 'generateFormPassword'], {
+const passwordForm = ${pageModule('password-form.js', ['passwordConstraintsFor', 'fitsDeclaredPasswordRules', 'generateFormPassword'], {
     ...from('generatorCore', ['normalizePasswordPolicy', 'randomInt', 'PASSWORD_LENGTH_RANGE']),
     ...members('passwordCharacters', ['PASSWORD_CHARACTERS', 'PRINTABLE_ASCII', 'characterKind', 'intersectCharacters', 'uniqueCharacters']),
     parsePasswordPattern: 'passwordPattern.parsePasswordPattern', parsePasswordRules: 'passwordRules.parsePasswordRules' })};
 const phoneData = ${pageModule('phone-data.js', ['PHONE_DATA'])};
-const phone = ${pageModule('phone.js', ['validatePhoneData', 'generatePhoneCandidate', 'isPhoneCandidate'], { PHONE_DATA: 'phoneData.PHONE_DATA', randomInt: 'generatorCore.randomInt' })};
-const analyzerHeadings = ${pageModule('analyzer-headings.js', ['CONTROLS', 'HEADINGS', 'NAV_FOOTER', 'advertises', 'callTexts', 'captionSubject', 'fieldsIn', 'formHeadings', 'hasFields', 'headingRank', 'hiddenReason', 'imagesOf', 'ineligibleReason', 'isAside', 'isLinked', 'isRegistrationAction', 'isRegistrationCaption', 'isSearch', 'isStepCaption', 'isTitle', 'labelledNames', 'lastingTitles', 'memo', 'normalized', 'opens', 'precedes', 'readPage', 'registers', 'registrationText', 'takesData'])};
-const analyzerRoles = ${pageModule('analyzer-roles.js', ['ADDRESS_ROLES', 'ADDRESS_VALUE_KEYS', 'KANA_ROLES', 'ROLE_ORDER', 'textKey', 'autocompleteTokens', 'autocompleteContext', 'isScoped', 'labelTexts', 'registersOther', 'resolveRole', 'hiddenReason', 'controlIneligibleReason', 'describe'],
-    members('analyzerHeadings', ['captionSubject', 'fieldsIn', 'formHeadings', 'hasFields', 'headingRank', 'hiddenReason', 'ineligibleReason', 'isRegistrationCaption', 'isStepCaption', 'labelledNames', 'normalized', 'precedes', 'readPage', 'takesData']))};
+const phone = ${pageModule('phone.js', ['generatePhoneCandidate', 'isPhoneCandidate'], { PHONE_DATA: 'phoneData.PHONE_DATA', randomInt: 'generatorCore.randomInt' })};
+const analyzerHeadings = ${pageModule('analyzer-headings.js', ['CONTROLS', 'HEADINGS', 'NAV_FOOTER', 'PLACE', 'advertises', 'applicableForm', 'callTexts', 'captionSubject', 'fieldsIn', 'formHeadings', 'hasFields', 'headingRank', 'hiddenReason', 'imagesOf', 'ineligibleReason', 'isAside', 'isField', 'isLinked', 'isPartCaption', 'isRegistrationAction', 'isRegistrationCaption', 'isStepCaption', 'isTitle', 'joined', 'labelledNames', 'lastingTitles', 'legends', 'memo', 'normalized', 'opens', 'precedes', 'readPage', 'registers', 'registrationText', 'takesData'])};
+const analyzerRoles = ${pageModule('analyzer-roles.js', ['ADDRESS_ROLES', 'ADDRESS_VALUE_KEYS', 'KANA_ROLES', 'ROLE_ORDER', 'textKey', 'autocompleteTokens', 'autocompleteContext', 'isScoped', 'labelTexts', 'registersOther', 'resolveRole', 'tails', 'hiddenReason', 'controlIneligibleReason', 'describe'],
+    members('analyzerHeadings', ['PLACE', 'callTexts', 'captionSubject', 'fieldsIn', 'formHeadings', 'hasFields', 'headingRank', 'hiddenReason', 'ineligibleReason', 'isPartCaption', 'isRegistrationCaption', 'isStepCaption', 'joined', 'labelledNames', 'legends', 'normalized', 'precedes', 'readPage', 'takesData']))};
 const analyzerSplit = ${pageModule('analyzer-split.js', ['splitGroups', 'isWholeSplit', 'isSplitMember', 'findDateOption', 'isEmptyDateSelect', 'datePartValues', 'optionFor', 'validBirthday', 'fitsRange'],
     members('analyzerRoles', ['autocompleteTokens', 'hiddenReason', 'labelTexts', 'textKey']))};
 const analyzerValues = ${pageModule('analyzer-values.js', ['hintConstraint', 'fitsHint', 'controlFits', 'isEmptyControl', 'findPrefectureOption', 'fitsConstraints', 'buildPlan', 'holdsValue'],
@@ -85,8 +87,8 @@ const analyzerValues = ${pageModule('analyzer-values.js', ['hintConstraint', 'fi
       ...members('analyzerRoles', ['ADDRESS_ROLES', 'ADDRESS_VALUE_KEYS', 'KANA_ROLES', 'describe']),
       ...members('analyzerSplit', ['datePartValues', 'findDateOption', 'fitsRange', 'isEmptyDateSelect', 'optionFor', 'validBirthday']) })};
 const analyzerSignup = ${pageModule('analyzer-signup.js', ['passwordSignals', 'signupContext'],
-    { ...members('analyzerHeadings', ['CONTROLS', 'HEADINGS', 'NAV_FOOTER', 'advertises', 'callTexts', 'captionSubject', 'formHeadings', 'headingRank', 'hiddenReason', 'imagesOf', 'ineligibleReason', 'isAside', 'isLinked', 'isRegistrationAction', 'isSearch', 'isStepCaption', 'isTitle', 'lastingTitles', 'memo', 'normalized', 'opens', 'precedes', 'readPage', 'registers', 'registrationText']),
-      ...members('analyzerRoles', ['autocompleteTokens', 'controlIneligibleReason', 'isScoped', 'labelTexts', 'registersOther', 'resolveRole', 'textKey']), ...members('analyzerValues', ['controlFits', 'hintConstraint']) })};
+    { ...members('analyzerHeadings', ['CONTROLS', 'HEADINGS', 'NAV_FOOTER', 'advertises', 'applicableForm', 'callTexts', 'captionSubject', 'formHeadings', 'hiddenReason', 'imagesOf', 'ineligibleReason', 'isAside', 'isField', 'isLinked', 'isRegistrationAction', 'isStepCaption', 'isTitle', 'joined', 'labelledNames', 'lastingTitles', 'legends', 'memo', 'normalized', 'opens', 'precedes', 'readPage', 'registers', 'registrationText']),
+      ...members('analyzerRoles', ['autocompleteTokens', 'controlIneligibleReason', 'isScoped', 'labelTexts', 'registersOther', 'resolveRole', 'tails', 'textKey']), ...members('analyzerValues', ['controlFits', 'hintConstraint']) })};
 const analyzer = ${pageModule('analyzer.js', ['isAllowedLocation', 'inspectDocument', 'scanDocument', 'fillScanned', 'countFillable', 'createAnalyzerSession'],
     { isProfileLocation: 'locationProfile.isProfileLocation', isPhoneCandidate: 'phone.isPhoneCandidate', passwordConstraintsFor: 'passwordForm.passwordConstraintsFor',
       ...members('analyzerRoles', ['ADDRESS_ROLES', 'ROLE_ORDER', 'autocompleteContext', 'autocompleteTokens', 'describe', 'controlIneligibleReason', 'resolveRole']),

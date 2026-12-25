@@ -1,5 +1,5 @@
-import { captionSubject, fieldsIn, formHeadings, hasFields, headingRank, hiddenReason, ineligibleReason, isRegistrationCaption, isStepCaption, labelledNames, normalized,
-  precedes, readPage, takesData } from './analyzer-headings.js';
+import { PLACE, callTexts, captionSubject, fieldsIn, formHeadings, hasFields, headingRank, hiddenReason, ineligibleReason, isPartCaption, isRegistrationCaption,
+  isStepCaption, joined, labelledNames, legends, normalized, precedes, readPage, takesData } from './analyzer-headings.js';
 export { formHeadings, headingRank, hiddenReason, ineligibleReason };
 
 const ROLE_TEXT = {
@@ -99,7 +99,7 @@ const OWNED = `\\b${ANYONE}(?:['’]?s)? ${PARTY_NOUN}\\b|\\bemergency[- ]contac
 // Stated ownership, which a registration title does not override: any possessive, or a party that ends it after a delimiter.
 const OWNED_PHRASE = new RegExp(`${OWNED}|\\b${ANYONE}['’]s\\b|[-–—:(/] ?${ANYONE}s?(?: ?(?:and|or|&|/) ?${ANYONE}s?)?[ *]*(?:[()]|$)`);
 // A registration title may offer or waive these without asking for them, say that a parent registers: `Register (Parent)`, or name a place: `for Children's Hospital`.
-const PROMO = new RegExp(`\\b(?:free|no|without|save) (?:shipping|billing|delivery)(?: (?:info|information|details|address(?:es)?))?\\b|(?:\\(|\\bregister ?[-–—]) ?parents?\\b\\)?$|(?:\\bfor|[-–—]) (?:the )?child(?:ren)?['’]s (?!${PARTY_NOUN}\\b|account|profile|regist)`, 'g');
+const PROMO = new RegExp(`\\b(?:free|no|without|save) (?:shipping|billing|delivery)(?: (?:info|information|details|address(?:es)?))?\\b|(?:\\(|\\bregister ?[-–—]) ?parents?\\b\\)?$|(?:\\bfor|[-–—]) (?:the )?${PLACE}`, 'g');
 // In order: the caption's subject, what it registers, a trailing shipping/billing, a possessive or noun phrase, an owner named after of/for or a delimiter.
 const PARTY_PHRASE = new RegExp(`^(?:(?:your|the) )?${ANYONE}\\b|^register ${DETERMINERS}${ANYONE}\\b|\\b${PARTY}[^a-z]*$|` +
   `${OWNED}|(?:\\b(?:of|for)\\b|[(\\[【/:]|[-–—])\\s*(?:(?:your|the|an?)\\s+)?${RELATIVE}(?:['’]?s)?\\b`);
@@ -121,13 +121,14 @@ const REGISTERS_PARTY = new RegExp(`^(?:register|enroll?|sign[ -]?up) ${DETERMIN
   `^(?:regist(?:er|ration)|enroll?|sign[ -]?up|create ${DETERMINERS}(?:free )?account) for (?:(?:the )?${WARD}\\b(?!['’])|(?:(?:an?|your|my|new|another) )+${WARD}\\b)(?! (?:portal|care))|` +
   `^[おご]?(?:${JP_KIN}|${JP_DESTINATION})${JP_FOR}(?:情報)?[のを]?(?:(?:新規|会員)*登録|(?:新規|無料)*アカウント[のを]?(?:新規)?(?:登録|作成))(?!は?不要)`);
 const ownsFields = (text) => {
-  const phrase = normalized(text);
-  return REGISTERS_PARTY.test(captionSubject(text)) || PARTY_ALONE.test(textKey(captionSubject(text))) || JP_ALWAYS.test(phrase.replace(/ /g, '')) || OWNED_PHRASE.test(isRegistrationCaption(phrase) ? phrase.replace(PROMO, '') : phrase);
+  const phrase = joined(text), subject = captionSubject(phrase);
+  return REGISTERS_PARTY.test(subject) || PARTY_ALONE.test(textKey(subject)) || JP_ALWAYS.test(phrase.replace(/ /g, '')) || OWNED_PHRASE.test(isRegistrationCaption(phrase) ? phrase.replace(PROMO, '') : phrase);
 };
-const SITE_NAME = new RegExp(` ?\\| ?| [-–—] (?=.*['’]s (?!${PARTY_NOUN}\\b))`);
-// The name of the site beside it says nothing, before or behind it, so a title is also read from each of its parts on. Only its start is read.
-export const registersOther = (text) => normalized(text).slice(0, 512).split(SITE_NAME)
-  .flatMap((part) => part.split(/ ?: ?| [-–—/] /).map((_, index, parts) => captionSubject(parts.slice(index).join(' - '))))
+const SITE_NAME = new RegExp(` ?\\| ?| [-–—] (?=[^|–—-]*(?<!\\b${ANYONE})['’]s (?!${PARTY_NOUN}\\b))`);
+// A title from each of its parts on, for the name of a site before it.
+export const tails = (text, delimiter) => text.split(delimiter).map((_, index, parts) => captionSubject(parts.slice(index).join(' - ')));
+// The name of the site beside it says nothing, before or behind it. Only the start of a title is read.
+export const registersOther = (text) => joined(text).slice(0, 512).split(SITE_NAME).flatMap((part) => tails(part, / ?: ?| [-–—/] /))
   .some((part) => REGISTERS_PARTY.test(part) || (isRegistrationCaption(part) && ownsFields(part)));
 const statesOtherOwner = (text) => registersOther(text) || ownsFields(text);
 const titlesOtherParty = (text) => statesOtherOwner(text) || (!isRegistrationCaption(text) && namesOtherParty(text));
@@ -135,18 +136,19 @@ const attributeOfOtherParty = (node) => ['name', 'id'].some((name) =>
   PARTY_ATTRIBUTE.test((node.getAttribute(name) || '').replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase()));
 
 // The headings that may cover fields of the form, last first, each with the block that holds its fields, or none when no heading is foreign.
-// One of several top headings in a block may only advertise, so it must name whose data it is. A step caption ends nothing but earlier fields.
+// One of several top headings in a block may only advertise, so it must name whose data it is. A caption of a step or a part ends nothing but earlier fields.
 function headingParts(form) {
   const cache = { page: readPage(form.ownerDocument) };
   const headings = formHeadings(form, true, true, cache);
-  if (!headings.some((heading) => titlesOtherParty(heading.textContent))) return { cache, parts: [] };
+  const grouped = legends(form, cache.page).some(titlesOtherParty);
+  if (grouped || !headings.some((heading) => callTexts(heading).some(titlesOtherParty))) return { cache, grouped, parts: [] };
   const titles = new Set(formHeadings(form, false, true, cache));
   const fields = fieldsIn(form);
   const parts = headings.map((heading, index) => {
-    let block = hiddenReason(heading) ? null : heading.parentElement;
+    let block = ineligibleReason(heading) ? null : heading.parentElement;
     while (block && !(form.contains(block) ? hasFields : takesData)(block, cache)) block = block.parentElement;
-    return block && { heading, block, rank: headingRank(heading), foreign: (titles.has(heading) ? titlesOtherParty : statesOtherOwner)(heading.textContent),
-      ends: !isStepCaption(heading) || (index > 0 && fields.some((control) => precedes(headings[index - 1], control, cache) && precedes(control, heading, cache))) };
+    return block && { heading, block, rank: headingRank(heading), foreign: callTexts(heading).some(titles.has(heading) ? titlesOtherParty : statesOtherOwner),
+      ends: !(isStepCaption(heading) || isPartCaption(heading)) || (index > 0 && fields.some((control) => precedes(headings[index - 1], control, cache) && precedes(control, heading, cache))) };
   });
   return { cache, parts: parts.filter(Boolean).reverse() };
 }
@@ -157,7 +159,8 @@ function underForeignHeading(el, scan = new Map()) {
   const { form } = el;
   if (!form) return false;
   if (!scan.has(form)) scan.set(form, headingParts(form));
-  const { cache, parts } = scan.get(form);
+  const { cache, grouped, parts } = scan.get(form);
+  if (grouped) return true;
   let least = Infinity;
   for (const { heading, block, rank, foreign, ends } of parts) {
     if (rank >= least || !precedes(heading, el, cache) || !block.contains(el)) continue;
