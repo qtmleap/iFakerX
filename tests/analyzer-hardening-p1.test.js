@@ -128,6 +128,19 @@ test('the hidden email session refuses a shipping, billing or family address', c
   }
 });
 
+test('a prefecture in a text box is previewed and filled like any other address field', context => {
+  for (const markup of ['<label for=p>都道府県</label><input id=p>', '<input id=p autocomplete="address-level1">']) {
+    const group = `${markup}<input id=c autocomplete=address-level2>`;
+    const document = open(context, group);
+    const scan = scanDocument(document, { values: VALUES, options: {} });
+    assert.deepEqual([scan.ok, scan.fields.find(field => field.role === 'prefecture')?.value], [true, VALUES.prefecture], markup);
+    const report = fillScanned(document, VALUES, {});
+    assert.deepEqual([report.ok, document.getElementById('p').value, document.getElementById('c').value], [true, VALUES.prefecture, VALUES.city], markup);
+    const short = run(context, group.replace('id=p', 'id=p maxlength=2'));
+    assert.deepEqual([short.fill.ok, short.all('p', 'c'), short.skipped.p], [true, ['', ''], 'incompatible'], markup);
+  }
+});
+
 // 2. Concealed fields
 
 const CONCEALING = ['clip-path:inset(50%)', 'clip-path:inset(100%)', 'clip-path:inset(0 50% 0 50% round 2px)', 'transform:translateX(-999px)', 'transform:translateY(-9999px)',

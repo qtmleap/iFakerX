@@ -58,9 +58,7 @@ export function isEmptyControl(el, part) {
   return PLACEHOLDER_OPTION.test(text) || (value === '0' && !/[都道府県]$/.test(text));
 }
 
-function normalizeOptionText(text) {
-  return String(text).normalize('NFKC').replace(/\s+/g, '');
-}
+const normalizeOptionText = (text) => String(text).normalize('NFKC').replace(/\s+/g, '');
 
 export function findPrefectureOption(select, prefecture) {
   const target = normalizeOptionText(prefecture);
@@ -270,9 +268,7 @@ export function fitsConstraints(el, value) {
   return matchesHtmlPattern(el.getAttribute('pattern'), value);
 }
 
-function compatibleValue(el, candidates) {
-  return candidates.find((candidate) => fitsConstraints(el, candidate)) ?? null;
-}
+const compatibleValue = (el, candidates) => candidates.find((candidate) => fitsConstraints(el, candidate)) ?? null;
 
 function toHiragana(text) {
   return text.replace(/[ァ-ヶ]/g, (character) => String.fromCharCode(character.charCodeAt(0) - 0x60));
@@ -283,7 +279,7 @@ function planAddress(entries, values) {
   for (const entry of entries) {
     const value = values[ADDRESS_VALUE_KEYS[entry.role]];
     if (typeof value !== 'string' || value === '') return { reason: 'no-value' };
-    if (entry.role === 'prefecture') {
+    if (entry.role === 'prefecture' && entry.el.localName === 'select') {
       const option = findPrefectureOption(entry.el, value);
       if (!option) return { reason: 'no-option' };
       plan.set(entry, { option });
@@ -391,8 +387,10 @@ export function buildPlan(entries, values, options, skipped) {
   return plan;
 }
 
+// A control the page replaced or moved to another form holds nothing, whatever it still reads.
 // Input masks of a page may add hyphens to a telephone number or a postal code.
-export function holdsValue({ el, role, part }, item) {
+export function holdsValue({ el, role, part }, item, form) {
+  if (!el.isConnected || el.form !== form) return false;
   const option = optionFor({ el, part }, item);
   if (option) return el.options[el.selectedIndex] === option;
   return el.value === item.value || (['tel', 'postal'].includes(role) && el.value.replace(/[-\s]/g, '') === item.value.replaceAll('-', ''));

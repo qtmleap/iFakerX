@@ -414,6 +414,9 @@
   "skip_incompatible": {
     "message": "形式が合わない"
   },
+  "skip_rejected": {
+    "message": "ページが値を変更または消去しました"
+  },
   "options_title": {
     "message": "サイト設定・ホワイトリスト"
   },

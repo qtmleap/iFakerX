@@ -33,14 +33,22 @@ export async function stageRelease({ repositoryRoot, outputDir, configPath } = {
   return reportTo(destination, { ...report, reportSchemaVersion: REPORT_SCHEMA_VERSION, artifactFlavor: 'standard', phase: 'staged', resources: validated.resources, appleValidation: 'not-run', upload: 'not-run', testFlight: 'not-released' });
 }
 
-async function generatedProject(projectParent, appName) {
-  const candidates = [projectParent, path.join(projectParent, appName)];
+async function directoriesWithProjectFile(candidates, appName, filename) {
   const matches = [];
   for (const candidate of candidates) {
     try {
-      const info = await fs.lstat(path.join(candidate, `${appName}.xcodeproj/project.pbxproj`));
+      const info = await fs.lstat(path.join(candidate, `${appName}.xcodeproj`, filename));
       if (info.isFile() && !info.isSymbolicLink()) matches.push(candidate);
     } catch (error) { if (error.code !== 'ENOENT') throw error; }
+  }
+  return matches;
+}
+
+async function generatedProject(projectParent, appName) {
+  const candidates = [projectParent, path.join(projectParent, appName)];
+  const matches = await directoriesWithProjectFile(candidates, appName, 'project.pbxproj');
+  if (matches.length === 0 && (await directoriesWithProjectFile(candidates, appName, 'project.xcproj')).length > 0) {
+    throw new Error('Packager created the Xcode 27+ project.xcproj layout, which is not yet supported. Select Xcode 26.x with xcode-select (or DEVELOPER_DIR) and prepare into a new output directory.');
   }
   if (matches.length !== 1) throw new Error('Packager did not create exactly one known project layout');
   return matches[0];
