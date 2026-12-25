@@ -17,8 +17,25 @@
   "popup_open_settings": {
     "message": "サイト設定・ホワイトリスト"
   },
-  "popup_readonly_note": {
-    "message": "名前・パスワード・電話の選択は、iFakerXアプリのサイト設定に従います。ここでは変更できません。"
+  "popup_policy_summary": {
+    "message": "名前: $NAMES$ · パスワード: $PASSWORD$ · 電話: $TEL$",
+    "placeholders": {
+      "names": {
+        "content": "$1"
+      },
+      "password": {
+        "content": "$2"
+      },
+      "tel": {
+        "content": "$3"
+      }
+    }
+  },
+  "popup_policy_on": {
+    "message": "入力する"
+  },
+  "popup_policy_off": {
+    "message": "入力しない"
   },
   "popup_step_generate": {
     "message": "1. 生成"
@@ -77,9 +94,6 @@
   "popup_dt_tel": {
     "message": "電話"
   },
-  "popup_tel_hint": {
-    "message": "総務省の未指定番号帯・SMS不可・期限切れでは入力しません"
-  },
   "popup_dt_password": {
     "message": "パスワード"
   },
@@ -99,7 +113,7 @@
     "message": "3. 入力先プレビュー"
   },
   "popup_preview_hint": {
-    "message": "入力候補を表示します。入力欄の形式に合わせて表記を調整し、形式が合わない項目は入力せず、理由を結果に表示します。"
+    "message": "入力する値を、入力欄の形式に合わせた表記で表示します。"
   },
   "popup_fill_password": {
     "message": "パスワードも入力する"
@@ -117,7 +131,7 @@
     "message": "(なし)"
   },
   "popup_not_filled": {
-    "message": "(入力しない)"
+    "message": "入力しません"
   },
   "popup_planned": {
     "message": " / 候補: $VALUE$",
@@ -158,6 +172,17 @@
       }
     }
   },
+  "popup_scan_summary_one": {
+    "message": "$COUNT$ 項目を入力できます: $FIELDS$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      },
+      "fields": {
+        "content": "$2"
+      }
+    }
+  },
   "popup_scan_failed": {
     "message": "解析できません"
   },
@@ -178,7 +203,23 @@
       }
     }
   },
+  "popup_partial_one": {
+    "message": "$COUNT$ 項目入力後にページが変化したため中止しました。入力内容を確認してください。",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
   "popup_filled": {
+    "message": "$COUNT$ 項目を入力しました。送信はしていません。",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "popup_filled_one": {
     "message": "$COUNT$ 項目を入力しました。送信はしていません。",
     "placeholders": {
       "count": {
@@ -193,6 +234,20 @@
     "message": "入力に失敗しました"
   },
   "popup_skipped_summary": {
+    "message": "$SUMMARY$ $COUNT$ 項目スキップ ($DETAILS$)",
+    "placeholders": {
+      "summary": {
+        "content": "$1"
+      },
+      "count": {
+        "content": "$2"
+      },
+      "details": {
+        "content": "$3"
+      }
+    }
+  },
+  "popup_skipped_summary_one": {
     "message": "$SUMMARY$ $COUNT$ 項目スキップ ($DETAILS$)",
     "placeholders": {
       "summary": {

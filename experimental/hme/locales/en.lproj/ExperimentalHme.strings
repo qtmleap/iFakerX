@@ -25,6 +25,7 @@
 "hme-confirm-message" = "If this is your personal Apple Account email, cancel and choose again.";
 "hme-confirm-use" = "Use this address";
 "hme-alias-delete" = "Delete";
+"hme-alias-delete-title" = "Delete this address?";
 "hme-alias-note" = "The checked address is used across supported sites except excluded sites. Deleting an address here does not deactivate it in iCloud.";
 "hme-alias-limit" = "You can save up to 16 addresses. Delete one to add another.";
 "hme-catalog-changed" = "Addresses or settings changed. Check them and try again.";
@@ -33,6 +34,7 @@
 "hme-excluded-note" = "On these sites, dummy data is filled without your Hide My Email address.";
 "hme-excluded-add" = "Add site";
 "hme-excluded-delete" = "Delete";
+"hme-excluded-delete-title" = "Delete this site?";
 "hme-excluded-origin" = "HTTPS site URL";
 "hme-excluded-help" = "Applies to the whole site. The page path is not saved.";
 "hme-excluded-save" = "Save";

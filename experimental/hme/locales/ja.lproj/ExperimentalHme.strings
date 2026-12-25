@@ -25,6 +25,7 @@
 "hme-confirm-message" = "個人用のApple Accountのメールアドレスの場合は、キャンセルして選び直してください。";
 "hme-confirm-use" = "このアドレスを使用";
 "hme-alias-delete" = "削除";
+"hme-alias-delete-title" = "このアドレスを削除しますか？";
 "hme-alias-note" = "チェックしたアドレスを、ホワイトリスト以外の対応サイトで使用します。ここで削除しても、iCloud側では無効になりません。";
 "hme-alias-limit" = "保存できるアドレスは16件までです。追加するには1件削除してください。";
 "hme-catalog-changed" = "アドレスまたは設定が変更されました。確認してやり直してください。";
@@ -33,6 +34,7 @@
 "hme-excluded-note" = "これらのサイトでは、匿名メールアドレス以外のダミーデータを入力します。";
 "hme-excluded-add" = "サイトを追加";
 "hme-excluded-delete" = "削除";
+"hme-excluded-delete-title" = "このサイトを削除しますか？";
 "hme-excluded-origin" = "HTTPSサイトのURL";
 "hme-excluded-help" = "サイト全体に適用します。ページのパスは保存しません。";
 "hme-excluded-save" = "保存";

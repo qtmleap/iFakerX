@@ -15,7 +15,8 @@ module IfakerxProvisioning
 
     private
 
-    def send_request(method, url_or_path, params, headers, &block)
+    # Newer Spaceship passes `resend:` (and may pass a fifth argument). Both are ignored: a create is sent once.
+    def send_request(method, url_or_path, params, headers, _resend = nil, **, &block)
       response = @client.send(method, url_or_path, params, headers, &block)
       handle_error(response)
       response

@@ -6,6 +6,7 @@ import UIKit
 /// Sites where dummy data is filled without the selected address.
 struct HmeSiteRulesSection: View {
     @ObservedObject var model: HmeSettingsModel
+    @Binding var deleting: String?
     @State private var adding = false
     var body: some View {
         Section {
@@ -17,7 +18,7 @@ struct HmeSiteRulesSection: View {
                 HStack {
                     Text(origin).textSelection(.enabled)
                     Spacer()
-                    Button(role: .destructive) { model.removeExcludedOrigin(origin) } label: { Image(systemName: "trash") }
+                    Button(role: .destructive) { deleting = origin } label: { Image(systemName: "trash") }
                         .buttonStyle(.borderless)
                         .accessibilityLabel(HmeStrings.text("hme-excluded-delete") + " " + origin)
                         .accessibilityIdentifier("hme-excluded-delete-\(origin)")

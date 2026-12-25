@@ -287,4 +287,48 @@ func exerciseInputErrors() throws {
     print("Native settings input errors passed")
 }
 
-try await MainActor.run { try exerciseNativeModel(); try exerciseInputErrors() }
+@MainActor
+func exerciseOriginApproval() throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = NativePolicyStore(directory: directory)
+    let model = NativeSettingsModel(store: store)
+    model.reload()
+    let old = "https://old.example.org"
+    let new = "https://new.example.org"
+    let auto = NativeSiteOverride(origin: old, mode: "auto", autoApproved: true)
+    requireModel(model.saveSite(auto, originalOrigin: nil, expectedRevision: model.snapshot?.revision, approvedOrigin: old), "An approved new site saves")
+    requireModel(model.saveSite(NativeSiteOverride(origin: "https://taken.example.org"), originalOrigin: nil, expectedRevision: model.snapshot?.revision), "Approval fixture saves a second site")
+    let loaded = model.snapshot!
+    func edited(_ origin: String, mode: String = "auto") -> NativeSiteOverride { NativeSiteOverride(origin: origin, mode: mode, autoApproved: true) }
+    func refuses(_ origin: String, from original: String?, approved: String?, code: String = NativeSettingsModel.approvalNeededCode, _ message: String) throws {
+        requireModel(!model.saveSite(edited(origin), originalOrigin: original, expectedRevision: model.snapshot?.revision, approvedOrigin: approved), message)
+        requireModel(model.inputErrorCode == code && model.canEdit, message + ": reported as a correctable input error")
+        requireModel(try store.readSnapshot() == loaded && model.snapshot == loaded, message + ": nothing is written")
+    }
+    try refuses(new, from: old, approved: nil, "The old approval must not follow a rule to another host")
+    for origin in ["https://sub.old.example.org", "https://old.example.org:8443", "HTTPS://NEW.example.org/path"] {
+        try refuses(origin, from: old, approved: nil, "Every other normalized origin needs its own approval: " + origin)
+    }
+    try refuses(new, from: old, approved: old, "Approving the previous host does not cover the new one")
+    try refuses(new, from: old, approved: "https://other.example.org", "Approving a third host does not cover the new one")
+    try refuses(new, from: old, approved: "", "An approval that named no site covers no site")
+    try refuses(old, from: old, approved: new, "Returning to the stored host after approving another one asks again")
+    try refuses(new, from: nil, approved: old, "Retyping the host of a new rule after approval asks again")
+    try refuses("https://taken.example.org", from: old, approved: nil, code: "duplicate-origin", "A duplicate is reported before asking for approval")
+
+    var unchanged = edited("https://OLD.example.org:443/signup")
+    unchanged.nameStyle = "female"
+    requireModel(model.saveSite(unchanged, originalOrigin: old, expectedRevision: loaded.revision), "Case, default port and path changes keep the approval")
+    requireModel(model.inputErrorCode == nil && model.snapshot?.policy.siteOverrides.first?.origin == old && model.snapshot?.policy.siteOverrides.first?.autoApproved == true, "The same normalized origin stays approved")
+    requireModel(model.saveSite(edited(new + "/path"), originalOrigin: old, expectedRevision: model.snapshot?.revision, approvedOrigin: new), "Fresh approval of the new host saves")
+    var stored = try store.readSnapshot().policy.siteOverrides
+    requireModel(stored.map(\.origin) == [new, "https://taken.example.org"] && stored[0].mode == "auto" && stored[0].autoApproved, "The approved host replaces the old rule")
+    requireModel(model.saveSite(edited(old, mode: "confirm"), originalOrigin: new, expectedRevision: model.snapshot?.revision), "A confirm-mode rule may move without approval")
+    stored = try store.readSnapshot().policy.siteOverrides
+    requireModel(stored[0].origin == old && stored[0].mode == "confirm" && !stored[0].autoApproved, "Moving a rule clears its stored approval")
+    print("Native settings origin approval passed")
+}
+
+try await MainActor.run { try exerciseNativeModel(); try exerciseInputErrors(); try exerciseOriginApproval() }

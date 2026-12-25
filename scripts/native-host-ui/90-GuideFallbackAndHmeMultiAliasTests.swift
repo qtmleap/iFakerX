@@ -20,16 +20,17 @@ extension NativeHostFlowTests {
                 manual.exists || status.exists && status.label != (language == "ja" ? "確認中" : "Checking extension")
             }, evaluatedWith: app)
             wait(for: [settled], timeout: 15)
-            let failed = !manual.exists && status.label == (language == "ja" ? "状態を確認できません" : "Extension status unavailable")
-            note("guide-fallback-branch-\(language)", "failed=\(failed) status=\(manual.exists ? "manual" : status.label)")
-            guard failed else {
-                XCTAssertFalse(skip.exists, "Only a failed status check may offer the fallback")
+            let skippable = language == "ja" ? ["機能拡張はオフ", "状態を確認できません"] : ["Extension is off", "Extension status unavailable"]
+            let offered = !manual.exists && skippable.contains(status.label)
+            note("guide-fallback-branch-\(language)", "offered=\(offered) status=\(manual.exists ? "manual" : status.label)")
+            guard offered else {
+                XCTAssertFalse(skip.exists, "Only a disabled extension or a failed status check may offer to set up later")
                 continue
             }
             XCTAssertTrue(skip.waitForExistence(timeout: 5))
             XCTAssertTrue(skip.isHittable)
-            XCTAssertEqual(skip.label, language == "ja" ? "確認をスキップしてアプリへ進む" : "Continue to app anyway")
-            XCTAssertFalse(next.isEnabled, "A failed check must not enable the regular path")
+            XCTAssertEqual(skip.label, language == "ja" ? "あとで設定" : "Set up later")
+            XCTAssertFalse(next.isEnabled, "Setting up later must not enable the regular path")
             XCTAssertEqual(next.frame, intro, "The fallback must not move the primary action")
             capture("guide-fallback-\(language)")
             skip.tap()
@@ -82,6 +83,10 @@ extension NativeHostFlowTests {
         let delete = app.buttons["hme-alias-delete-\(second)"]
         reveal(delete, under: hmeBar)
         delete.tap()
+        answerDeletion("hme-alias-delete-confirm", naming: second, cancel: true)
+        XCTAssertTrue(secondRow.exists, "Cancelling must keep the address")
+        delete.tap()
+        answerDeletion("hme-alias-delete-confirm", naming: second)
         XCTAssertTrue(secondRow.waitForNonExistence(timeout: 5))
         XCTAssertTrue(firstRow.exists)
         assertSelectedHmeAlias(first)
@@ -134,6 +139,7 @@ extension NativeHostFlowTests {
         XCTAssertTrue(app.staticTexts[site].exists, "The excluded site must survive a relaunch")
         capture("hme-excluded-persisted")
         delete.tap()
+        answerDeletion("hme-excluded-delete-confirm", naming: site)
         XCTAssertTrue(app.staticTexts[site].waitForNonExistence(timeout: 5))
         XCTAssertTrue(add.isEnabled)
     }
@@ -146,8 +152,10 @@ extension NativeHostFlowTests {
                 openHmeSettings("en") // Relaunching discards leftover sheets and starts every search at the top.
                 let delete = app.buttons[identifier]
                 let end = app.buttons["hme-excluded-add"]
-                if scrollTo(delete, under: hmeBar, orReach: end) { delete.tap() }
-                else { XCTAssertTrue(end.exists, "Cleanup could not search the whole list for \(identifier)") }
+                if scrollTo(delete, under: hmeBar, orReach: end) {
+                    delete.tap()
+                    answerDeletion(identifier.hasPrefix("hme-alias-") ? "hme-alias-delete-confirm" : "hme-excluded-delete-confirm")
+                } else { XCTAssertTrue(end.exists, "Cleanup could not search the whole list for \(identifier)") }
                 XCTAssertTrue(delete.waitForNonExistence(timeout: 5), "Cleanup could not remove \(identifier)")
             }
             app.terminate()

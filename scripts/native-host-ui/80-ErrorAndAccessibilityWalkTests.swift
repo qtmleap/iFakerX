@@ -50,6 +50,7 @@ extension NativeHostFlowTests {
         assertWhitelistStaysEditable()
         for site in [first, second] {
             app.buttons["excluded-delete-\(site)"].tap()
+            answerDeletion("excluded-delete-confirm", naming: site)
             XCTAssertTrue(app.staticTexts[site].waitForNonExistence(timeout: 5))
         }
     }

@@ -157,12 +157,39 @@ extension NativeHostFlowTests {
         XCTAssertEqual(app.switches["site-password"].value as? String, "0")
         XCTAssertEqual(app.switches["site-phone"].value as? String, "0")
         capture("native-site-relaunched")
-        app.buttons["editor-cancel"].tap()
-        app.buttons["site-delete-https://signup.example.org"].tap()
-        XCTAssertFalse(app.staticTexts["https://signup.example.org"].exists)
+        assertMovingAutomaticSiteAsksAgain()
+        app.buttons["site-delete-https://moved.example.org"].tap()
+        answerDeletion("site-delete-confirm", naming: "https://moved.example.org")
+        XCTAssertTrue(app.buttons["site-row-https://moved.example.org"].waitForNonExistence(timeout: 5))
         leaveSettingsDestination()
         tapTab("tab-whitelist", fallback: "Excluded sites")
-        app.buttons["excluded-delete-https://example.org"].tap()
-        XCTAssertFalse(app.staticTexts["https://example.org"].exists)
+        let delete = app.buttons["excluded-delete-https://example.org"]
+        delete.tap()
+        answerDeletion("excluded-delete-confirm", naming: "https://example.org", cancel: true)
+        XCTAssertTrue(delete.exists, "Cancelling must keep the site")
+        delete.tap()
+        answerDeletion("excluded-delete-confirm", naming: "https://example.org")
+        XCTAssertTrue(app.staticTexts["https://example.org"].waitForNonExistence(timeout: 5))
+    }
+
+    /// Starts in the open editor of an automatic rule and saves it for another host.
+    private func assertMovingAutomaticSiteAsksAgain() {
+        let origin = app.textFields["site-origin"]
+        let alert = app.alerts["Allow automatic filling?"]
+        let named = alert.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "https://moved.example.org")).firstMatch
+        replaceText(in: origin, with: "https://MOVED.example.org/path")
+        app.buttons["site-save"].tap()
+        XCTAssertTrue(alert.waitForExistence(timeout: 5), "A new host needs its own approval")
+        XCTAssertTrue(named.exists, "The alert must name the new host")
+        capture("native-site-moved-consent")
+        alert.buttons["Cancel"].tap()
+        XCTAssertTrue(alert.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(origin.exists, "Declining must keep the editor open without saving")
+        app.buttons["site-save"].tap()
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        alert.buttons["Allow"].tap()
+        XCTAssertTrue(origin.waitForNonExistence(timeout: 5), "Approving must save the rule")
+        XCTAssertTrue(app.buttons["site-row-https://moved.example.org"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["site-row-https://signup.example.org"].exists)
     }
 }

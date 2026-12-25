@@ -22,6 +22,7 @@ export async function installPage({ document, browserApi, isAllowedLocation, cre
   let session = null;
   let epoch = null;
   let manualCandidate = null;
+  let manualPhone = null;
   let candidateRevision = null;
   let candidateHref = null;
   let candidateEvidenceKey = null;
@@ -54,6 +55,7 @@ export async function installPage({ document, browserApi, isAllowedLocation, cre
     for (const cancellation of manualRequests) cancellation.abort();
     manualRequests.clear();
     manualCandidate = null;
+    manualPhone = null;
     candidateRevision = null;
     candidateEvidenceKey = null;
     scanRevision = null;
@@ -98,6 +100,12 @@ export async function installPage({ document, browserApi, isAllowedLocation, cre
       return denial('stale-document');
     }
     return response;
+  }
+
+  // The preview and the fill share these, so what the popup shows is what gets written.
+  function manualValues({ fillPassword, fillTel }) {
+    const { password, tel, ...values } = manualCandidate;
+    return { ...values, ...(fillPassword && { password }), ...(fillTel && manualPhone && { tel: manualPhone }) };
   }
 
   function evidenceCurrent(expected) {
@@ -153,9 +161,16 @@ export async function installPage({ document, browserApi, isAllowedLocation, cre
         candidateEvidenceKey = evidenceKey;
         return { ok: true, candidate: { ...candidate }, policy: fresh.policy, addressWarning };
       }
+      // The scan previews everything the policy allows. The popup can only leave some of it out.
+      const allows = key => approved.policy[key] === true && (action === 'scan' || message.args[key] === true);
+      const options = { fillPassword: allows('fillPassword'), fillTel: allows('fillTel') };
       if (action === 'scan') {
-        if (!evidenceCurrent(candidateEvidenceKey)) { scanRevision = null; return { ok: false, reason: 'stale' }; }
-        const result = manualAnalyzer.scanDocument(document);
+        scanRevision = null;
+        if (manualCandidate && options.fillTel) try { manualPhone ??= await features.generatePhoneCandidate(); } catch {}
+        if (captured !== workRevision) return denial('stale-document');
+        if (!evidenceCurrent(candidateEvidenceKey) ||
+          (manualCandidate && (candidateRevision !== approved.revision || candidateHref !== document.location.href))) return { ok: false, reason: 'stale' };
+        const result = manualAnalyzer.scanDocument(document, manualCandidate && { values: manualValues(options), options });
         scanRevision = result.ok ? approved.revision : null;
         scanHref = document.location.href;
         return result;
@@ -163,24 +178,9 @@ export async function installPage({ document, browserApi, isAllowedLocation, cre
       if (!manualCandidate || scanRevision !== approved.revision || candidateRevision !== approved.revision ||
         scanHref !== document.location.href || candidateHref !== document.location.href ||
         !evidenceCurrent(candidateEvidenceKey)) return { ok: false, reason: 'stale' };
-      const fillPassword = message.args.fillPassword === true && approved.policy.fillPassword === true;
-      const fillTel = message.args.fillTel === true && approved.policy.fillTel === true;
-      const values = {};
-      for (const key of ['family', 'given', 'fullName', 'familyKana', 'givenKana', 'fullKana', 'username', 'birthday', 'postalCode', 'prefecture', 'city', 'town']) {
-        if (typeof manualCandidate[key] === 'string') values[key] = manualCandidate[key];
-      }
-      if (fillPassword) values.password = manualCandidate.password;
-      if (fillTel) {
-        let phone = null;
-        try { phone = await features.generatePhoneCandidate(); } catch {}
-        const latest = await authorizeOwned('fill', manualRequests);
-        if (!latest.ok) return latest;
-        if (captured !== workRevision || latest.revision !== approved.revision || !evidenceCurrent(candidateEvidenceKey) ||
-          scanHref !== document.location.href || candidateHref !== document.location.href) return { ok: false, reason: 'stale' };
-        if (phone) values.tel = phone;
-      }
+      const values = manualValues(options);
       clearManual();
-      return manualAnalyzer.fillScanned(document, values, { fillPassword, fillTel });
+      return manualAnalyzer.fillScanned(document, values, options);
     } catch { return { ok: false, reason: 'operation-unavailable' }; }
     finally { busy = false; }
   }

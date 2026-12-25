@@ -1,4 +1,5 @@
 import { ADDRESS_ROLES, ADDRESS_VALUE_KEYS, KANA_ROLES, describe } from './analyzer-roles.js';
+import { datePartValues, findDateOption, fitsRange, isEmptyDateSelect, optionFor, validBirthday } from './analyzer-split.js';
 import { isPhoneCandidate } from './phone.js';
 import { fitsDeclaredPasswordRules } from './password-form.js';
 
@@ -35,14 +36,17 @@ export function fitsHint(entry, value) {
 export function controlFits(el, role) {
   if (el.localName === 'select') return role === 'prefecture' && !el.multiple;
   if (el.localName !== 'input') return false;
+  if (role === 'birthday' && el.type === 'date') return true;
   if (role === 'postal' || role === 'tel' || role === 'birthday') return el.type === 'text' || el.type === 'tel';
   return el.type === 'text';
 }
 
 const PLACEHOLDER_OPTION = /^(?:都道府県名?)?を?(?:(?:ご?選択|お選び)(?:して)?(?:(?:くだ|下)さい)?)?$/;
 
-export function isEmptyControl(el) {
-  if (el.localName !== 'select') return el.value === '';
+export function isEmptyControl(el, part) {
+  // A half-typed date or number reads as an empty value.
+  if (el.localName !== 'select') return el.value === '' && !el.validity?.badInput;
+  if (part) return isEmptyDateSelect(el, part);
   const selected = el.options[el.selectedIndex];
   if (!selected) return false;
   const value = selected.getAttribute('value');
@@ -258,6 +262,7 @@ export function matchesHtmlPattern(pattern, value) {
 }
 
 export function fitsConstraints(el, value) {
+  if (el.type === 'date' || el.type === 'number') return fitsRange(el, value);
   if (el.type === 'password' && !fitsDeclaredPasswordRules(el, value)) return false;
   if (el.maxLength >= 0 && value.length > el.maxLength) return false;
   if (el.minLength > 0 && value.length < el.minLength) return false;
@@ -283,7 +288,8 @@ function planAddress(entries, values) {
       plan.set(entry, { option });
     } else if (entry.role === 'postal') {
       if (!POSTAL_CODE.test(value)) return { reason: 'incompatible' };
-      const compatible = compatibleValue(entry.el, [value, `${value.slice(0, 3)}-${value.slice(3)}`]);
+      const [head, tail] = [value.slice(0, 3), value.slice(3)];
+      const compatible = compatibleValue(entry.el, entry.part ? [entry.part === 'head' ? head : tail] : [value, `${head}-${tail}`]);
       if (compatible === null) return { reason: 'incompatible' };
       plan.set(entry, { value: compatible });
     } else {
@@ -294,12 +300,23 @@ function planAddress(entries, values) {
   return { plan };
 }
 
-function validBirthday(value) {
-  const match = /^(19[7-9][0-9]|2000)\/(0[1-9]|1[0-2])\/(0[1-9]|[12][0-9]|3[01])$/.exec(value);
-  if (!match) return false;
-  const [year, month, day] = match.slice(1).map(Number);
-  const calendar = new Date(Date.UTC(year, month - 1, day));
-  return calendar.getUTCFullYear() === year && calendar.getUTCMonth() + 1 === month && calendar.getUTCDate() === day;
+function planBirthday(entries, birthday) {
+  if (typeof birthday !== 'string' || birthday === '') return { plan: new Map() };
+  if (!validBirthday(birthday)) return { reason: 'incompatible' };
+  const plan = new Map();
+  for (const entry of entries) {
+    const { el, part } = entry;
+    if (el.localName === 'select') {
+      const number = Number(datePartValues(el, part, birthday)[0]);
+      if (!findDateOption(el, part, number)) return { reason: 'no-option' };
+      plan.set(entry, { number });
+      continue;
+    }
+    const value = compatibleValue(el, part ? datePartValues(el, part, birthday) : [el.type === 'date' ? birthday.replaceAll('/', '-') : birthday]);
+    if (value === null) return { reason: 'incompatible' };
+    plan.set(entry, { value });
+  }
+  return { plan };
 }
 
 function usernameCandidates(value, maxLength) {
@@ -336,14 +353,15 @@ export function buildPlan(entries, values, options, skipped) {
   const passwordEntries = entries.filter(entry => entry.role === 'newPassword' || entry.role === 'confirmPassword');
   const incompatiblePassword = options.fillPassword && passwordEntries.some(entry => typeof values.password !== 'string' || values.password === '' ||
     !fitsConstraints(entry.el, values.password) || !fitsHint(entry, values.password));
-  const addressEntries = entries.filter((entry) => ADDRESS_ROLES.includes(entry.role));
-  if (addressEntries.length) {
-    const outcome = planAddress(addressEntries, values);
+  // Each of these is filled completely or not at all.
+  for (const [roles, planGroup] of [[ADDRESS_ROLES, (group) => planAddress(group, values)], [['birthday'], (group) => planBirthday(group, values.birthday)]]) {
+    const group = entries.filter((entry) => roles.includes(entry.role));
+    const outcome = planGroup(group);
     if (outcome.plan) outcome.plan.forEach((item, entry) => plan.set(entry, item));
-    else addressEntries.forEach((entry) => skipped.push({ reason: outcome.reason, ...describe(entry.el) }));
+    else group.forEach((entry) => skipped.push({ reason: outcome.reason, ...describe(entry.el) }));
   }
   for (const entry of entries) {
-    if (ADDRESS_ROLES.includes(entry.role)) continue;
+    if (ADDRESS_ROLES.includes(entry.role) || entry.role === 'birthday') continue;
     const isPassword = entry.role === 'newPassword' || entry.role === 'confirmPassword';
     if (isPassword && !options.fillPassword) continue;
     if (isPassword && incompatiblePassword) {
@@ -363,10 +381,6 @@ export function buildPlan(entries, values, options, skipped) {
     }
     let value = isPassword ? values.password : values[entry.role];
     if (typeof value !== 'string' || value === '') continue;
-    if (entry.role === 'birthday' && (!validBirthday(value) || !fitsConstraints(entry.el, value))) {
-      skipped.push({ reason: 'incompatible', ...describe(entry.el) });
-      continue;
-    }
     if (KANA_ROLES.includes(entry.role) && entry.kana === 'hira') value = toHiragana(value);
     const compatible = fitsHint(entry, value) ?
       candidateValuesFor(entry, value).find((candidate) => fitsConstraints(entry.el, candidate) && fitsHint(entry, candidate)) : undefined;
@@ -377,5 +391,6 @@ export function buildPlan(entries, values, options, skipped) {
 }
 
 export function holdsValue(entry, item) {
-  return item.option ? entry.el.options[entry.el.selectedIndex] === item.option : entry.el.value === item.value;
+  const option = optionFor(entry, item);
+  return option ? entry.el.options[entry.el.selectedIndex] === option : entry.el.value === item.value;
 }

@@ -1,7 +1,7 @@
 import { describe } from './analyzer-roles.js';
 import { createGestureIntentRecorder } from './gesture-intent.js';
 import { generatePhoneCandidate } from './phone.js';
-import { INLINE_ADDRESS_ROLES, INLINE_NAME_ROLES, INLINE_VALUE_KEYS, INLINE_CANDIDATE_KEYS, confirmMessageFor, inlinePolicyKey, validPasswordPolicy } from './inline-support.js';
+import { INLINE_ADDRESS_ROLES, INLINE_NAME_ROLES, INLINE_VALUE_KEYS, INLINE_CANDIDATE_KEYS, changesPageState, confirmMessageFor, inlinePolicyKey, mayRevealForm, validPasswordPolicy } from './inline-support.js';
 
 export { confirmMessageFor };
 
@@ -63,11 +63,19 @@ export function createInlineController({ document, analyzer, generateCandidate, 
     waiting.retryTimer = window.setTimeout(() => { void retryLoad(waiting); }, LOAD_RETRY_MS);
   }
 
+  // Every retry costs a native policy read, so unrelated page activity must not cause one.
+  function onLoadMutations(records) {
+    if (!loadWait || loadWait.dirty) return;
+    const pageState = !loadWait.pageStateSeen && records.some(record => changesPageState(document, record));
+    if (pageState) loadWait.pageStateSeen = true;
+    if (pageState || records.some(record => mayRevealForm(document, record))) queueLoadRetry();
+  }
+
   function waitForLoadForm() {
     if (stopped || loadWaitStarted || startingPolicy?.trigger !== 'load') return;
     loadWaitStarted = true;
-    const observer = new window.MutationObserver(queueLoadRetry);
-    loadWait = { observer, deadline: window.performance.now() + LOAD_WAIT_MS, retries: 0, dirty: false,
+    const observer = new window.MutationObserver(onLoadMutations);
+    loadWait = { observer, deadline: window.performance.now() + LOAD_WAIT_MS, retries: 0, dirty: false, pageStateSeen: false,
       retryTimer: null, timer: window.setTimeout(stop, LOAD_WAIT_MS) };
     observer.observe(document, { childList: true, subtree: true, attributes: true, characterData: true });
   }

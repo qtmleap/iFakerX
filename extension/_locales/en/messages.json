@@ -17,8 +17,25 @@
   "popup_open_settings": {
     "message": "Site settings and excluded sites"
   },
-  "popup_readonly_note": {
-    "message": "Name, password and phone choices follow the site settings in the iFakerX app and cannot be changed here."
+  "popup_policy_summary": {
+    "message": "Names: $NAMES$ · Password: $PASSWORD$ · Phone: $TEL$",
+    "placeholders": {
+      "names": {
+        "content": "$1"
+      },
+      "password": {
+        "content": "$2"
+      },
+      "tel": {
+        "content": "$3"
+      }
+    }
+  },
+  "popup_policy_on": {
+    "message": "On"
+  },
+  "popup_policy_off": {
+    "message": "Off"
   },
   "popup_step_generate": {
     "message": "1. Generate"
@@ -77,9 +94,6 @@
   "popup_dt_tel": {
     "message": "Phone"
   },
-  "popup_tel_hint": {
-    "message": "MIC unassigned block, no SMS, skipped when data expires"
-  },
   "popup_dt_password": {
     "message": "Password"
   },
@@ -99,7 +113,7 @@
     "message": "3. Fill preview"
   },
   "popup_preview_hint": {
-    "message": "Shows the candidate values. Formats are adjusted to each field, and mismatches are skipped with a reason in the result."
+    "message": "Shows the values that will be filled, adjusted to each field."
   },
   "popup_fill_password": {
     "message": "Also fill the password"
@@ -117,7 +131,7 @@
     "message": "(none)"
   },
   "popup_not_filled": {
-    "message": "(not filled)"
+    "message": "Not filled"
   },
   "popup_planned": {
     "message": " / Candidate: $VALUE$",
@@ -158,6 +172,17 @@
       }
     }
   },
+  "popup_scan_summary_one": {
+    "message": "$COUNT$ field can be filled: $FIELDS$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      },
+      "fields": {
+        "content": "$2"
+      }
+    }
+  },
   "popup_scan_failed": {
     "message": "Cannot analyze this page"
   },
@@ -178,8 +203,24 @@
       }
     }
   },
+  "popup_partial_one": {
+    "message": "The page changed after $COUNT$ field was filled, so it stopped. Check what was filled.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
   "popup_filled": {
     "message": "Filled $COUNT$ fields. Nothing was submitted.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "popup_filled_one": {
+    "message": "Filled $COUNT$ field. Nothing was submitted.",
     "placeholders": {
       "count": {
         "content": "$1"
@@ -194,6 +235,20 @@
   },
   "popup_skipped_summary": {
     "message": "$SUMMARY$ $COUNT$ fields skipped ($DETAILS$)",
+    "placeholders": {
+      "summary": {
+        "content": "$1"
+      },
+      "count": {
+        "content": "$2"
+      },
+      "details": {
+        "content": "$3"
+      }
+    }
+  },
+  "popup_skipped_summary_one": {
+    "message": "$SUMMARY$ $COUNT$ field skipped ($DETAILS$)",
     "placeholders": {
       "summary": {
         "content": "$1"

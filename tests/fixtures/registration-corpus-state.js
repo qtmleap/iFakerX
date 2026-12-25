@@ -170,11 +170,11 @@ export const STATE_SCENARIOS = [
     },
   },
   {
-    id: 'address-split-postal-code-fields-are-unsupported', category: 'address-contract', evidence: { kind: 'synthetic' },
+    id: 'address-split-postal-code-fields-are-filled-together', category: 'address-contract', evidence: { kind: 'synthetic' },
     html: `<form>${SPLIT_NAMES}<label for=postal-head>郵便番号</label><input id=postal-head maxlength=3><label for=postal-tail>郵便番号</label><input id=postal-tail maxlength=4>${NEW_PASSWORD}</form>`,
     expect: {
-      scan: { ok: true, roles: ['family', 'given', 'newPassword'] }, scanSkipped: ['postal-head:duplicate', 'postal-tail:duplicate'], fill: FILL_OK,
-      values: { family: '山田', given: '太郎', 'postal-head': '', 'postal-tail': '', password: '' },
+      scan: { ok: true, roles: ['family', 'given', 'newPassword', 'postal', 'postal'] }, fill: FILL_OK,
+      values: { family: '山田', given: '太郎', 'postal-head': '060', 'postal-tail': '0001', password: '' },
     },
   },
   {

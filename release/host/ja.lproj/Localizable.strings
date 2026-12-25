@@ -10,7 +10,7 @@
 "extension-unknown" = "設定を確認";
 "extension-failed" = "状態を確認できません";
 "check-again" = "再確認";
-"guide-skip-fallback" = "確認をスキップしてアプリへ進む";
+"guide-skip-fallback" = "あとで設定";
 "manually-enabled" = "Safariで有効にしました";
 "back" = "戻る";
 "close-guide" = "案内を閉じる";
@@ -22,8 +22,8 @@
 "enable-extension" = "機能拡張をオン";
 "open-settings" = "設定を開く";
 "turn-on-ifakerx" = "iFakerXをオン";
-"all-sites-title" = "すべてのサイトで有効";
-"all-sites-description" = "使わないサイトはホワイトリストに追加。";
+"all-sites-title" = "Webサイトへのアクセスを許可";
+"all-sites-description" = "アクセスの許可は、Safariの別の設定です。「すべてのWebサイト」を許可し、使わないサイトはホワイトリストに追加。";
 "safari-extension" = "Safariの機能拡張";
 "continue-setup" = "設定を続ける";
 "management-summary" = "入力方法・ホワイトリストはアプリで設定。";
@@ -70,6 +70,9 @@
 "permission-separate" = "Safariのアクセス許可は変更しません。";
 "excluded-empty" = "登録されたサイトはありません。";
 "remove-site" = "サイトを削除";
+"excluded-delete-title" = "ホワイトリストから削除しますか？";
+"site-delete-title" = "このサイトの個別設定を削除しますか？";
+"delete" = "削除";
 "add-site" = "サイトを追加";
 "https-site" = "HTTPSのURL";
 "origin-help" = "HTTPSのURLを入力してください。パスは保存しません。サブドメインやポートが異なる場合は別サイトです。";
@@ -118,6 +121,7 @@
 "error-invalid-origin" = "公開サイトの正しいHTTPS URLを入力してください。";
 "error-duplicate-origin" = "このサイトは追加済みです。";
 "error-site-limit" = "追加できるサイトは100件までです。";
+"error-auto-approval-needed" = "このサイトでの自動入力を許可するか、「確認して入力」を選んでください。";
 "error-native-unsupported" = "この設定形式は未対応です。入力補助は停止します。";
 "error-native-invalid-request" = "設定の要求が不正です。";
 "error-native-profile-unavailable" = "移行元のSafariプロファイルを確認できません。";

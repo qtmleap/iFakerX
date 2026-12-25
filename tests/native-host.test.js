@@ -156,6 +156,51 @@ test('guide offers a fallback in page content without adding a second footer act
   assert.match(models, /mutating func skipGuideFallback\(allowed: Bool\)/);
 });
 
+test('setup copy treats website access as a separate Safari setting', () => {
+  const read = language => fs.readFileSync(new URL(`../release/host/${language}.lproj/Localizable.strings`, import.meta.url), 'utf8');
+  const value = (strings, key) => new RegExp(`^"${key}" = "(.+)";$`, 'm').exec(strings)?.[1];
+  const [english, japanese] = ['en', 'ja'].map(read);
+  assert.equal(value(english, 'extension-enabled'), 'Extension is on');
+  assert.equal(value(japanese, 'extension-enabled'), '機能拡張はオン');
+  assert.match(value(english, 'all-sites-description'), /separate Safari setting.*Allow All Websites/);
+  assert.match(value(japanese, 'all-sites-description'), /Safariの別の設定.*「すべてのWebサイト」を許可/);
+  assert.doesNotMatch(value(english, 'all-sites-title'), /enabled/i);
+  assert.doesNotMatch(value(japanese, 'all-sites-title'), /有効/);
+  assert.equal(value(english, 'guide-skip-fallback'), 'Set up later');
+  assert.equal(value(japanese, 'guide-skip-fallback'), 'あとで設定');
+});
+
+test('deleting a site asks first, names it and uses the revision the row was shown with', () => {
+  for (const [file, prefix, call] of [
+    ['Settings/NativeExcludedSitesView.swift', 'excluded', 'model.removeExcluded('],
+    ['Settings/NativeSiteBehaviorsView.swift', 'site', 'model.removeSite('],
+  ]) {
+    const source = readHostFile(file);
+    const alert = source.split(`.alert(HostStrings.text("${prefix}-delete-title"), isPresented: $deletion.isPresent(), presenting: deletion) { item in`)[1]?.split('\n    }\n')[0];
+    assert.ok(alert, file);
+    assert.match(alert, /"cancel"\), role: \.cancel\)/);
+    assert.ok(alert.includes(`role: .destructive) { ${call}item.origin, expectedRevision: item.revision) }`), file);
+    assert.ok(alert.includes(`.accessibilityIdentifier("${prefix}-delete-confirm")`), file);
+    assert.match(alert, /message: \{ item in Text\(item\.origin\) \}/);
+    assert.equal(source.split(call).length, 2, `${call} runs only from its confirmation`);
+    assert.match(source, /deletion = NativeSiteDeletion\(origin: \w+(?:\.origin)?, revision: snapshot\.revision\)/);
+  }
+});
+
+test('automatic filling consent names the site and is passed to the save', () => {
+  const editor = readHostFile('Settings/NativeSiteBehaviorsView.swift').split('private struct NativeSiteEditor: View')[1];
+  assert.match(editor, /\[request\.origin, HostStrings\.text\("auto-warning"\)\]/);
+  assert.match(editor, /approvedOrigin = request\.origin \?\? ""/);
+  assert.match(editor, /model\.saveSite\(saved, [^\n]*approvedOrigin: approvedOrigin\)/);
+  assert.match(editor, /inputErrorCode == NativeSettingsModel\.approvalNeededCode[\s\S]*?requestConsent\(savesOnApproval: true\)/);
+  assert.equal(editor.split('autoApproved = true').length, 2, 'only the alert approves');
+  const code = /approvalNeededCode = "([^"]+)"/.exec(readHostFile('Settings/NativeSettingsModel.swift'))[1];
+  for (const language of ['en', 'ja']) {
+    const strings = fs.readFileSync(new URL(`../release/host/${language}.lproj/Localizable.strings`, import.meta.url), 'utf8');
+    assert.ok(strings.includes(`"error-${code}" = `), language);
+  }
+});
+
 test('settings uses a native two-column split only in regular width and regular height', () => {
   const source = app();
   const foundation = readHostFile('App/HostModels.swift').split('#if canImport(UIKit)')[0];

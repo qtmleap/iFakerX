@@ -23,7 +23,6 @@ export const LABELS = Object.freeze({
   'option-neutral': 'name_neutral',
   'label-fill-password': 'popup_fill_password',
   'label-fill-tel': 'popup_fill_tel',
-  'readonly-note': 'popup_readonly_note',
 });
 // Both mean that no page script is reachable, so they share the advice to allow the site and reload.
 const REASON_ALIASES = { 'needs-permission': 'site-not-allowed', 'no-live-document': 'site-not-allowed' };
@@ -51,6 +50,8 @@ export async function initPopup({ document, browser }) {
     const text = t(key, substitutions);
     return text === key ? '' : text;
   };
+  // A count of one has its own message, because the translator has no plural rules.
+  const sayCount = (key, count, substitutions) => say(count === 1 ? `${key}_one` : key, substitutions);
   const setLabel = (identifier, key) => {
     const text = say(key);
     if (text) byId(identifier).textContent = text;
@@ -62,11 +63,11 @@ export async function initPopup({ document, browser }) {
   let readOnly = true;
   let status = null;
   let policy = null;
-  let candidate = null;
-  let addressWarning = false;
+  // What the last adopted scan plans to write. It stays after a fill to show what was filled.
+  let preview = null;
   let passwordShown = false;
   let scan = null;
-  // True only while the page still holds the previewed candidate together with a matching scan.
+  // True only while the page still holds the previewed candidate together with a matching scan. Only then may Fill write.
   let fresh = false;
   let busy = false;
 
@@ -78,7 +79,9 @@ export async function initPopup({ document, browser }) {
     return field?.role === 'tel' ? fillTel : true;
   }
 
-  const fillableFields = () => scan?.ok === true ? list(scan.fields).filter(isSelected) : [];
+  // The page plans with its whole policy, and the choices here can only leave fields out.
+  const isPlanned = field => typeof field?.value === 'string' && isSelected(field);
+  const fillableFields = () => scan?.ok === true ? list(scan.fields).filter(isPlanned) : [];
 
   function updateControls() {
     const ready = status === 'ready';
@@ -113,23 +116,31 @@ export async function initPopup({ document, browser }) {
 
   const skipReason = item => say(keyOf('skip_', item?.reason)) || say('skip_unsupported');
 
-  function renderCandidate() {
-    byId('preview').hidden = candidate === null;
-    if (candidate === null) return;
-    const none = say('popup_none');
-    const address = [candidate.prefecture, candidate.city, candidate.town].filter(Boolean).join('');
+  function renderPreview() {
+    byId('preview').hidden = preview === null;
+    const fields = list(preview?.fields).filter(field => !fresh || isSelected(field));
+    const valuesOf = (...roles) => roles.flatMap(role => fields.filter(field => field.role === role).map(field => field.value));
+    const birthday = valuesOf('birthday');
+    const [password] = valuesOf(...PASSWORD_ROLES);
     const values = {
-      name: candidate.fullName,
-      kana: candidate.fullKana,
-      username: candidate.username,
-      birthday: candidate.birthday,
-      postal: candidate.postalCode,
-      address: addressWarning ? say('popup_address_warning') : address,
-      password: passwordShown ? candidate.password : PASSWORD_MASK,
-      tel: say(choices().fillTel ? 'popup_tel_hint' : 'popup_not_filled'),
+      name: valuesOf('fullName', 'family', 'given').join(' '),
+      kana: valuesOf('fullKana', 'familyKana', 'givenKana').join(' '),
+      username: valuesOf('username')[0],
+      // Separate year, month and day controls are filled completely or not at all.
+      birthday: birthday.length > 1 ? preview.birthday : birthday[0],
+      postal: valuesOf('postal').join('-'),
+      address: preview?.addressWarning ? say('popup_address_warning') : valuesOf('prefecture', 'city', 'town').join(''),
+      password: password && !passwordShown ? PASSWORD_MASK : password,
+      tel: valuesOf('tel')[0],
     };
-    for (const [name, value] of Object.entries(values)) byId(`preview-${name}`).textContent = value || none;
+    for (const [name, value] of Object.entries(values)) byId(`preview-${name}`).textContent = value || say('popup_not_filled');
+    byId('btn-toggle-password').hidden = !password;
     setLabel('btn-toggle-password', passwordShown ? 'popup_hide' : 'popup_show');
+  }
+
+  function scanLine(field) {
+    return field.reason && isSelected(field) ? say('popup_skipped_item', [fieldName(field), skipReason(field)]) :
+      `${fieldName(field)}: ${say('popup_not_filled')}`;
   }
 
   function renderScan() {
@@ -138,8 +149,8 @@ export async function initPopup({ document, browser }) {
     let text = '';
     if (scan?.ok === true) {
       const fields = fillableFields();
-      text = say('popup_scan_summary', [fields.length, fields.map(fieldName).join(', ') || say('popup_none')]);
-      for (const field of list(scan.fields)) if (!isSelected(field)) lines.push(`${fieldName(field)} ${say('popup_not_filled')}`);
+      text = sayCount('popup_scan_summary', fields.length, [fields.length, fields.map(fieldName).join(', ') || say('popup_none')]);
+      for (const field of list(scan.fields)) if (!isPlanned(field)) lines.push(scanLine(field));
     } else if (scan) text = reasonText(scan.reason, 'popup_scan_failed');
     for (const item of list(scan?.skipped)) lines.push(say('popup_skipped_item', [fieldName(item), skipReason(item)]));
     byId('scan-text').textContent = text;
@@ -150,6 +161,13 @@ export async function initPopup({ document, browser }) {
     }));
   }
 
+  function renderPolicySummary() {
+    const state = allowed => say(allowed === true ? 'popup_policy_on' : 'popup_policy_off');
+    byId('policy-summary').hidden = !readOnly || policy === null;
+    byId('policy-summary').textContent = policy === null ? '' : say('popup_policy_summary',
+      [say(`name_${policy.nameStyle}`) || say('popup_none'), state(policy.fillPassword), state(policy.fillTel)]);
+  }
+
   function adoptPolicy(next) {
     if (!next || typeof next !== 'object') return;
     const mirror = readOnly || policy === null;
@@ -158,6 +176,7 @@ export async function initPopup({ document, browser }) {
     for (const [identifier, allowed] of [['fill-password', next.fillPassword === true], ['fill-tel', next.fillTel === true]]) {
       byId(identifier).checked = allowed && (mirror || byId(identifier).checked);
     }
+    renderPolicySummary();
   }
 
   async function askBackground(message) {
@@ -176,7 +195,7 @@ export async function initPopup({ document, browser }) {
     if (response.reason === 'stale-document') {
       setStatus('unavailable');
       passwordShown = false;
-      renderCandidate();
+      renderPreview();
     }
     return response;
   }
@@ -216,10 +235,10 @@ export async function initPopup({ document, browser }) {
     const adopt = !keepPreview || fillableFields().length > 0;
     fresh = adopt && scan.ok === true;
     if (adopt) {
-      candidate = generated.candidate;
-      addressWarning = generated.addressWarning === true;
+      preview = scan.ok === true ? { birthday: generated.candidate.birthday, addressWarning: generated.addressWarning === true,
+        fields: list(scan.fields).filter(field => typeof field?.value === 'string') } : null;
       passwordShown = false;
-      renderCandidate();
+      renderPreview();
     }
     renderScan();
     return fresh;
@@ -233,21 +252,26 @@ export async function initPopup({ document, browser }) {
   function showFillResult(result) {
     const filled = list(result.filled).length;
     if (result.ok !== true) {
-      if (result.reason === 'stale' && filled > 0) showResult(say('popup_partial', [filled]), true);
+      if (result.reason === 'stale' && filled > 0) showResult(sayCount('popup_partial', filled, [filled]), true);
       else showResult(reasonText(result.reason, 'popup_fill_error'), true);
       return;
     }
-    const summary = say('popup_filled', [filled]);
+    const summary = sayCount('popup_filled', filled, [filled]);
     const skipped = list(result.skipped);
     const details = skipped.map(item => `${fieldName(item)}: ${skipReason(item)}`).join(', ');
-    showResult(skipped.length ? say('popup_skipped_summary', [summary, skipped.length, details]) : summary);
+    showResult(skipped.length ? sayCount('popup_skipped_summary', skipped.length, [summary, skipped.length, details]) : summary);
   }
 
   async function fill() {
     showResult('');
-    // Keep showing what was filled last when the page has nothing left to fill.
-    if (!fresh && !await preparePreview({ keepPreview: true })) return;
+    if (!fresh) {
+      // A new candidate is only shown here. Writing it takes another click, so nothing unseen is ever filled.
+      // What was filled last stays visible when the page has nothing left to fill.
+      if (await preparePreview({ keepPreview: true }) && fillableFields().length > 0) showResult(say('popup_confirm_fill_prompt'));
+      return;
+    }
     if (fillableFields().length === 0) return;
+    preview = { ...preview, fields: preview.fields.filter(isSelected) };
     const result = await askPage('fill', choices());
     // The page forgets the candidate and the scan on every fill, so the next one starts over.
     fresh = false;
@@ -270,7 +294,7 @@ export async function initPopup({ document, browser }) {
   }
 
   function applyChoice() {
-    renderCandidate();
+    renderPreview();
     renderScan();
     updateControls();
   }
@@ -281,7 +305,7 @@ export async function initPopup({ document, browser }) {
   byId('btn-fill').addEventListener('click', () => { void run(fill); });
   byId('btn-regenerate').addEventListener('click', () => { void run(regenerate); });
   byId('btn-open-settings').addEventListener('click', () => { void openSettings(); });
-  byId('btn-toggle-password').addEventListener('click', () => { passwordShown = !passwordShown; renderCandidate(); });
+  byId('btn-toggle-password').addEventListener('click', () => { passwordShown = !passwordShown; renderPreview(); });
   byId('name-style').addEventListener('change', () => { void run(regenerate); });
   byId('fill-password').addEventListener('change', applyChoice);
   byId('fill-tel').addEventListener('change', applyChoice);
@@ -294,7 +318,7 @@ export async function initPopup({ document, browser }) {
     } catch {}
     const uiState = await askBackground({ type: 'ui-state' });
     readOnly = uiState.readOnly !== false;
-    byId('readonly-note').hidden = !readOnly;
+    byId('policy-overrides').hidden = readOnly;
     if (readOnly) setLabel('btn-open-settings', 'options_open_app');
     if (tabId === null) deny();
     else await preparePreview();
