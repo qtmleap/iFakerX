@@ -1,5 +1,5 @@
-import { CONTROLS, HEADINGS, NAV_FOOTER, blockBeside, formHeadings, headingRank, hiddenReason, ineligibleReason, isStepCaption, memo,
-  normalized, precedes, registrationText } from './analyzer-headings.js';
+import { CONTROLS, HEADINGS, NAV_FOOTER, advertises, captionSubject, formHeadings, headingRank, hiddenReason, ineligibleReason, isAside, isLinked,
+  isStepCaption, isTitle, memo, normalized, opens, precedes, registers, registrationText } from './analyzer-headings.js';
 import { autocompleteTokens, controlIneligibleReason, labelTexts, resolveRole, textKey } from './analyzer-roles.js';
 import { controlFits, hintConstraint } from './analyzer-values.js';
 
@@ -15,6 +15,7 @@ export function passwordSignals(form) {
   return { current, fresh };
 }
 
+// Expects a caption without its step number.
 function negativeText(text) {
   return /^(?:log[ -]?in\b|sign[ -]?in\b|ログイン|(?:reset|change|forgot)(?: your)? password\b|password (?:reset|recovery|change)\b|パスワード(?:の)?(?:再設定|変更|リセット)|(?:お)?支払い|決済|購入手続き|checkout\b|payment\b|pay now\b|支払う)/.test(text) ||
     /^(?:account (?:settings|preferences|security)\b|(?:edit|update|manage)(?: your)? (?:account|profile)\b|(?:アカウント|会員|メンバー|ユーザー)(?:情報)?(?:の)?(?:設定|編集|変更))/.test(text);
@@ -25,65 +26,61 @@ function applicableForm(form) {
     ['text', 'email', 'password', 'tel'].includes(control.type) && !ineligibleReason(control));
 }
 
-// Only the upper native headings may title a registration, while any heading may speak against it.
-const TITLES = 'h1, h2, h3, [role="heading"]';
-const LINKS = 'a, [role="link"]';
 const HEADER = 'header, [role="banner"]';
-const visibleTitles = (node) => [...node.querySelectorAll(TITLES)].filter((heading) => !ineligibleReason(heading));
-const isLinked = (heading) => !!heading.closest(LINKS) || !!heading.querySelector(LINKS);
-const registers = (heading) => registrationText(normalized(heading.textContent)) && !heading.closest(NAV_FOOTER) && !isLinked(heading);
-
-function headerBeside(heading, form) {
-  const header = heading.closest(HEADER);
-  return header && !header.contains(form) ? header : null;
-}
+const visibleTitles = (node) => [...node.querySelectorAll(HEADINGS)].filter((heading) => isTitle(heading) && !ineligibleReason(heading));
+const subject = (heading) => captionSubject(heading.textContent);
 
 // Several headings in a header beside the form are a site menu when all are links, or when the form has a registration title of its own
 // and they come with links or only name other pages. Any other header may be the title of the form.
 function isMasthead(header, form, cache) {
   const titles = visibleTitles(header);
-  return titles.length > 1 && (titles.every(isLinked) || (memo(cache, form, () => visibleTitles(form).some(registers)) &&
-    (!!header.querySelector(`nav, ${LINKS}`) || titles.every((title) => negativeText(normalized(title.textContent))))));
+  return titles.length > 1 && (titles.every(isLinked) || (memo(cache, 'registers', form, () => visibleTitles(form).some(registers)) &&
+    (!!header.querySelector('nav, a, [role="link"]') || titles.every((title) => negativeText(subject(title))))));
 }
 
-// A block beside the form with a link to the registration advertises it instead of being its title. A site menu in the block does not count.
-function advertises(heading, form, cache) {
-  const header = headerBeside(heading, form);
-  return [header, blockBeside(heading, form)].some((block) => block && memo(cache, block, () => [...block.querySelectorAll(LINKS)].some((link) =>
-    registrationText(normalized(link.textContent)) && (block === header || !link.closest(NAV_FOOTER)) && !ineligibleReason(link))));
-}
-
-// The heading a form opens with, unless others of its rank make it the caption of a part.
-function openingTitle(form) {
-  const [first, ...others] = visibleTitles(form).filter((heading) => !heading.closest(NAV_FOOTER));
-  const control = form.querySelector(CONTROLS);
-  return first && !(control && precedes(control, first)) &&
-    others.every((other) => headingRank(other) > headingRank(first)) ? [first] : [];
+// The heading a form opens with, before its first field. Menus, asides, offers and step captions in the form do not open it.
+function openingTitle(form, cache) {
+  const first = visibleTitles(form).find((heading) => !heading.closest(NAV_FOOTER) && !isStepCaption(heading) && !isAside(heading, form) &&
+    !advertises(heading, form, cache));
+  return first && opens(first, form, cache) ? [first] : [];
 }
 
 // A caption of the registrant's own data divides a registration instead of replacing its title.
-const PART_CAPTION = /^(?:(?:your|account|basic|personal|user|member) )+(?:details|info(?:rmation)?|profile)$|^(?:お客様|会員|基本|個人|登録|アカウント)の?(?:情報|プロフィール)(?:の?ご?(?:入力|登録))?$/;
-// A later heading of the same or a higher rank starts a part that this one does not cover, unless it only counts or divides the steps.
-const isShadowedBy = (heading, other) => headingRank(other) <= headingRank(heading) && !isStepCaption(other) &&
-  !(headingRank(other) === headingRank(heading) && heading.parentElement.contains(other) && PART_CAPTION.test(normalized(other.textContent)));
+const PART_CAPTION = /^(?:(?:your|account|basic|personal|user|member) )+(?:details|info(?:rmation)?|profile|name|address)$|^(?:お客様|会員|基本|個人|登録|アカウント)の?(?:情報|プロフィール)(?:の?ご?(?:入力|登録))?$/;
+
+// The headings that still title the form: a later one of the same or a higher rank starts a part that an earlier one does not cover, unless
+// it only counts the steps, or is a part caption of its rank in the form, its section, or the block of the earlier one.
+function lastingTitles(headings, form) {
+  const lasting = new Set(), farthest = new Map();
+  const own = form.closest('section, article') || form;
+  let least = Infinity;
+  for (const heading of headings.reverse()) {
+    const rank = headingRank(heading), caption = farthest.get(rank);
+    if (least > rank && (!caption || heading.parentElement.contains(caption))) lasting.add(heading);
+    if (isStepCaption(heading)) continue;
+    const isPart = PART_CAPTION.test(subject(heading));
+    if (isPart && !caption && !own.contains(heading)) farthest.set(rank, heading);
+    least = Math.min(least, isPart ? rank + 0.5 : rank);
+  }
+  return lasting;
+}
 
 // The headings before or in the form, and those the page names it by. Any may speak against a registration, but only a title for one.
 function scopedHeadings(form) {
-  const mastheads = new Map(), offers = new Map();
+  const cache = {};
   const leads = (heading) => {
     if (!precedes(heading, form)) return false;
-    const header = headerBeside(heading, form);
-    return !(header && memo(mastheads, header, () => isMasthead(header, form, mastheads)));
+    const header = heading.closest(HEADER);
+    return !(header && !header.contains(form) && memo(cache, 'masthead', header, () => isMasthead(header, form, cache)));
   };
   const named = (form.getAttribute('aria-labelledby') || '').split(/\s+/).map((id) => form.ownerDocument.getElementById(id))
     .filter((heading) => heading?.matches(HEADINGS) && !ineligibleReason(heading));
-  const around = formHeadings(form, true).filter((heading) => (form.contains(heading) || leads(heading)) && !ineligibleReason(heading));
-  const chain = [...around.filter((heading) => !form.contains(heading)), ...openingTitle(form)];
-  const covers = (heading) => form.contains(heading) || (leads(heading) && !advertises(heading, form, offers) &&
-    !chain.some((other) => precedes(heading, other) && isShadowedBy(heading, other)));
-  const titles = [...formHeadings(form).filter((heading) => registers(heading) && !ineligibleReason(heading) && covers(heading)), ...named.filter(registers)];
+  const around = formHeadings(form, true, true, cache).filter((heading) => (form.contains(heading) || leads(heading)) && !ineligibleReason(heading));
+  const lasting = lastingTitles([...around.filter((heading) => !form.contains(heading)), ...openingTitle(form, cache)], form);
+  const titles = formHeadings(form, false, false, cache).filter((heading) => registers(heading) && !ineligibleReason(heading) &&
+    (form.contains(heading) ? !isAside(heading, form) : lasting.has(heading)) && !advertises(heading, form, cache));
   const texts = (list) => [...new Set(list.map((heading) => normalized(heading.textContent)).filter(Boolean))];
-  return { headings: texts([...around, ...named]), positiveHeadings: texts(titles.filter((heading) => heading.matches(TITLES))) };
+  return { headings: texts([...around, ...named]), positiveHeadings: texts([...titles, ...named.filter(registers)]) };
 }
 
 function formActions(form) {
@@ -143,11 +140,12 @@ function formContext(form, forms, doc) {
   const actionPath = formActionPath(form);
   const registerAction = registrationActions.some((text) => registrationText(text) || /(?:^|\s|&)sign[ -]?up$/.test(text) || text === '登録');
   const nextAction = continuationActions.some((text) => /^(?:次へ(?:進む)?|next|continue|認証コードを(?:送る|送信))$/.test(text));
-  const registrationHeading = positiveHeadings.some(registrationText);
+  const registrationHeading = positiveHeadings.length > 0;
+  const purposes = headings.map(captionSubject);
   const registrationTitle = registrationText(title) && !/(?:\blog[ -]?in\b|\bsign[ -]?in\b|ログイン)/.test(title);
-  const credentialSetup = headings.some((text) => /^(?:choose|set|enter)(?: (?:a|your))? new password\b/.test(text));
+  const credentialSetup = purposes.some((text) => /^(?:choose|set|enter)(?: (?:a|your))? new password\b/.test(text));
   const payment = controls.some((control) => !hiddenReason(control) && autocompleteTokens(control)?.some((token) => token.startsWith('cc-')));
-  const negative = signals.current || headings.some(negativeText) || actions.some(negativeText) ||
+  const negative = signals.current || purposes.some(negativeText) || actions.some(negativeText) ||
     payment || (credentialSetup && !(registrationHeading && registerAction)) ||
     /(?:^|\/)(?:log[_-]?in|sign[_-]?in|checkout|payments?|reset[_-]?password|password[_-]?reset)(?:[/.]|$)|\/passwords?\/(?:reset|change)(?:[/.]|$)/i.test(actionPath) ||
     (forms.length === 1 && !registrationText(title) && negativeText(title));
