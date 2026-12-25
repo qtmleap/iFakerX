@@ -182,11 +182,21 @@ const isTextInput = (el) => el.localName === 'input' && el.type === 'text';
 // A text control whose label asks for an email address is one, whatever its tokens and name say.
 export const isEmailText = (el) => isTextInput(el) && settledLabels(el).some(isEmailLabel);
 
+export const CODE_TEXT = /verification|verify|otp|code|確認(?:コード|番号)|認証(?:コード|番号)/;
+export const USERNAME_TEXT = /user ?name|user ?id|ユーザー? ?(?:名|id)/;
+export const ALTERNATIVE_TEXT = /\bor\b|\/|または|もしくは/;
+export const unmarked = (text) => text.replace(NECESSITY, ' ').replace(/^[\s*※:・]+/, '');
+
+// A bracketed note after the address's own name explains it, unless the note offers something else.
+const PURPOSE_NOTE = /^((?:e-?mail(?: address)?|メールアドレス|電子メール) ?)[(\[【]([^)\]】]*)[)\]】]/;
+const withoutPurpose = (text) => unmarked(text).replace(PURPOSE_NOTE,
+  (whole, heading, note) => ALTERNATIVE_TEXT.test(note) ? whole : heading);
+
 // Too loose to write an address by, but enough to know that a generated username does not belong there.
 function mentionsEmail(el) {
   const texts = labelTexts(el).map((text) => text.normalize('NFKC').toLowerCase().replace(/\s+/g, ' '));
   return isTextInput(el) && texts.some((text) => /e-?mail|メール/.test(text)) &&
-    !texts.some((text) => /user ?name|user ?id|ユーザー? ?(?:名|id)|verification|verify|otp|code|認証|確認コード/.test(text));
+    !texts.some((text) => CODE_TEXT.test(text) || USERNAME_TEXT.test(withoutPurpose(text)));
 }
 
 function birthdayRole(el) {

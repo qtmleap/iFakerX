@@ -285,6 +285,25 @@ test('the address is never offered for a code, a username or a loosely named fie
   }
 });
 
+const ANNOTATED = ['メールアドレス（ログインID）', 'メールアドレス ※ログイン時に使用します', 'メールアドレス（PC・携帯）', 'メールアドレス 例）taro@example.com',
+  'Email address (used to sign in)', 'Email (work)'];
+const DECLARED = ['type=email', 'type=text autocomplete=email'];
+const declared = (label, attributes) => `<label for=email>${label}</label><input id=email ${attributes}>`;
+
+test('a declared email control may carry notes after its heading', async context => {
+  for (const label of ANNOTATED) for (const attributes of DECLARED) {
+    const run = await open(context, experiment, page(declared(label, attributes) + PASSWORD));
+    assert.deepEqual([run.confirmations, run.value('email')], [[DISCLOSED.en], ALIAS], `${label} ${attributes}`);
+  }
+});
+
+test('a declared email control asking for a code or offering a username is left alone', async context => {
+  for (const label of ['Email verification code', 'Email OTP', 'Email or username', 'メールアドレス または ユーザー名']) for (const attributes of DECLARED) {
+    const run = await open(context, experiment, page(declared(label, attributes) + NAME + PASSWORD));
+    assert.deepEqual([run.confirmations, run.value('email'), run.asked.includes('selected-fill')], [[ORDINARY], '', false], `${label} ${attributes}`);
+  }
+});
+
 test('a password that will not be filled does not start a fill', async context => {
   const markup = page(NAME + PASSWORD + '<input id=email aria-label=Other>');
   for (const fillPassword of [false, true]) {
