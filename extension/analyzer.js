@@ -124,9 +124,7 @@ function analyzeForm(form, context) {
 
   const passwords = [];
   let incomplete = false;
-  const others = fresh.filter((el) => autocompleteContext(el, scan).foreign);
-  // A form without any field of the registrant is left to the check before a write, which refuses all of it.
-  const foreign = entries.length || others.length < fresh.length ? others : [];
+  const foreign = fresh.filter((el) => autocompleteContext(el, scan).foreign);
   for (const el of fresh) {
     if (foreign.includes(el)) { skip(el, 'unsupported'); continue; }
     // After the password of someone else, the next one may be its confirmation.

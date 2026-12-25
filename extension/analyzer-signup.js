@@ -1,6 +1,6 @@
-import { CONTROLS, HEADINGS, NAV_FOOTER, advertises, captionSubject, formHeadings, headingRank, hiddenReason, ineligibleReason, isAside, isLinked,
-  isRegistrationAction, isStepCaption, isTitle, memo, normalized, opens, precedes, readPage, registers, registrationText } from './analyzer-headings.js';
-import { autocompleteTokens, controlIneligibleReason, labelTexts, resolveRole, textKey } from './analyzer-roles.js';
+import { CONTROLS, HEADINGS, NAV_FOOTER, advertises, callTexts, captionSubject, formHeadings, headingRank, hiddenReason, ineligibleReason, isAside, isLinked,
+  isRegistrationAction, isSearch, isStepCaption, isTitle, memo, normalized, opens, precedes, readPage, registers, registrationText } from './analyzer-headings.js';
+import { autocompleteTokens, controlIneligibleReason, labelTexts, registersOther, resolveRole, textKey } from './analyzer-roles.js';
 import { controlFits, hintConstraint } from './analyzer-values.js';
 
 export function passwordSignals(form) {
@@ -17,13 +17,14 @@ export function passwordSignals(form) {
 
 // Expects a caption without its step number.
 function negativeText(text) {
-  return /^(?:log[ -]?in\b|sign[ -]?in\b|ログイン|(?:reset|change|forgot)(?: your)? password\b|password (?:reset|recovery|change)\b|パスワード(?:の)?(?:再設定|変更|リセット)|(?:お)?支払い|決済|購入手続き|checkout\b|payment\b|pay now\b|支払う)/.test(text) ||
-    /^(?:account (?:settings|preferences|security)\b|(?:edit|update|manage)(?: your)? (?:account|profile)\b|(?:アカウント|会員|メンバー|ユーザー)(?:登録)?(?:情報|内容)?(?:の)?(?:設定|編集|変更|更新))/.test(text);
+  return /^(?:log[ -]?in\b|sign[ -]?in\b|ログイン|(?:reset|change|update|forgot(?:ten)?)(?: (?!password)\w+){0,3} password\b|create (?:a |your )?new password\b|password (?:reset|recovery|change)\b|(?:新しい)?パスワード[のを]?(?:再設定|再発行|再登録|変更|リセット)|新しいパスワード[のを](?:設定|入力|登録)|(?:お)?支払い|決済|購入手続き|checkout\b|payment\b|pay now\b|支払う)/.test(text) ||
+    /^(?:account (?:settings|preferences|security)\b|(?:edit|update|manage)(?: your)? (?:account|profile)\b|(?:アカウント|会員|メンバー|ユーザー?)(?:登録)?(?:情報|内容)?(?:の)?(?:設定|編集|変更|更新))/.test(text);
 }
 
+// A form that only searches the site is none of those that the page may be about.
 function applicableForm(form) {
   return !ineligibleReason(form) && [...form.elements].some((control) =>
-    ['text', 'email', 'password', 'tel'].includes(control.type) && !ineligibleReason(control));
+    ['text', 'email', 'password', 'tel'].includes(control.type) && !isSearch(control) && !ineligibleReason(control));
 }
 
 const HEADER = 'header, [role="banner"]';
@@ -40,7 +41,7 @@ function isMasthead(header, form, cache) {
   const titles = visibleTitles(header);
   const names = titles.map((title) => negativeText(subject(title)));
   return titles.length > 1 && (titles.every(isLinked) || (openingTitles(form, cache).some(registers) &&
-    (!!header.querySelector(names[0] ? 'nav' : 'nav, a, [role="link"]') || names.every(Boolean))));
+    (!!header.querySelector(`nav, [role="navigation"]${names[0] ? '' : ', a, [role="link"]'}`) || names.every(Boolean))));
 }
 
 // A caption of the registrant's own data divides a registration instead of replacing its title.
@@ -76,16 +77,16 @@ function scopedHeadings(form, page) {
   const around = formHeadings(form, true, true, cache).filter((heading) => (form.contains(heading) || leads(heading)) && !ineligibleReason(heading));
   const lasting = lastingTitles([...around.filter((heading) => !form.contains(heading)), ...openingTitles(form, cache)], form);
   const titles = formHeadings(form, false, false, cache).filter((heading) => registers(heading) && !ineligibleReason(heading) &&
-    (form.contains(heading) ? !isAside(heading, form) && opens(heading, form, cache) : lasting.has(heading)) && !advertises(heading, form, cache));
-  const texts = (list) => [...new Set(list.map((heading) => normalized(heading.textContent)).filter(Boolean))];
-  return { headings: texts([...around, ...named]), positiveHeadings: texts([...titles, ...named.filter(registers)]) };
+    lasting.has(heading) && !advertises(heading, form, cache));
+  const texts = (list, names = []) => [...new Set([...list.map((heading) => heading.textContent), ...names].map(normalized).filter(Boolean))];
+  return { headings: texts([...around, ...named], labelTexts(form, false)), positiveHeadings: texts([...titles, ...named.filter(registers)]) };
 }
 
+// Every name of the buttons of the form, wherever they stand, and of the links in it.
 function formActions(form) {
-  return [...form.querySelectorAll('button, input[type=submit], input[type=button], a')]
-    .filter((control) => !ineligibleReason(control))
-    .map((control) => ({ text: normalized(control.localName === 'input' ? control.value : control.textContent),
-      kind: control.localName === 'a' ? 'link' : 'control' })).filter((action) => action.text);
+  return [...form.elements, ...form.querySelectorAll('input[type=image], a')]
+    .filter((control) => control.matches('button, input[type=submit], input[type=button], input[type=image], a') && !ineligibleReason(control))
+    .flatMap((control) => callTexts(control).map((text) => ({ text, kind: control.localName === 'a' ? 'link' : 'control' })));
 }
 
 function formActionPath(form) {
@@ -144,7 +145,7 @@ function formContext(form, forms, doc, page) {
   const credentialSetup = purposes.some((text) => /^(?:choose|set|enter)(?: (?:a|your))? new password\b/.test(text));
   const payment = controls.some((control) => !hiddenReason(control) && autocompleteTokens(control)?.some((token) => token.startsWith('cc-')));
   const negative = signals.current || purposes.some(negativeText) || actions.some((text) => negativeText(captionSubject(text))) ||
-    payment || (credentialSetup && !(registrationHeading && registerAction)) ||
+    [title, ...registrationActions].some(registersOther) || payment || (credentialSetup && !(registrationHeading && registerAction)) ||
     /(?:^|\/)(?:log[_-]?in|sign[_-]?in|checkout|payments?|reset[_-]?password|password[_-]?reset)(?:[/.]|$)|\/passwords?\/(?:reset|change)(?:[/.]|$)/i.test(actionPath) ||
     (forms.length === 1 && !registrationText(pageSubject) && negativeText(pageSubject));
   const passwords = controls.filter((control) => control.type === 'password');
@@ -174,7 +175,7 @@ function formContext(form, forms, doc, page) {
 
 export function signupContext(doc) {
   const forms = [...doc.forms].filter(applicableForm);
-  const page = forms.length > 1 ? readPage(doc) : {};
+  const page = doc.forms.length > 1 ? readPage(doc) : {};
   const contexts = forms.map((form) => formContext(form, forms, doc, page));
   const candidates = contexts.filter((context) => context.candidate);
   if (candidates.length > 1) return { ok: false, reason: 'ambiguous-forms' };

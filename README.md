@@ -114,7 +114,7 @@ Postal preparation downloads the official archive only when the local cache is a
 
 `python3 scripts/prepare-postal-data.py` prepares the official Japan Post source (downloading only when the archive is absent). Then `node scripts/bundle-addresses.mjs` creates the bundled 47 plain-JSON prefecture shards. The extension can fill coherent postal/prefecture/city/town fields, never house numbers or billing/shipping. Initial data is bundled and replaced with app updates. See [data strategy](docs/address-data.md) and [device verification matrix](docs/device-verification.md).
 
-The [registration corpus](docs/registration-patterns.md) contains 106 local scenarios. The original 100 field/safety cases remain, with the card-form expectation tightened to refusal; six separately observed semantic reproductions cover additional registration structures. MUJI's email-only stage intentionally returns `nothing-to-fill`. These are not live-site compatibility claims.
+The [registration corpus](docs/registration-patterns.md) contains 107 local scenarios. The original 100 field/safety cases remain, with the card-form expectation tightened to refusal; six separately observed semantic reproductions cover additional registration structures, and one more covers a label. MUJI's email-only stage intentionally returns `nothing-to-fill`. These are not live-site compatibility claims.
 
 Node tests cover the extension, fixture, corpus and LAN boundary; Python tests cover postal-code preservation and special town labels. Neither proves password-manager saving or refill. Safari required manual extension activation; biometric and unresponsive manager menus may need user interaction. Do not weaken browser protections to automate them.
 
