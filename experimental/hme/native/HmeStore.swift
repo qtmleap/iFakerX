@@ -125,7 +125,7 @@ func hmeIsOne(_ value: Any?) -> Bool {
 
 final class NativeHmeStore {
     private let directory: URL?
-    private let io: HmeFileIO
+    let io: HmeFileIO
     private let waitForLock: () -> Void
     init(directory: URL?, io: HmeFileIO = HmeSystemIO(), waitForLock: @escaping () -> Void = { usleep(15000) }) {
         self.directory = directory; self.io = io; self.waitForLock = waitForLock
@@ -137,8 +137,9 @@ final class NativeHmeStore {
         return NativeHmeStore(directory: directory)
     }
 
-    private func locked<T>(_ name: String, _ action: (URL) throws -> T) throws -> T {
-        let unavailable = HmeError(name == "settings" ? "settings-unavailable" : name == "catalog" ? "catalog-unavailable" : "journal-unavailable")
+    // Shared with the NativeHmeStore extension in HmeSiteRules.swift. Lock order is always catalog, settings, site-rules.
+    func locked<T>(_ name: String, _ action: (URL) throws -> T) throws -> T {
+        let unavailable = HmeError(["settings", "catalog", "site-rules"].contains(name) ? name + "-unavailable" : "journal-unavailable")
         guard let directory else { throw unavailable }
         let descriptor = open(directory.appendingPathComponent("hme-" + name + ".lock").path, O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0o600)
         guard descriptor >= 0 else { throw unavailable }
@@ -154,18 +155,18 @@ final class NativeHmeStore {
         return try action(directory)
     }
 
-    private func object(_ data: Data) throws -> [String: Any] {
+    func object(_ data: Data) throws -> [String: Any] {
         guard data.count <= 131072, let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw HmeError("journal-unavailable") }
         return object
     }
 
-    private func save(_ object: [String: Any], to url: URL) throws {
+    func save(_ object: [String: Any], to url: URL) throws {
         let data = try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys, .withoutEscapingSlashes])
         guard data.count <= 131072 else { throw HmeError("journal-full") }
         try io.write(data, to: url)
     }
 
-    private func preferences(_ directory: URL) throws -> HmePreferences {
+    func preferences(_ directory: URL) throws -> HmePreferences {
         let url = directory.appendingPathComponent("hme-settings.v1.json")
         do {
             guard let data = try io.read(url) else {
@@ -194,7 +195,7 @@ final class NativeHmeStore {
         }
     }
 
-    private func catalog(_ directory: URL) throws -> HmeCatalog {
+    func catalog(_ directory: URL) throws -> HmeCatalog {
         let url = directory.appendingPathComponent("hme-catalog.v1.json")
         do {
             guard let data = try io.read(url) else {
@@ -222,7 +223,7 @@ final class NativeHmeStore {
         } catch { throw HmeError("catalog-unavailable") }
     }
 
-    private func saveCatalog(_ value: HmeCatalog, _ directory: URL) throws {
+    func saveCatalog(_ value: HmeCatalog, _ directory: URL) throws {
         do { try save(value.dictionary, to: directory.appendingPathComponent("hme-catalog.v1.json")) } catch { throw HmeError("catalog-unavailable") }
     }
 
@@ -256,28 +257,6 @@ final class NativeHmeStore {
             guard current.entries.count < 50 else { throw HmeError("catalog-full") }
             let entry = HmeCatalogEntry(id: UUID().uuidString.lowercased(), address: address)
             return HmeCatalog(revision: UUID().uuidString.lowercased(), entries: current.entries + [entry], selectedId: entry.id)
-        }
-    }
-
-    func replaceSelectedAddress(_ input: String, expectedRevision: String, expectedPreferencesRevision: String? = nil) throws -> HmeCatalog {
-        guard let address = hmeNormalizeAddress(input) else { throw HmeError("invalid-address") }
-        guard hmeIsUUID(expectedRevision) else { throw HmeError("invalid-request") }
-        return try locked("catalog") { directory in
-            let current = try catalog(directory)
-            guard current.revision == expectedRevision else { throw HmeError("settings-changed") }
-            func replace() throws -> HmeCatalog {
-                let id = current.entries.first { $0.address == address }?.id ?? UUID().uuidString.lowercased()
-                if current.entries.count == 1 && current.entries[0].id == id && current.selectedId == id { return current }
-                let next = HmeCatalog(revision: UUID().uuidString.lowercased(), entries: [HmeCatalogEntry(id: id, address: address)], selectedId: id)
-                try saveCatalog(next, directory)
-                return next
-            }
-            guard let expectedPreferencesRevision else { return try replace() }
-            // Lock order matches readSelection (catalog, then settings). Holding both keeps OFF from landing before the save.
-            return try locked("settings") { _ in
-                guard try preferences(directory) == HmePreferences(revision: expectedPreferencesRevision, enabled: true) else { throw HmeError("settings-changed") }
-                return try replace()
-            }
         }
     }
 

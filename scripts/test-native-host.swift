@@ -102,4 +102,39 @@ for width in [720.0, 768.0, 1024.0, 1366.0] {
 }
 require(!HostSettingsLayout.usesColumns(availableWidth: .infinity, regular: true), "Unresolved geometry must not request columns")
 require(!HostSettingsLayout.usesColumns(availableWidth: .nan, regular: true), "Invalid geometry must not request columns")
+for step in HostGuideStep.allCases {
+    for status in [HostExtensionStatus.checking, .enabled, .disabled, .unknown, .failed] {
+        for canCheckState in [true, false] {
+            require(step.canSkipFallback(extensionStatus: status, canCheckState: canCheckState) == (step == .extensionSettings && status == .failed && canCheckState),
+                "Only a failed observable state on the settings page may offer the fallback")
+        }
+    }
+}
+var fallback = HostNavigation(completed: false)
+fallback.skipGuideFallback(allowed: true)
+require(fallback.step == .intro && !fallback.completed, "The fallback must not skip from the intro")
+fallback.advance()
+fallback.skipGuideFallback(allowed: false)
+require(fallback.step == .extensionSettings && !fallback.completed, "A disallowed fallback must not mutate navigation")
+fallback.skipGuideFallback(allowed: true)
+require(fallback.step == nil && fallback.completed && fallback.tab == .home, "The first-run fallback must complete the guide on Home")
+var linked = HostNavigation(completed: false)
+linked.openSettings()
+linked.advance()
+linked.skipGuideFallback(allowed: true)
+require(linked.step == nil && linked.completed && linked.tab == .settings, "The fallback must honor a pending Settings link")
+linked.tab = .home
+linked.showGuide()
+linked.advance()
+linked.advance()
+linked.skipGuideFallback(allowed: true)
+require(linked.step == .sitePermission, "The fallback must not skip from the permission page")
+for tab in [HostTab.whitelist, .settings] {
+    var replay = HostNavigation(completed: true)
+    replay.tab = tab
+    replay.showGuide()
+    replay.advance()
+    replay.skipGuideFallback(allowed: true)
+    require(replay.step == nil && replay.completed && replay.tab == tab, "The replay fallback must close without changing the tab")
+}
 print("Native host navigation passed")

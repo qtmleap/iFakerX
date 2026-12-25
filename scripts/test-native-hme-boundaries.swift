@@ -23,12 +23,13 @@ func makeDirectory() -> URL {
 }
 func names(_ directory: URL) -> [String] { try! manager.contentsOfDirectory(atPath: directory.path).sorted() }
 
-struct Seed { let directory: URL; let store: NativeHmeStore; let preferences: HmePreferences; let catalog: HmeCatalog }
+struct Seed { let directory: URL; let store: NativeHmeStore; let preferences: HmePreferences; let catalog: HmeCatalog; let siteRules: HmeSiteRules }
 func seeded() -> Seed {
     let directory = makeDirectory()
     let store = NativeHmeStore(directory: directory, waitForLock: {})
     let preferences = try! store.setEnabled(true, expectedRevision: try! store.readPreferences().revision)
-    return Seed(directory: directory, store: store, preferences: preferences, catalog: try! store.addAndSelect("kept@icloud.com"))
+    let siteRules = try! store.addExcludedOrigin("https://kept.example.org", expectedRevision: try! store.readSiteRules().revision)
+    return Seed(directory: directory, store: store, preferences: preferences, catalog: try! store.addAndSelect("kept@icloud.com"), siteRules: siteRules)
 }
 
 /// One document or lock, with the read and the write that must both refuse it.
@@ -37,7 +38,11 @@ let settings = (code: "settings-unavailable", read: { (seed: Seed) throws in _ =
                 write: { (seed: Seed) throws in _ = try seed.store.setEnabled(false, expectedRevision: seed.preferences.revision) })
 let catalog = (code: "catalog-unavailable", read: { (seed: Seed) throws in _ = try seed.store.readCatalog() },
                write: { (seed: Seed) throws in _ = try seed.store.replaceSelectedAddress("other@icloud.com", expectedRevision: seed.catalog.revision) })
+let siteRules = (code: "site-rules-unavailable", read: { (seed: Seed) throws in _ = try seed.store.readSelectionWithRules() },
+                 write: { (seed: Seed) throws in _ = try seed.store.removeExcludedOrigin("https://kept.example.org", expectedRevision: seed.siteRules.revision) })
 let targets = [
+    Target(file: "hme-site-rules.v1.json", code: siteRules.code, read: siteRules.read, write: siteRules.write),
+    Target(file: "hme-site-rules.lock", code: siteRules.code, read: siteRules.read, write: siteRules.write),
     Target(file: "hme-settings.v1.json", code: settings.code, read: settings.read, write: settings.write),
     Target(file: "hme-settings.lock", code: settings.code, read: settings.read, write: settings.write),
     Target(file: "hme-catalog.v1.json", code: catalog.code, read: catalog.read, write: catalog.write),
@@ -76,7 +81,7 @@ for target in targets where target.file.hasSuffix(".json") {
     func pad(to size: Int) throws -> Data { original + Data(repeating: 0x20, count: size - original.count) }
     let largest = try pad(to: 131072), oversized = try pad(to: 131073)
     try largest.write(to: file)
-    require(try seed.store.readPreferences() == seed.preferences && seed.store.readCatalog() == seed.catalog, target.file + " at the limit")
+    require(try seed.store.readPreferences() == seed.preferences && seed.store.readCatalog() == seed.catalog && seed.store.readSiteRules() == seed.siteRules, target.file + " at the limit")
     try oversized.write(to: file)
     refuses(target, seed, target.file + " over the limit")
     require(try Data(contentsOf: file) == oversized, target.file + " over the limit was overwritten")

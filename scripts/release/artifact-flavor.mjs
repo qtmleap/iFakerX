@@ -8,7 +8,7 @@ export const FORBIDDEN_HME_MARKERS = Object.freeze(['maildomainws', 'www.icloud.
 export const PUBLIC_APP_MARKERS = Object.freeze(['hme-setup-address', 'hme-selected-address']);
 export const PUBLIC_EXTENSION_MARKERS = Object.freeze(['NativeHmeStore', 'hme-catalog.v1.json', 'get-preferences', 'get-selected']);
 export const EXPERIMENT_MARKERS = Object.freeze(['ifakerx-hme', 'ExperimentalHme', 'IFAKERX_HME_EXPERIMENT', 'IFAKERX_HME_PUBLIC', 'maildomainws', 'www.icloud.com',
-  'hme-settings', 'hme-journal', 'HmeSettings', 'HmeSetup', 'HmeStore', 'HmeBridge', 'NativeHme', 'createHmeNativeClient', 'createHmeAuthority',
+  'hme-settings', 'hme-journal', 'HmeSettings', 'HmeSetup', 'HmeStore', 'HmeBridge', 'HmeSiteRule', 'hme-site-rules', 'NativeHme', 'createHmeNativeClient', 'createHmeAuthority',
   'installHmeBackground', 'installHmePage', 'startIcloudJob']);
 const MARKER_BYTES = EXPERIMENT_MARKERS.map((marker) => [marker, Buffer.from(marker)]);
 

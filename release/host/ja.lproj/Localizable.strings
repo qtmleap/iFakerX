@@ -10,6 +10,7 @@
 "extension-unknown" = "設定を確認";
 "extension-failed" = "状態を確認できません";
 "check-again" = "再確認";
+"guide-skip-fallback" = "確認をスキップしてアプリへ進む";
 "manually-enabled" = "Safariで有効にしました";
 "back" = "戻る";
 "close-guide" = "案内を閉じる";

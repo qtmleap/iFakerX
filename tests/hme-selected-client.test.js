@@ -6,11 +6,13 @@ const revision = '11111111-1111-4111-8111-111111111111';
 const catalogRevision = '33333333-3333-4333-8333-333333333333';
 const alias = 'fixture.alias@icloud.com';
 const preferences = { schemaVersion: 1, revision, enabled: true };
+const siteRulesRevision = '44444444-4444-4444-8444-444444444444';
+const siteRules = { schemaVersion: 1, revision: siteRulesRevision, excludedOrigins: ['https://bank.example.org', 'https://shop.example.org:8443'] };
 const READS = { 'get-preferences': 'readPreferences', 'get-selected': 'readSelected' };
 
-const selected = (changes = {}) => ({ revision: catalogRevision, preferences: { ...preferences }, alias, ...changes });
+const selected = (changes = {}) => ({ revision: catalogRevision, preferences: { ...preferences }, siteRules, alias, ...changes });
 const success = (request, changes = {}) => ({ ok: true, protocol: 1, requestId: request.requestId, context: { profileId: 'default' },
-  ...(request.operation === 'get-selected' ? { selection: selected() } : { preferences: { ...preferences } }), ...changes });
+  ...(request.operation === 'get-selected' ? { selection: selected() } : { preferences: { ...preferences }, siteRules }), ...changes });
 const failure = (request, changes = {}) => ({ ok: false, protocol: 1, requestId: request.requestId, reason: 'hme-disabled', ...changes });
 const without = (value, key) => Object.fromEntries(Object.entries(value).filter(([name]) => name !== key));
 
@@ -55,11 +57,11 @@ test('the outbound request carries the channel, protocol, operation and pinned r
   const { client, sent } = clientFor(request => success(request));
   await client.readPreferences();
   await client.readSelected();
-  await client.readSelected({ catalogRevision, preferencesRevision: revision });
+  await client.readSelected({ catalogRevision, preferencesRevision: revision, siteRulesRevision });
   const base = { channel: 'ifakerx-hme', protocol: 1 };
   assert.deepEqual(sent.map(({ application }) => application), Array(3).fill('application.id'));
   assert.deepEqual(sent.map(({ message }) => without(message, 'requestId')), [{ ...base, operation: 'get-preferences' },
-    { ...base, operation: 'get-selected' }, { ...base, operation: 'get-selected', catalogRevision, preferencesRevision: revision }]);
+    { ...base, operation: 'get-selected' }, { ...base, operation: 'get-selected', catalogRevision, preferencesRevision: revision, siteRulesRevision }]);
   assert.equal(new Set(sent.map(({ message }) => message.requestId)).size, 3);
 });
 
@@ -121,9 +123,31 @@ test('forged preferences are invalid in both payloads', async () => {
   }
 });
 
+const withOrigins = excludedOrigins => ({ ...siteRules, excludedOrigins });
+const BAD_SITE_RULES = {
+  'undefined': undefined, 'null': null, 'an array': [siteRules], 'missing origins': without(siteRules, 'excludedOrigins'), 'a missing revision': without(siteRules, 'revision'),
+  'an extra key': { ...siteRules, extra: true }, 'another schema': { ...siteRules, schemaVersion: 2 }, 'a non-UUID revision': { ...siteRules, revision: 'rules-1' },
+  'textual origins': withOrigins('https://bank.example.org'), 'a non-text origin': withOrigins([1]), 'an http origin': withOrigins(['http://bank.example.org']),
+  'a path': withOrigins(['https://bank.example.org/']), 'an uppercase host': withOrigins(['https://Bank.example.org']), 'a default port': withOrigins(['https://bank.example.org:443']),
+  'a wildcard': withOrigins(['https://*.example.org']), 'a local host': withOrigins(['https://localhost']),
+  'a duplicate': withOrigins(['https://bank.example.org', 'https://bank.example.org']),
+  '101 origins': withOrigins(Array.from({ length: 101 }, (_, index) => `https://s${index}.example.org`))
+};
+
+test('forged site rules are invalid in both payloads', async () => {
+  for (const [name, value] of Object.entries(BAD_SITE_RULES)) {
+    await assert.rejects(clientFor(request => success(request, { siteRules: value })).client.readPreferences(), { message: 'invalid-reply' }, name);
+    await assert.rejects(clientFor(request => success(request, { selection: selected({ siteRules: value }) })).client.readSelected(), { message: 'invalid-reply' }, name);
+  }
+  const full = withOrigins(Array.from({ length: 100 }, (_, index) => `https://s${index}.example.org`));
+  assert.deepEqual((await clientFor(request => success(request, { siteRules: full })).client.readPreferences()).siteRules, full);
+  assert.deepEqual((await clientFor(request => success(request)).client.readSelected()).selection.siteRules, siteRules);
+});
+
 const BAD_SELECTIONS = {
   'null': null, 'an array': [selected()], 'a missing alias': without(selected(), 'alias'),
   'a missing revision': without(selected(), 'revision'), 'missing preferences': without(selected(), 'preferences'),
+  'missing site rules': without(selected(), 'siteRules'),
   'an extra key': selected({ extra: true }), 'a non-UUID revision': selected({ revision: 'catalog-1' }),
   'an alias while disabled': selected({ preferences: { ...preferences, enabled: false } })
 };
@@ -140,7 +164,7 @@ test('a reply carrying the other operation payload is invalid', async () => {
 
 test('every allowed ok false reason reaches the caller', async () => {
   const reasons = ['invalid-request', 'unsupported-profile', 'settings-unavailable', 'settings-changed', 'hme-disabled',
-    'catalog-unavailable', 'catalog-full', 'invalid-address'];
+    'catalog-unavailable', 'catalog-full', 'invalid-address', 'site-rules-unavailable'];
   for (const operation of Object.keys(READS))
     for (const reason of reasons) await rejectsWith(operation, request => failure(request, { reason }), reason);
 });

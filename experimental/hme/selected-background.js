@@ -22,7 +22,10 @@ export function installHmeBackground({ browserApi = globalThis.browser, installS
     return value;
   }
   const bindingOf = (auth, selection) => ({ documentEpoch: auth.documentEpoch, revision: auth.preferences.revision,
-    policyRevision: auth.nativeRevision, catalogRevision: selection.revision });
+    policyRevision: auth.nativeRevision, catalogRevision: selection.revision, siteRulesRevision: selection.siteRules.revision });
+  const excluded = (context, selection) => selection.siteRules.excludedOrigins.includes(context.origin);
+  // The page binds to the other revisions only; the site rules never leave the background.
+  const pageBinding = ({ siteRulesRevision, ...binding }) => binding;
   const sameBinding = (first, second) => Object.keys(first).every(key => first[key] === second[key]);
   async function snapshot(context, expected) {
     const first = await authorized(context);
@@ -32,8 +35,10 @@ export function installHmeBackground({ browserApi = globalThis.browser, installS
     const final = await authorized(context);
     for (const value of [selected, latest]) {
       if (value.context.profileId !== first.profileId || !value.selection.preferences.enabled ||
-          value.selection.preferences.revision !== first.preferences.revision) throw new Error('settings-changed');
+          value.selection.preferences.revision !== first.preferences.revision ||
+          value.selection.siteRules.revision !== first.siteRules.revision || excluded(context, value.selection)) throw new Error('settings-changed');
     }
+    if (second.siteRules.revision !== first.siteRules.revision || final.siteRules.revision !== first.siteRules.revision) throw new Error('settings-changed');
     if (second.profileId !== first.profileId || final.profileId !== first.profileId ||
         !sameBinding(bindingOf(first, selected.selection), bindingOf(second, latest.selection)) ||
         !sameBinding(bindingOf(first, selected.selection), bindingOf(final, latest.selection)) ||
@@ -65,14 +70,16 @@ export function installHmeBackground({ browserApi = globalThis.browser, installS
         if (message.type === 'eligibility') {
           if (!validSelectedAlias(current.alias)) throw new Error('selected-address-unavailable');
           binding = current.binding;
-          response = { ok: true, ...binding };
+          response = { ok: true, ...pageBinding(binding) };
         } else {
           used = true;
-          const disclosed = await nativeClient.readSelected({ catalogRevision: current.binding.catalogRevision, preferencesRevision: current.binding.revision });
+          const disclosed = await nativeClient.readSelected({ catalogRevision: current.binding.catalogRevision,
+            preferencesRevision: current.binding.revision, siteRulesRevision: current.binding.siteRulesRevision });
           if (!context.live || disclosed.context.profileId !== context.profileId || disclosed.selection.revision !== current.binding.catalogRevision ||
               disclosed.selection.preferences.revision !== current.binding.revision || disclosed.selection.preferences.enabled !== true ||
+              disclosed.selection.siteRules.revision !== current.binding.siteRulesRevision || excluded(context, disclosed.selection) ||
               disclosed.selection.alias !== current.alias || !validSelectedAlias(disclosed.selection.alias)) throw new Error('settings-changed');
-          response = { ok: true, ...current.binding, alias: disclosed.selection.alias };
+          response = { ok: true, ...pageBinding(current.binding), alias: disclosed.selection.alias };
         }
       } catch { response = { ok: false, reason: 'selected-address-unavailable' }; }
       if (context.live) { try { port.postMessage({ protocol: 1, type: 'response', requestId: message.requestId, ...response }); } catch {} }

@@ -11,6 +11,7 @@ const event = () => {
 const revision = '11111111-1111-4111-8111-111111111111';
 const policyRevision = '22222222-2222-4222-8222-222222222222';
 const catalogRevision = '33333333-3333-4333-8333-333333333333';
+const siteRulesRevision = '44444444-4444-4444-8444-444444444444';
 const alias = 'fixture.alias@icloud.com';
 const profile = { kind: 'permission-scoped-https' };
 
@@ -18,6 +19,7 @@ async function harness(options = {}) {
   const { installHmeBackground } = await import('../experimental/hme/selected-background.js');
   const settings = defaultSettings();
   const preferences = { schemaVersion: 1, revision, enabled: true };
+  const siteRules = { schemaVersion: 1, revision: siteRulesRevision, excludedOrigins: [] };
   const tabs = new Map([[1, { id: 1, url: 'https://one.example.org/register', active: true, incognito: false }],
     [2, { id: 2, url: 'https://two.example.org/register', active: true, incognito: false }]]);
   const browserApi = { runtime: { id: 'ours', onConnect: event() }, tabs: { get: async id => tabs.get(id), onUpdated: event(), onRemoved: event(),
@@ -28,12 +30,12 @@ async function harness(options = {}) {
   const nativeClient = { readPreferences: async () => {
     preferenceReads++;
     if (options.finalAuthorizationChange && preferenceReads === 6) currentCatalog = crypto.randomUUID();
-    return { context, preferences: { ...preferences } };
+    return { context, preferences: { ...preferences }, siteRules: { ...siteRules } };
   }, readSelected: async () => {
     reads++;
-    options.onRead?.({ reads, tabs, settings, preferences });
+    options.onRead?.({ reads, tabs, settings, preferences, siteRules });
     if (options.nativeError) throw new Error('native-unavailable');
-    return { context, selection: { preferences: { ...preferences }, revision: options.changedCatalog && reads > 2 ? crypto.randomUUID() : currentCatalog, alias: options.noAlias ? null : alias } };
+    return { context, selection: { preferences: { ...preferences }, siteRules: { ...siteRules, ...options.selectedRules }, revision: options.changedCatalog && reads > 2 ? crypto.randomUUID() : currentCatalog, alias: options.noAlias ? null : alias } };
   } };
   installHmeBackground({ browserApi, profile, nativeClient, nativeSettings: { read: async () => ({ state: 'ok', settings, nativeRevision: options.policyRevision?.() || policyRevision }) } });
   async function open(id = 1, senderFields = {}) {
@@ -44,7 +46,7 @@ async function harness(options = {}) {
     let requestId = 0;
     return { port, request: async type => { await port.onMessage.emit({ protocol: 1, type, requestId: ++requestId }); return replies.at(-1); } };
   }
-  return { open, settings, tabs, preferences };
+  return { open, settings, tabs, preferences, siteRules };
 }
 
 test('selected alias works across two origins without any web broker', async () => {
@@ -54,11 +56,13 @@ test('selected alias works across two origins without any web broker', async () 
     const eligible = await current.request('eligibility');
     assert.equal(eligible.ok, true);
     assert.equal(JSON.stringify(eligible).includes(alias), false);
-    assert.equal((await current.request('selected-fill')).alias, alias);
+    const filled = await current.request('selected-fill');
+    assert.equal(filled.alias, alias);
+    for (const reply of [eligible, filled]) assert.equal(JSON.stringify(reply).includes(siteRulesRevision) || 'siteRulesRevision' in reply, false, 'The page never sees the site rules');
   }
 });
 
-for (const scenario of ['disabled', 'excluded', 'private', 'inactive', 'permission', 'noAlias', 'nativeError', 'changedCatalog', 'changedPolicy', 'changedPreferences', 'finalAuthorizationChange', 'foreign', 'frame']) {
+for (const scenario of ['disabled', 'excluded', 'private', 'inactive', 'permission', 'noAlias', 'nativeError', 'changedCatalog', 'changedPolicy', 'changedPreferences', 'finalAuthorizationChange', 'excludedHere', 'changedSiteRules', 'foreign', 'frame']) {
   test(`selected alias fails closed: ${scenario}`, async () => {
     let policy = policyRevision;
     const options = { [scenario]: true, policyRevision: () => policy };
@@ -72,17 +76,52 @@ for (const scenario of ['disabled', 'excluded', 'private', 'inactive', 'permissi
     if (scenario === 'inactive') unit.tabs.get(1).active = false;
     if (scenario === 'changedPolicy') policy = crypto.randomUUID();
     if (scenario === 'changedPreferences') unit.preferences.revision = crypto.randomUUID();
+    if (scenario === 'excludedHere') unit.siteRules.excludedOrigins = ['https://one.example.org'];
+    if (scenario === 'changedSiteRules') unit.siteRules.revision = crypto.randomUUID();
     const reply = await current.request('selected-fill');
     assert.equal(reply?.alias, undefined);
     assert.notEqual(reply?.ok, true);
   });
 }
 
+test('a site exclusion stops the alias on that site only', async () => {
+  const unit = await harness();
+  unit.siteRules.excludedOrigins = ['https://one.example.org'];
+  assert.equal((await (await unit.open(1)).request('eligibility')).ok, false);
+  const other = await unit.open(2);
+  assert.equal((await other.request('eligibility')).ok, true);
+  assert.equal((await other.request('selected-fill')).alias, alias);
+});
+
+test('a selection carrying other site rules than the authorization is refused', async () => {
+  for (const selectedRules of [{ revision: crypto.randomUUID() }, { excludedOrigins: ['https://one.example.org'] }]) {
+    const unit = await harness({ selectedRules });
+    assert.equal((await (await unit.open(1)).request('eligibility')).ok, false, JSON.stringify(selectedRules));
+  }
+});
+
+test('an exclusion landing at any read of the fill never discloses the alias', async () => {
+  // Reads 1 and 2 answer eligibility, 3 and 4 check the fill again, and 5 is the disclosing read.
+  for (const at of [3, 4, 5]) for (const bump of [true, false]) {
+    const seen = [];
+    const unit = await harness({ onRead: ({ reads, siteRules }) => {
+      seen.push(reads);
+      if (reads !== at) return;
+      siteRules.excludedOrigins = ['https://one.example.org'];
+      if (bump) siteRules.revision = crypto.randomUUID();
+    } });
+    const page = await unit.open(1);
+    assert.equal((await page.request('eligibility')).ok, true);
+    const reply = await page.request('selected-fill');
+    assert.deepEqual([reply.ok, 'alias' in reply, seen.includes(at)], [false, false, true], `read ${at}, new revision ${bump}`);
+  }
+});
+
 test('selected native client rejects forged replies and never calls web APIs', async () => {
   const { createHmeSelectedClient } = await import('../experimental/hme/selected-client.js');
   let bad = false;
   const client = createHmeSelectedClient({ browserApi: { runtime: { sendNativeMessage: async (application, message) => ({ protocol: 1, requestId: message.requestId, ok: true,
-    context: { profileId: 'default' }, selection: { revision: catalogRevision, preferences: { schemaVersion: 1, revision, enabled: true }, alias: bad ? 'private@privaterelay.appleid.com' : alias } }) } } });
+    context: { profileId: 'default' }, selection: { revision: catalogRevision, preferences: { schemaVersion: 1, revision, enabled: true }, siteRules: { schemaVersion: 1, revision: siteRulesRevision, excludedOrigins: [] }, alias: bad ? 'private@privaterelay.appleid.com' : alias } }) } } });
   assert.equal((await client.readSelected()).selection.alias, alias);
   bad = true;
   await assert.rejects(client.readSelected(), /invalid-reply/);

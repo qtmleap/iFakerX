@@ -38,6 +38,9 @@ export function createHmeAuthority({ browserApi, readPreferences, readPolicy, pr
       if (!current() || tab?.id !== context.tabId || urlOf(tab.url) !== context.url || tab.incognito !== false || (active && tab.active !== true)) return denied('invalid-document');
       const preferences = await readPreferences();
       if (!current() || !preferences?.context?.profileId || preferences.preferences?.enabled !== true || (revision && revision !== preferences.preferences.revision)) return denied('hme-disabled');
+      const { siteRules } = preferences;
+      if (!Array.isArray(siteRules?.excludedOrigins) || typeof siteRules.revision !== 'string') return denied('site-rules-unavailable');
+      if (siteRules.excludedOrigins.includes(context.origin)) return denied('hme-site-excluded');
       if (profileId && profileId !== preferences.context.profileId || context.profileId && context.profileId !== preferences.context.profileId) return denied('profile-mismatch');
       context.profileId = preferences.context.profileId;
       const stored = await readPolicy();
@@ -47,7 +50,7 @@ export function createHmeAuthority({ browserApi, readPreferences, readPolicy, pr
       if (await browserApi.permissions.contains({ origins: [new URL(context.origin).protocol + '//' + new URL(context.origin).hostname + '/*'] }) !== true || !current()) return denied('needs-permission');
       const latest = await browserApi.tabs.get(context.tabId);
       if (!current() || latest?.incognito !== false || urlOf(latest.url) !== context.url || (active && latest.active !== true)) return denied('invalid-document');
-      return { ok: true, profileId: context.profileId, preferences: preferences.preferences, policy, nativeRevision: stored.nativeRevision, documentEpoch: context.documentEpoch, tab: latest };
+      return { ok: true, profileId: context.profileId, preferences: preferences.preferences, siteRules, policy, nativeRevision: stored.nativeRevision, documentEpoch: context.documentEpoch, tab: latest };
     } catch { return denied('authorization-unavailable'); }
   }
   function tabChanged(tabId, change) {

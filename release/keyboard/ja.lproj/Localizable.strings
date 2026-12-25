@@ -1,6 +1,13 @@
 "keyboard.name" = "氏名";
 "keyboard.address" = "住所";
 "keyboard.email" = "匿名メール";
+"keyboard.family" = "姓";
+"keyboard.given" = "名";
+"keyboard.postal" = "郵便番号";
+"keyboard.prefecture" = "都道府県";
+"keyboard.city" = "市区町村";
+"keyboard.delete" = "削除";
+"keyboard.return" = "改行";
 "keyboard.unavailable" = "利用できません";
 "keyboard.next" = "次のキーボード";
 "keyboard.reload" = "再読み込み";

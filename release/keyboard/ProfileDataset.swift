@@ -1,9 +1,14 @@
 import Foundation
 
 struct GeneratedProfile {
-    let fullJapaneseName: String
+    let familyName: String
+    let givenName: String
     let postalCode: String
-    let townAddress: String
+    let prefecture: String
+    let city: String
+    let town: String
+    var fullJapaneseName: String { familyName + " " + givenName }
+    var townAddress: String { prefecture + city + town }
     var completeAddress: String { "〒" + postalCode + " " + townAddress }
 }
 
@@ -53,12 +58,13 @@ struct ProfileDataset {
         return file
     }
 
-    private func profile(row: [String], prefecture: String, name: String) throws -> GeneratedProfile {
+    private func profile(row: [String], prefecture: String,
+                         familyName: String, givenName: String) throws -> GeneratedProfile {
         guard row.count == 3, row[0].utf8.count == 7, row[0].utf8.allSatisfy({ (48...57).contains($0) }),
               !row[1].isEmpty, !row[2].isEmpty else { throw DatasetFailure.invalid }
         let postalCode = String(row[0].prefix(3)) + "-" + String(row[0].suffix(4))
-        return GeneratedProfile(fullJapaneseName: name, postalCode: postalCode,
-                                townAddress: prefecture + row[1] + row[2])
+        return GeneratedProfile(familyName: familyName, givenName: givenName, postalCode: postalCode,
+                                prefecture: prefecture, city: row[1], town: row[2])
     }
 
     /// Maps a draw over all rows to its shard, so each prefecture weighs as much as it holds (as in the extension).
@@ -84,7 +90,7 @@ struct ProfileDataset {
         guard file.rows.indices.contains(chosenRow), families.indices.contains(family),
               givenNames.indices.contains(given) else { throw DatasetFailure.invalid }
         return try profile(row: file.rows[chosenRow], prefecture: file.prefecture,
-                           name: families[family] + " " + givenNames[given])
+                           familyName: families[family], givenName: givenNames[given])
     }
 
     func containsName(_ value: String) -> Bool {
@@ -99,7 +105,8 @@ struct ProfileDataset {
         guard let index = files.firstIndex(where: { town.hasPrefix($0.prefecture) }),
               let file = try? addressFile(at: index) else { return false }
         return file.rows.contains { row in
-            (try? profile(row: row, prefecture: file.prefecture, name: "").completeAddress) == value
+            (try? profile(row: row, prefecture: file.prefecture,
+                          familyName: "", givenName: "").completeAddress) == value
         }
     }
 }

@@ -9,8 +9,64 @@
 </head>
 <body>
 <main>
-  <h1>iFakerX</h1>
-  <p id="version">—</p>
+  <header>
+    <div>
+      <h1>iFakerX</h1>
+      <p id="version">—</p>
+    </div>
+    <p id="site-status" role="status" hidden></p>
+  </header>
+
+  <div class="actions">
+    <button id="btn-fill" type="button" disabled>Fill</button>
+    <button id="btn-regenerate" class="secondary" type="button" disabled>Regenerate</button>
+  </div>
+
+  <p id="result" aria-live="polite" hidden></p>
+
+  <div id="scan-summary" aria-live="polite" hidden>
+    <p id="scan-text"></p>
+    <ul id="scan-skipped"></ul>
+  </div>
+
+  <dl id="preview" data-i18n-aria-label="popup_preview_hint" hidden>
+    <div><dt id="label-name">Name</dt><dd id="preview-name"></dd></div>
+    <div><dt id="label-kana">Kana</dt><dd id="preview-kana"></dd></div>
+    <div><dt id="label-username">Username</dt><dd id="preview-username"></dd></div>
+    <div><dt id="label-birthday">Birthday</dt><dd id="preview-birthday"></dd></div>
+    <div><dt id="label-postal">Postal code</dt><dd id="preview-postal"></dd></div>
+    <div><dt id="label-address">Address</dt><dd id="preview-address"></dd></div>
+    <div>
+      <dt id="label-password">Password</dt>
+      <dd class="password">
+        <span id="preview-password"></span>
+        <button id="btn-toggle-password" class="secondary" type="button" aria-describedby="label-password">Show</button>
+      </dd>
+    </div>
+    <div><dt id="label-tel">Phone</dt><dd id="preview-tel"></dd></div>
+  </dl>
+
+  <section id="policy">
+    <div class="field">
+      <label id="label-name-style" for="name-style">Name candidates</label>
+      <select id="name-style" disabled>
+        <option id="option-any" value="any">Any</option>
+        <option id="option-male" value="male">Male names</option>
+        <option id="option-female" value="female">Female names</option>
+        <option id="option-neutral" value="neutral">Neutral</option>
+      </select>
+    </div>
+    <div class="check">
+      <input id="fill-password" type="checkbox" disabled>
+      <label id="label-fill-password" for="fill-password">Also fill the password</label>
+    </div>
+    <div class="check">
+      <input id="fill-tel" type="checkbox" disabled>
+      <label id="label-fill-tel" for="fill-tel">Also fill the phone number</label>
+    </div>
+    <p id="readonly-note" hidden>Name, password and phone choices follow the site settings in the iFakerX app and cannot be changed here.</p>
+    <button id="btn-open-settings" class="secondary" type="button">Site settings and excluded sites</button>
+  </section>
 </main>
 <script src="popup.js" type="module"></script>
 </body>

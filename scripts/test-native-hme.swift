@@ -81,6 +81,8 @@ let bridge = NativeHmeBridge(store: store)
 let request: [String: Any] = ["channel": "ifakerx-hme", "protocol": 1, "requestId": UUID().uuidString, "operation": "get-preferences"]
 let response = bridge.response(to: request, sourceProfile: profile)
 require(response["ok"] as? Bool == true && (response["context"] as? [String: String])?["profileId"] == profile, "Bridge context comes from handler")
+require(Set(response.keys) == ["protocol", "requestId", "ok", "context", "preferences", "siteRules"], "Preferences response shape is exact")
+require(NSDictionary(dictionary: response["siteRules"] as! [String: Any]).isEqual(to: try store.readSiteRules().dictionary), "Bridge returns the stored site rules")
 require(bridge.response(to: request, sourceProfile: nil)["reason"] as? String == "unsupported-profile", "Missing native profile must fail closed")
 require(bridge.response(to: request, sourceProfile: "default")["ok"] as? Bool == true, "Explicit default profile must be accepted")
 require(bridge.response(to: request, sourceProfile: "DEFAULT")["reason"] as? String == "unsupported-profile", "Default namespace is case sensitive")
@@ -194,16 +196,18 @@ let selectedPreferences = try selectedStore.readPreferences()
 _ = try selectedStore.setEnabled(true, expectedRevision: selectedPreferences.revision)
 selectedResponse = selectedBridge.response(to: selectedRequest, sourceProfile: "default")
 require(selection(selectedResponse)?["alias"] as? String == "bridge@icloud.com" && selection(selectedResponse)?["revision"] as? String == chosen.revision, "Enabled selection returns alias and catalog revision")
-require(Set(selection(selectedResponse)!.keys) == ["revision", "preferences", "alias"], "Selection shape is exact")
+require(Set(selection(selectedResponse)!.keys) == ["revision", "preferences", "siteRules", "alias"], "Selection shape is exact")
 require(Set(selectedResponse.keys) == ["protocol", "requestId", "ok", "context", "selection"], "Response shape is exact")
 var pinnedRequest = selectedRequest
 pinnedRequest["catalogRevision"] = chosen.revision
 pinnedRequest["preferencesRevision"] = try selectedStore.readPreferences().revision
+require(selectedBridge.response(to: pinnedRequest, sourceProfile: profile)["reason"] as? String == "invalid-request", "Two of three revision guards are refused")
+pinnedRequest["siteRulesRevision"] = try selectedStore.readSiteRules().revision
 require(selection(selectedBridge.response(to: pinnedRequest, sourceProfile: profile))?["alias"] as? String == "bridge@icloud.com", "Conditional selected read accepts matching snapshots")
 _ = try selectedStore.select(chosen.selectedId!)
 require(selectedBridge.response(to: pinnedRequest, sourceProfile: profile)["reason"] as? String == "settings-changed", "Selection mutations cancel pinned reads before disclosure")
 var incompletePin = selectedRequest; incompletePin["catalogRevision"] = chosen.revision
-require(selectedBridge.response(to: incompletePin, sourceProfile: profile)["reason"] as? String == "invalid-request", "Both revision guards are required together")
+require(selectedBridge.response(to: incompletePin, sourceProfile: profile)["reason"] as? String == "invalid-request", "All revision guards are required together")
 for operation in ["begin", "claim", "record-candidate", "mark-uncertain", "mark-confirmed", "read-operation"] {
     var deprecated: [String: Any] = ["channel": "ifakerx-hme", "protocol": 1, "requestId": UUID().uuidString, "operation": operation]
     if operation == "begin" { deprecated["origin"] = "https://deprecated.example.org" }
@@ -280,7 +284,7 @@ require(condensed.entries.count == 1 && condensed.entries[0].id == legacyFirst.e
 let slotBridge = NativeHmeBridge(store: slotStore)
 _ = try slotStore.setEnabled(true, expectedRevision: try slotStore.readPreferences().revision)
 let slotSelected = selection(slotBridge.response(to: selectedRequest, sourceProfile: profile))
-require(slotSelected?["alias"] as? String == "slot.three@icloud.com" && slotSelected?["revision"] as? String == slotThree.revision && Set(slotSelected!.keys) == ["revision", "preferences", "alias"], "Bridge returns only the replaced alias")
+require(slotSelected?["alias"] as? String == "slot.three@icloud.com" && slotSelected?["revision"] as? String == slotThree.revision && Set(slotSelected!.keys) == ["revision", "preferences", "siteRules", "alias"], "Bridge returns only the replaced alias")
 
 MainActor.assumeIsolated {
     let modelDirectory = directory.appendingPathComponent("model")
@@ -306,7 +310,7 @@ MainActor.assumeIsolated {
     require(try! modelStore.readCatalog() == disabledCatalog, "Turning OFF preserves existing addresses and selection")
     model.setEnabled(true)
     require(model.addAndSelect("reenabled@icloud.com"), "Turning ON restores adding")
-    require(model.entries.count == 1 && model.selectedAddress == "reenabled@icloud.com", "Model replacement retains one address")
+    require(model.entries.map(\.address) == ["outside@icloud.com", "reenabled@icloud.com"] && model.selectedAddress == "reenabled@icloud.com", "Adding keeps the other saved address")
     model.reload()
     require(model.enabled && model.canAddAddress && model.selectedAddress == "reenabled@icloud.com", "Foreground reload retains setup availability and selected value")
     let beforeStale = try! modelStore.readCatalog()

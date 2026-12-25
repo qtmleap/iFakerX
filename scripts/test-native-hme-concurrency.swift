@@ -50,13 +50,13 @@ let seeded = try seed.addAndSelect("held@icloud.com")
 let probe = WaitProbe()
 let store = NativeHmeStore(directory: directory, waitForLock: probe.wait)
 
-_ = try store.readSelection()
+_ = try store.readSelectionWithRules()
 require(probe.count == 0, "An uncontended read must not wait")
-for name in ["catalog", "settings"] {
+for name in ["catalog", "settings", "site-rules"] {
     for releaseAt in 1...retries {
         let held = HeldLock(name, in: directory)
         probe.reset { if $0 == releaseAt { held.release() } }
-        let (preferences, catalog) = try store.readSelection()
+        let (preferences, catalog, _) = try store.readSelectionWithRules()
         require(preferences.enabled && catalog == seeded, "Released " + name + " lock must yield the stored selection")
         require(probe.count == releaseAt, "The read must succeed on the first attempt after release")
     }
@@ -64,10 +64,10 @@ for name in ["catalog", "settings"] {
 
 let catalogFile = directory.appendingPathComponent("hme-catalog.v1.json")
 let storedBytes = try Data(contentsOf: catalogFile)
-for (name, code) in [("catalog", "catalog-unavailable"), ("settings", "settings-unavailable")] {
+for (name, code) in [("catalog", "catalog-unavailable"), ("settings", "settings-unavailable"), ("site-rules", "site-rules-unavailable")] {
     let held = HeldLock(name, in: directory)
     probe.reset()
-    rejects(code, "Held " + name + " lock") { _ = try store.readSelection() }
+    rejects(code, "Held " + name + " lock") { _ = try store.readSelectionWithRules() }
     require(probe.count == retries, "A held " + name + " lock must stop after a bounded number of waits")
     let request: [String: Any] = ["channel": "ifakerx-hme", "protocol": 1, "requestId": UUID().uuidString, "operation": "get-selected"]
     let response = NativeHmeBridge(store: store).response(to: request, sourceProfile: "default")
@@ -108,7 +108,12 @@ MainActor.assumeIsolated {
     model.reload()
     require(model.errorCode == "settings-unavailable" && !model.enabled && !model.canEdit && !model.canAddAddress, "A held settings lock fails closed")
     settingsLock.release()
+    let rulesLock = HeldLock("site-rules", in: directory)
     model.reload()
+    require(model.siteRulesErrorCode == "site-rules-unavailable" && !model.canEditSiteRules && model.canAddAddress, "A held site rules lock only blocks the site list")
+    rulesLock.release()
+    model.reload()
+    require(model.siteRulesErrorCode == nil && model.canEditSiteRules, "The site list recovers after release")
     require(model.selectedAddress == "held@icloud.com" && model.canAddAddress && model.errorCode == nil && model.catalogErrorCode == nil, "Reload recovers after release")
 }
 
