@@ -337,7 +337,9 @@ test('a guardian fieldset is never given the address', async context => {
 });
 
 test('a numbered or emergency contact legend is never given the address', async context => {
-  for (const title of ['Emergency contact (if registered)', 'Emergency contact (must be registered)', '2. Parent or Guardian', 'Register your emergency contact']) {
+  for (const title of ['Emergency contact (if registered)', 'Emergency contact (must be registered)', '2. Parent or Guardian', 'Register your emergency contact',
+    '緊急連絡先の新規登録', '配送先の新規登録', 'お届け先の新規登録', 'Emergency contact (required for registration)', 'Shipping address registration',
+    'Emergency contact registration', 'Emergency contact (to register)', 'Emergency contacts', '(2) Parent or Guardian']) {
     for (const policy of [{}, { mode: 'auto', autoApproved: true }]) {
       const run = await open(context, experiment, page(`<fieldset><legend>${title}</legend>${declared('Email', DECLARED[0])}</fieldset>${NAME}${PASSWORD}`), { policy });
       assert.deepEqual([run.value('email'), run.asked.includes('selected-fill')], ['', false], title);
