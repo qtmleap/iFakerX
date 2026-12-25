@@ -1,10 +1,12 @@
 // Pages that replace a control while a fill is running, and text boxes whose label contradicts their token.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import vm from 'node:vm';
 import { JSDOM } from 'jsdom';
 import { fillScanned, scanDocument } from '../extension/analyzer.js';
 import { isEmailLabel } from '../extension/analyzer-roles.js';
 import { signupContext } from '../extension/analyzer-signup.js';
+import { buildHmeScripts } from '../experimental/hme/build.mjs';
 
 const VALUES = { family: '山田', given: '太郎', username: 'taro-abc123', birthday: '1990/01/02', postalCode: '1234567', prefecture: '東京都', city: '千代田区', town: '千代田', password: 'Zz9!Zz9!Zz9!Zz9!' };
 const PASSWORD = '<input id=password type=password autocomplete=new-password>';
@@ -208,5 +210,85 @@ test('a caption stating ownership covers its fields, and one only offering or wa
     'Registration - Billing Postcode', 'Registration - Shipping Country', 'Sign up / Billing', 'Create account: Shipping']) assert.deepEqual(name(title), [''], title);
   for (const label of ['緊急の連絡先', '緊急のご連絡先']) {
     assert.deepEqual(run(context, `<label for=f>姓（${label}）</label><input id=f autocomplete=family-name>`).values('f'), [''], label);
+  }
+});
+
+const legendValue = (context, title) => run(context, `<fieldset><legend>${title}</legend><input id=f autocomplete=family-name></fieldset>`).values('f')[0];
+
+test('a waiver covers only the Japanese delivery or billing data it follows', context => {
+  for (const title of ['会員登録（配送住所は必須、電話番号は不要）', '会員登録（請求情報の入力、カード番号は不要）', '会員登録 配送情報 ※建物名は不要',
+    '会員登録（配送住所）', '会員登録（保護者様の連絡先）', '会員登録（お子様のお名前）', '会員登録（保護者のご住所）', '配偶者']) assert.equal(legendValue(context, title), '', title);
+  for (const title of ['会員登録（配送情報の入力は不要）', '会員登録（請求情報は不要）', '会員登録（ご家族でお得）']) assert.equal(legendValue(context, title), VALUES.family, title);
+});
+
+test('shipping or billing named in passing leaves a registration its own, and one ending it does not', context => {
+  for (const title of ['Create an account for faster shipping and exclusive offers', 'Create an account to view order and shipping status',
+    'Sign up to manage billing and invoices', 'Create your account - shipping is free', 'Sign up for free shipping', 'Create an account for free shipping',
+    'Sign up for free delivery', 'Create your account to save billing information', 'Sign up - no billing information required']) assert.equal(legendValue(context, title), VALUES.family, title);
+  for (const title of ['Create account - Billing', 'Create account - Billing *', 'Step 2: Registration - Shipping Address', 'Step 2: Registration - Shipping and Billing Addresses',
+    '2. Registration - Billing Address', '2. Sign up - Recipient Details', "Step 2: Registration - Your child's contact details",
+    "Registration - Spouse's Email"]) assert.equal(legendValue(context, title), '', title);
+});
+
+const SIGNUP = '<input id=name autocomplete=name><label>Email<input id=email type=email autocomplete=email></label><button>Next</button>';
+const AROUND = {
+  'named by a heading outside it': [`<main><h1 id=section>会員登録（緊急連絡先）</h1><form aria-labelledby=section>${SIGNUP}</form></main>`, false],
+  'with its own foreign name': [`<h1>Create account</h1><form aria-label="Emergency contact">${SIGNUP}</form>`, false],
+  'with its own foreign id': [`<h1>Create account</h1><form id=shipping-form>${SIGNUP}</form>`, false],
+  'in a section headed as another party': [`<section><h2>Shipping address</h2><form>${SIGNUP}</form></section>`, false],
+  'under a heading offering free shipping': [`<main><h1>Sign up for free shipping</h1><form>${SIGNUP}</form></main>`, true],
+  'with a control named labels': [`<main><h1>Create account</h1><form>${SIGNUP}<input type=hidden name=labels></form></main>`, true],
+  'beside a second form': [`<section><h2>Shipping address</h2><form></form><form>${SIGNUP}</form></section>`, true],
+};
+
+test('a form is covered by its own name and by headings of a container holding it alone', context => {
+  for (const [label, [markup, own]] of Object.entries(AROUND)) {
+    const { window } = new JSDOM(`<!doctype html>${markup.replace('<button>', `${PASSWORD}<button>`)}`, { url: 'http://localhost:8770/signup' });
+    context.after(() => window.close());
+    assert.equal(scanDocument(window.document).ok, true, label);
+    fillScanned(window.document, { ...VALUES, fullName: '山田 太郎' });
+    assert.equal(window.document.getElementById('name').value, own ? '山田 太郎' : '', label);
+  }
+});
+
+const PROFILE = { kind: 'permission-scoped-https' };
+const ALIAS = 'fixture.alias@icloud.com';
+const HME = new vm.Script(buildHmeScripts({ profile: PROFILE }).inline);
+
+// The passwordless page with its extension, reduced to what the email needs.
+async function openHme(context, markup, mode) {
+  const origin = 'https://signup.example.org';
+  const dom = new JSDOM(`<!doctype html><title>Create account</title>${markup}`, { url: `${origin}/register`, runScripts: 'outside-only', pretendToBeVisual: true });
+  const { window } = dom;
+  const box = { x: 0, y: 0, top: 0, left: 0, right: 120, bottom: 24, width: 120, height: 24 };
+  window.HTMLElement.prototype.getClientRects = () => [box];
+  window.HTMLElement.prototype.getBoundingClientRect = () => box;
+  const event = { addListener() {}, removeListener() {} };
+  const asked = [], confirmations = [];
+  window.browser = { i18n: { getUILanguage: () => 'en' }, runtime: { id: 'unit', onMessage: event, getURL: name => `safari-web-extension://unit/${name}`, connect: ({ name }) => {
+    let deliver;
+    return { onDisconnect: event, disconnect() {}, onMessage: { addListener: listener => { deliver = listener; }, removeListener() {} }, postMessage: message => {
+      const base = { type: 'response', requestId: message.requestId, ok: true };
+      if (name !== 'ifakerx-page-v4') asked.push(message.type);
+      const reply = name === 'ifakerx-page-v4' ? { ...base, protocol: 4, origin, revision: 'r', documentEpoch: 'core',
+        policy: { origin, enabled: true, excluded: false, trigger: 'load', mode, autoApproved: mode === 'auto', nameStyle: 'any', fillPassword: false, fillTel: false } } :
+        { ...base, protocol: 1, documentEpoch: 'hme', revision: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', policyRevision: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+          catalogRevision: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', ...(message.type === 'selected-fill' ? { alias: ALIAS } : {}) };
+      queueMicrotask(() => deliver(reply));
+    } };
+  } } };
+  window.confirm = message => { confirmations.push(message); return true; };
+  context.after(() => { window.dispatchEvent(new window.Event('pagehide')); window.close(); });
+  HME.runInContext(dom.getInternalVMContext());
+  for (let turn = 0; turn < 40; turn++) await new Promise(resolve => setImmediate(resolve));
+  return { email: window.document.getElementById('email').value, asked, confirmations };
+}
+
+test('the anonymous address follows the same scope, confirmed or automatic', async context => {
+  for (const mode of ['confirm', 'auto']) for (const [label, [markup, own]] of Object.entries(AROUND)) {
+    if (label === 'beside a second form') continue;
+    const page = await openHme(context, markup.replace('<input id=name autocomplete=name>', ''), mode);
+    assert.deepEqual([page.email, page.asked.includes('selected-fill')], own ? [ALIAS, true] : ['', false], `${label} ${mode}`);
+    if (!own) assert.deepEqual(page.confirmations, [], `${label} ${mode}`);
   }
 });

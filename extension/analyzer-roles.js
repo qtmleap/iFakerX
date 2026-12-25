@@ -1,20 +1,20 @@
 const ROLE_TEXT = {
-  family: ['姓', '氏', '苗字', '名字', '姓(漢字)', 'lastname', 'familyname', 'surname'],
-  given: ['名', '名(漢字)', 'firstname', 'givenname', 'forename'],
-  fullName: ['氏名', '名前', 'お名前', '氏名(漢字)', 'お名前(漢字)', 'fullname'],
+  family: '姓 氏 苗字 名字 姓(漢字) lastname familyname surname'.split(' '),
+  given: '名 名(漢字) firstname givenname forename'.split(' '),
+  fullName: '氏名 名前 お名前 氏名(漢字) お名前(漢字) fullname'.split(' '),
   familyKana: ('セイ せい ミョウジ みょうじ 姓(カナ) 姓(フリガナ) 姓(ふりがな) 姓カナ 姓フリガナ フリガナ(姓) ふりがな(姓) フリガナ(セイ) ふりがな(せい) カナ(セイ) 姓(セイ) 姓(せい) ' +
     'セイ(カナ) せい(ふりがな) lastnamekana familynamekana lastnamefurigana').split(' '),
   givenKana: ('メイ めい 名(カナ) 名(フリガナ) 名(ふりがな) 名カナ 名フリガナ フリガナ(名) ふりがな(名) フリガナ(メイ) ふりがな(めい) カナ(メイ) 名(メイ) 名(めい) メイ(カナ) ' +
     'めい(ふりがな) firstnamekana givennamekana firstnamefurigana').split(' '),
   fullKana: ('フリガナ ふりがな カナ 氏名(フリガナ) 氏名(ふりがな) 氏名(カナ) お名前(フリガナ) お名前(ふりがな) お名前(カナ) フリガナ(カナ) ふりがな(ふりがな) fullnamekana ' +
     'furigana kana').split(' '),
-  username: ['ユーザー名', 'ユーザ名', 'ユーザーid', 'ユーザid', 'ログインid', 'username', 'userid', 'loginid'],
+  username: 'ユーザー名 ユーザ名 ユーザーid ユーザid ログインid username userid loginid'.split(' '),
   postal: ['郵便番号', '〒'],
   prefecture: ['都道府県'],
   city: ['市区町村'],
-  town: ['町名', '町域', '大字'],
-  tel: ['電話番号', 'お電話番号', '携帯電話番号', '携帯番号', '携帯電話', 'tel'],
-  unsupported: ['住所', '住所1', '住所2', 'ご住所', 'ご住所1', 'ご住所2'],
+  town: '町名 町域 大字'.split(' '),
+  tel: '電話番号 お電話番号 携帯電話番号 携帯番号 携帯電話 tel'.split(' '),
+  unsupported: '住所 住所1 住所2 ご住所 ご住所1 ご住所2'.split(' '),
 };
 const ATTR_ROLE = {
   family_name: 'family', last_name: 'family', lastname: 'family',
@@ -27,10 +27,11 @@ const AUTOCOMPLETE_ROLE = {
 };
 for (const field of ('street-address address-line2 address-line3 address-level3 address-level4 tel-national ' +
   'tel-area-code tel-local tel-local-prefix tel-local-suffix tel-country-code tel-extension').split(' ')) AUTOCOMPLETE_ROLE[field] = 'unsupported';
-const AC_MODIFIERS = ['shipping', 'billing', 'home', 'work', 'mobile', 'fax', 'pager', 'webauthn'];
-const SCOPE_MODIFIERS = ['shipping', 'billing'];
-export const ROLE_ORDER = ['family', 'given', 'fullName', 'familyKana', 'givenKana', 'fullKana', 'username', 'birthday', 'tel',
-  'town', 'city', 'prefecture', 'postal', 'newPassword', 'confirmPassword'];
+const AC_MODIFIERS = 'shipping billing home work mobile fax pager webauthn'.split(' ');
+// The first two of the list above: shipping and billing.
+const SCOPE_MODIFIERS = AC_MODIFIERS.slice(0, 2);
+export const ROLE_ORDER = ('family given fullName familyKana givenKana fullKana username birthday tel town city prefecture ' +
+  'postal newPassword confirmPassword').split(' ');
 export const KANA_ROLES = ['familyKana', 'givenKana', 'fullKana'];
 export const ADDRESS_ROLES = ['postal', 'prefecture', 'city', 'town'];
 export const ADDRESS_VALUE_KEYS = { postal: 'postalCode', prefecture: 'prefecture', city: 'city', town: 'town' };
@@ -53,8 +54,7 @@ export function textKey(text) {
     .replace(NECESSITY, '')
     .replace(/[*＊※:：\s]/g, '');
 }
-const TEXT_INDEX = new Map();
-for (const role of Object.keys(ROLE_TEXT)) for (const text of ROLE_TEXT[role]) TEXT_INDEX.set(textKey(text), role);
+const TEXT_INDEX = new Map(Object.entries(ROLE_TEXT).flatMap(([role, texts]) => texts.map((text) => [textKey(text), role])));
 const HALF_WIDTH_ROLES = ['username', 'postal', 'tel'];
 
 // A label asking for a width that our value for the role does not have is not recognized.
@@ -79,24 +79,25 @@ function autocompleteRole(el) {
 }
 
 // A registration title never makes these the registrant's own.
-const PARTY_NOUN = "(?:address(?:es)?|details|info|information|contact|name|first|last|e-?mail|phone|postal|zip|city)";
+const PARTY_NOUN = "(?:address(?:es)?|details|info(?:rmation)?|contact|name|first|last|e-?mail|phone|post(?:al| ?code)|country|zip|city)";
 const JP_DESTINATION = '(?:緊急(?:時の?|の)?ご?連絡|配送|届け?|送[付り]|請求|勤務)先|受取人';
 const JP_DATA = '(?:配送|請求)(?:情報|住所)';
-// Data that the title says is not needed is not asked for.
-const JP_ALWAYS = new RegExp(`${JP_DESTINATION}|${JP_DATA}(?![^()]{0,30}不要)|` +
-  '(?:保護者|親権者|両親|家族|子(?:供|ども|様|さ[まん]))の(?:ご?連絡先|メール|住所|氏名|名前|電話|情報)');
+const JP_KIN = '保護者|親権者|両親|家族|配偶者|子(?:供|ども|様|さ[まん])';
+// Data that the title says is not needed is not asked for: only a waiver of that data, or of a ・ list with it, counts.
+const JP_ALWAYS = new RegExp(`${JP_DESTINATION}|${JP_DATA}(?!(?:・[^()・、]{1,8})?(?:のご?(?:入力|登録))?[はの]?不要)|` +
+  `(?:${JP_KIN})様?の(?:ご?(?:連絡先|住所|情報)|お?(?:氏名|名前|電話)|メール)`);
 // Whose data a field asks for. These only count as a scope: a registration title may mention them for other reasons.
-const OTHER_PARTY = new RegExp(`${JP_DESTINATION}|${JP_DATA}|子(?:供|ども|様|さ[まん])|家族|保護者|親権者|両親`);
+const OTHER_PARTY = new RegExp(`${JP_DESTINATION}|${JP_DATA}|${JP_KIN}`);
 const PARTY = '(?:shipping|billing|delivery|recipient)';
 const RELATIVE = '(?:(?:legal )?guardian|parent|child(?:ren)?|spouse)';
-// Stated ownership, which a registration title does not override.
-const OWNED_PHRASE = new RegExp(`\\b(?:shipping|billing|recipient|emergency[- ]contacts?)\\b|\\b(?:${PARTY}|${RELATIVE})(?:['’]?s)? ${PARTY_NOUN}\\b`);
+const OWNED = `\\b(?:${PARTY}|${RELATIVE})(?:['’]?s)? ${PARTY_NOUN}\\b|\\bemergency[- ]contacts?\\b`;
+// Stated ownership, which a registration title does not override, including a party that ends it after a delimiter.
+const OWNED_PHRASE = new RegExp(`${OWNED}|[-–—:(/] ?${PARTY}(?: ?(?:and|&|/) ?${PARTY})?[ *]*(?:[()]|$)`);
 // A registration title may offer or waive these without asking for them.
 const PROMO = /\b(?:free|no|without|save) (?:shipping|billing|delivery)(?: (?:info|information|details|address(?:es)?))?\b/g;
 // In order: the caption's subject, a trailing shipping/billing, a possessive or noun phrase, an owner named after of/for or a delimiter.
 const PARTY_PHRASE = new RegExp(`^(?:(?:your|the) )?(?:${PARTY}|${RELATIVE})\\b|\\b${PARTY}[^a-z]*$|` +
-  `\\b(?:${PARTY}|${RELATIVE})(?:['’]?s)? ${PARTY_NOUN}\\b|` +
-  `(?:\\b(?:of|for)\\b|[(\\[【/:]|[-–—])\\s*(?:(?:your|the|an?)\\s+)?${RELATIVE}(?:['’]?s)?\\b|\\bemergency[- ]contacts?\\b`);
+  `${OWNED}|(?:\\b(?:of|for)\\b|[(\\[【/:]|[-–—])\\s*(?:(?:your|the|an?)\\s+)?${RELATIVE}(?:['’]?s)?\\b`);
 const PARTY_ATTRIBUTE = new RegExp(`(?:^|[^a-z0-9])(?:${PARTY}|guardian|parent|spouse|emergency|(?:ship|bill|child)(?:[^a-z0-9]|to))`);
 const REGISTRATION_TITLE = /^(?:新規)?会員登録|^(?:(?:account|member|user) )?(?:sign[ -]?up|create (?:an? |your )?(?:account|profile)|(?:registration|register\b)(?![^(\-–—]*\b(?:shipping|billing|delivery|recipient|address|guardian|parent|child|spouse|emergency)))/;
 const HEADINGS = 'h1, h2, h3, h4, h5, h6, [role=heading]';
@@ -119,14 +120,19 @@ const attributeOfOtherParty = (node) => ['name', 'id'].some((name) =>
 
 // A heading covers what follows it, up to the end of the block that holds its fields or the next heading of its rank.
 function underForeignHeading(el) {
-  const headings = [...el.form?.querySelectorAll(HEADINGS) ?? []];
+  let scope = el.form;
+  if (!scope) return false;
+  // Like signup detection, also read headings in up to three containers that hold this form alone.
+  for (let depth = 0, node; depth < 3 && (node = scope.parentElement) && !node.matches('body, html') &&
+    node.querySelectorAll('form').length === 1; depth++) scope = node;
+  const headings = [...scope.querySelectorAll(HEADINGS)];
   if (!headings.some((heading) => titlesOtherParty(heading.textContent))) return false;
   let rank = Infinity;
   for (const heading of headings.reverse()) {
     const own = Number(heading.getAttribute('aria-level') || /^h(\d)$/.exec(heading.localName)?.[1] || 2);
     if (own >= rank || !(heading.compareDocumentPosition(el) & 4) || hiddenReason(heading)) continue;
     let block = heading.parentElement;
-    while (block !== el.form && !block.querySelector('input:not([type=hidden]), select, textarea')) block = block.parentElement;
+    while (block !== scope && !block.querySelector('input:not([type=hidden]), select, textarea')) block = block.parentElement;
     if (!block.contains(el)) continue;
     if (titlesOtherParty(heading.textContent)) return true;
     rank = own;
@@ -137,6 +143,7 @@ function underForeignHeading(el) {
 // True when a control, a group around it or the heading over it asks for the data of a recipient, payer or relative.
 function belongsToOtherParty(el) {
   if (attributeOfOtherParty(el) || labelTexts(el).some(namesOtherParty)) return true;
+  if (el.form && (attributeOfOtherParty(el.form) || labelTexts(el.form, false).some(titlesOtherParty))) return true;
   for (let node = el.parentElement; node && node !== el.form; node = node.parentElement) {
     const caption = node.localName === 'tr' ? node.querySelector(':scope > th') :
       node.localName === 'dd' ? node.previousElementSibling : node.querySelector(':scope > legend');
@@ -148,8 +155,7 @@ function belongsToOtherParty(el) {
 
 // `scoped` is stated by the tokens alone, `foreign` by the page around the control.
 export function autocompleteContext(el) {
-  const autocomplete = el.getAttribute('autocomplete');
-  const tokens = autocomplete === null ? [] : autocomplete.toLowerCase().split(/\s+/).filter(Boolean);
+  const tokens = (el.getAttribute('autocomplete') || '').toLowerCase().split(/\s+/).filter(Boolean);
   return {
     sections: tokens.filter((token) => token.startsWith('section-')).join(','),
     scoped: tokens.some((token) => SCOPE_MODIFIERS.includes(token)),
@@ -168,7 +174,7 @@ function labelText(node) {
 export function labelTexts(el, includePlaceholder = true) {
   const doc = el.ownerDocument;
   const out = [];
-  if (el.labels) for (const label of el.labels) out.push(labelText(label));
+  if (el.labels?.forEach) for (const label of el.labels) out.push(labelText(label));
   const aria = el.getAttribute('aria-label');
   if (aria) out.push(aria);
   const labelledBy = el.getAttribute('aria-labelledby');
@@ -224,7 +230,7 @@ function mentionsEmail(el) {
 function birthdayRole(el) {
   const labels = labelTexts(el).map(textKey).filter(Boolean);
   const meanings = labels.map(label => label.replace(/\(?yyyy\/mm\/dd\)?/g, '')).filter(Boolean);
-  const birthdayWords = ['生年月日', '誕生日', 'birthday', 'birthdate', 'dateofbirth', 'dob'];
+  const birthdayWords = '生年月日 誕生日 birthday birthdate dateofbirth dob'.split(' ');
   const semanticMeanings = labelTexts(el, false).map(textKey).map(label => label.replace(/\(?yyyy\/mm\/dd\)?/g, '')).filter(Boolean);
   const identifiers = [el.name, el.id].filter(Boolean).map(value => value.toLowerCase().replace(/[_-]/g, ''));
   const tokens = autocompleteTokens(el);
