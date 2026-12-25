@@ -190,3 +190,23 @@ test('fields that a later field clears are reported as rejected, not as filled',
     assert.deepEqual([names.ok, names.filled, names.skipped, names.values('f', 'g')], [false, ['g'], { f: 'rejected' }, ['', VALUES.given]], type);
   }
 });
+
+// Captions that state whose data is asked for, even inside a registration step.
+const OWNED_TITLES = ['Step 2: Registration - Shipping and Billing Addresses', '会員登録（保護者の連絡先）', "Step 2: Registration - Your child's contact details",
+  "Registration - Spouse's Email", 'Create account - Billing', '緊急の連絡先', '緊急のご連絡先'];
+// Registration captions that offer or waive something without asking for another party's data.
+const PASSING_TITLES = ['Sign up for free shipping', 'Sign up for free shipping on your first order', 'Create an account for free shipping',
+  'Create your account to save billing information', 'Sign up - no billing information required', '会員登録（請求情報は不要）', '会員登録（配送情報の入力は不要）',
+  '会員登録（配送住所・電話番号は不要）'];
+
+test('a caption stating ownership covers its fields, and one only offering or waiving something does not', context => {
+  const name = title => run(context, `<fieldset><legend>${title}</legend><input id=f autocomplete=family-name></fieldset>`).values('f');
+  for (const title of OWNED_TITLES) assert.deepEqual(name(title), [''], title);
+  for (const title of PASSING_TITLES) assert.deepEqual(name(title), [VALUES.family], title);
+  // Outside a registration caption the same words still name the data asked for.
+  for (const title of ['Save shipping address', '配送情報', 'Registration - Shipping and Billing', 'Sign up - Shipping & Billing',
+    'Registration - Billing Postcode', 'Registration - Shipping Country', 'Sign up / Billing', 'Create account: Shipping']) assert.deepEqual(name(title), [''], title);
+  for (const label of ['緊急の連絡先', '緊急のご連絡先']) {
+    assert.deepEqual(run(context, `<label for=f>姓（${label}）</label><input id=f autocomplete=family-name>`).values('f'), [''], label);
+  }
+});
