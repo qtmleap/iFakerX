@@ -13,8 +13,9 @@ const css = read('popup.css');
 const POLICY = { nameStyle: 'female', fillPassword: true, fillTel: false };
 const CANDIDATE = { family: '山田', given: '花子', fullName: '山田 花子', fullKana: 'ヤマダ ハナコ', username: 'hanako-ab12cd', birthday: '1990/04/05',
   postalCode: '1000001', prefecture: '東京都', city: '千代田区', town: '千代田', password: 'S3cret-Passw0rd' };
-const SCAN = { ok: true, form: 'signup', fields: [{ role: 'fullName', target: 'input#n', label: '氏名' }, { role: 'birthday', target: 'input#b', label: '' },
-  { role: 'newPassword', target: 'input#p', label: '' }], skipped: [{ reason: 'nonempty', target: 'input#mail', label: 'Mail' }] };
+const SCAN = { ok: true, form: 'signup', fields: [{ role: 'fullName', target: 'input#n', label: '氏名', value: '山田 花子' }, { role: 'birthday', target: 'input#b', label: '', value: '1990/04/05' },
+  { role: 'newPassword', target: 'input#p', label: '', value: CANDIDATE.password }], skipped: [{ reason: 'nonempty', target: 'input#mail', label: 'Mail' }] };
+const scanWith = (...fields) => ({ ...SCAN, fields: [...SCAN.fields, ...fields.map(([role, value]) => ({ role, target: `input#${role}`, label: '', value }))] });
 const FILLED = { ok: true, filled: [{ role: 'fullName' }, { role: 'birthday' }], skipped: [{ reason: 'phone-unavailable', target: 'input#tel', label: '' }] };
 
 const settle = async () => { for (let turn = 0; turn < 5; turn++) await new Promise(resolve => setImmediate(resolve)); };
@@ -95,15 +96,15 @@ for (const [name, options] of [
 }
 
 test('opening the popup previews a candidate through the exact page protocol', async context => {
-  const popup = await openPopup(context);
+  const popup = await openPopup(context, { page: { scan: () => scanWith(['username', 'hana'], ['prefecture', '東京都'], ['city', '千代田区']) } });
   const page = (action, args) => ({ protocol: 4, type: 'page-action', action, args, documentEpoch: 'epoch-1' });
   assert.deepEqual(popup.sent, [{ protocol: 4, type: 'ui-state' }, { protocol: 4, type: 'popup-target', tabId: 7 },
     page('state', {}), page('generate', { nameStyle: 'female' }), page('scan', {})]);
   assert.deepEqual(popup.requested, ['en', 'ja'].map(code => `safari-web-extension://unit/_locales/${code}/messages.json`), 'only packaged catalogs are loaded');
   assert.equal(popup.text('site-status'), 'Ready');
   assert.deepEqual(['name', 'kana', 'username', 'birthday', 'postal', 'address', 'tel'].map(name => popup.text(`preview-${name}`)),
-    ['山田 花子', 'ヤマダ ハナコ', 'hanako-ab12cd', '1990/04/05', '1000001', '東京都千代田区千代田', '(not filled)']);
-  assert.equal(popup.text('scan-text'), '3 fields can be filled: Full name, Birthday, New password');
+    ['山田 花子', 'Not filled', 'hana', '1990/04/05', 'Not filled', '東京都千代田区', 'Not filled'], 'only what the page plans to write is shown');
+  assert.equal(popup.text('scan-text'), '6 fields can be filled: Full name, Birthday, New password, Username, Prefecture, City');
   assert.equal(popup.text('scan-skipped'), 'Skipped: Mail (Already filled)');
   assert.deepEqual(disabled(popup, 'btn-fill', 'btn-regenerate'), [false, false]);
   assert.equal(popup.byId('result').hidden, true);
@@ -133,20 +134,22 @@ test('one click fills the previewed candidate and lists what was skipped', async
   await settle();
   assert.deepEqual(popup.sent.map(message => message.args), [{ fillPassword: true, fillTel: false }]);
   assert.deepEqual(popup.steps(), ['fill']);
-  assert.equal(popup.text('result'), 'Filled 2 fields. Nothing was submitted. 1 fields skipped (input#tel: Phone data unavailable)');
+  assert.equal(popup.text('result'), 'Filled 2 fields. Nothing was submitted. 1 field skipped (input#tel: Phone data unavailable)');
   assert.equal(popup.byId('result').dataset.error, 'false');
   assert.equal(popup.byId('scan-summary').hidden, true, 'the used scan is not shown as pending');
 });
 
-test('filling again generates and scans first, and keeps the filled preview when nothing is left', async context => {
+test('filling again only previews first, and keeps the filled preview when nothing is left', async context => {
   const popup = await openPopup(context);
   await popup.click('btn-fill');
   popup.steps();
-  popup.replies.generate = () => ({ ok: true, candidate: { ...CANDIDATE, username: 'second-user' }, policy: POLICY, addressWarning: false });
+  popup.replies.scan = () => scanWith(['username', 'second-user']);
   await popup.click('btn-fill');
-  assert.deepEqual(popup.steps(), ['generate', 'scan', 'fill']);
+  assert.deepEqual(popup.steps(), ['generate', 'scan']);
   assert.equal(popup.text('preview-username'), 'second-user');
-  popup.replies.generate = () => ({ ok: true, candidate: { ...CANDIDATE, username: 'third-user' }, policy: POLICY, addressWarning: false });
+  assert.equal(popup.text('result'), 'Check the preview and press Fill.');
+  await popup.click('btn-fill');
+  assert.deepEqual(popup.steps(), ['fill']);
   popup.replies.scan = () => ({ ok: false, reason: 'nothing-to-fill', fields: [], skipped: SCAN.skipped });
   await popup.click('btn-fill');
   assert.deepEqual(popup.steps(), ['generate', 'scan']);
@@ -161,23 +164,21 @@ test('a repeat Fill that finds only disabled fields keeps the filled preview, an
   await popup.click('btn-toggle-password');
   await popup.choose('fill-tel', false);
   popup.steps();
-  const unused = { ...CANDIDATE, username: 'unused-user', password: 'Unused-Passw0rd' };
-  popup.replies.generate = () => ({ ok: true, candidate: { ...unused }, policy: { ...POLICY, fillTel: true }, addressWarning: false });
-  popup.replies.scan = () => ({ ok: true, fields: [{ role: 'tel', target: 'input#t', label: '' }], skipped: [] });
+  popup.replies.scan = () => ({ ok: true, fields: [{ role: 'tel', target: 'input#t', label: '', value: '07012345678' }], skipped: [] });
   await popup.click('btn-fill');
   assert.deepEqual(popup.steps(), ['generate', 'scan']);
-  assert.equal(popup.text('preview-username'), CANDIDATE.username);
   assert.equal(popup.text('preview-password'), CANDIDATE.password);
-  assert.equal(popup.document.documentElement.outerHTML.includes(unused.password), false);
+  assert.equal(popup.document.documentElement.outerHTML.includes('07012345678'), false);
   assert.deepEqual(disabled(popup, 'btn-fill', 'btn-regenerate'), [true, false]);
   await popup.choose('fill-tel', true);
   await popup.click('btn-fill');
-  assert.deepEqual(popup.steps(), ['generate', 'scan', 'fill'], 'the kept preview is never used to fill another candidate');
-  assert.equal(popup.text('preview-username'), unused.username);
+  assert.deepEqual(popup.steps(), ['generate', 'scan'], 'the kept preview is never used to fill another candidate');
+  assert.equal(popup.text('preview-tel'), '07012345678');
+  assert.equal(popup.text('preview-password'), 'Not filled');
 });
 
 for (const [name, reply, expected] of [
-  ['a partial fill', { ok: false, reason: 'stale', filled: [{ role: 'fullName' }], skipped: [] }, 'The page changed after 1 fields were filled, so it stopped. Check what was filled.'],
+  ['a partial fill', { ok: false, reason: 'stale', filled: [{ role: 'fullName' }], skipped: [] }, 'The page changed after 1 field was filled, so it stopped. Check what was filled.'],
   ['a stale page', { ok: false, reason: 'stale' }, 'The page changed. Analyze it again.'],
   ['a denial', { ok: false, reason: 'policy-changed' }, 'The settings changed. Reload the page and try again.'],
   ['a reason without a translation', { ok: false, reason: 'operation-unavailable' }, 'Filling failed'],
@@ -199,7 +200,7 @@ test('regenerate requests a new candidate and scan, and clears the previous resu
   assert.deepEqual(popup.steps(), ['generate', 'scan']);
   assert.equal(popup.byId('result').hidden, true);
   assert.equal(popup.text('preview-address'), catalogs.en.popup_address_warning.message);
-  assert.equal(popup.text('preview-postal'), '(none)');
+  assert.equal(popup.text('preview-postal'), 'Not filled');
 });
 
 test('a page that stopped answering becomes unavailable, and Regenerate reconnects to the new document', async context => {
@@ -227,7 +228,7 @@ for (const action of ['generate', 'scan']) {
     await popup.click('btn-regenerate');
     assert.equal(popup.text('site-status'), 'Unavailable');
     assert.deepEqual(disabled(popup, 'btn-fill', 'btn-regenerate'), [true, false]);
-    assert.equal(popup.text('preview-password'), '••••••••');
+    assert.equal(popup.document.documentElement.outerHTML.includes(CANDIDATE.password), false);
   });
 }
 
@@ -272,12 +273,14 @@ test('a missing active tab never reaches a page', async context => {
 });
 
 test('production mirrors the native policy read-only and never changes settings', async context => {
-  const popup = await openPopup(context, { policy: { nameStyle: 'male', fillPassword: true, fillTel: true } });
+  const popup = await openPopup(context, { policy: { nameStyle: 'male', fillPassword: true, fillTel: false } });
   const policyInputs = ['name-style', 'fill-password', 'fill-tel'];
-  assert.deepEqual([popup.byId('name-style').value, popup.byId('fill-password').checked, popup.byId('fill-tel').checked], ['male', true, true]);
+  assert.deepEqual([popup.byId('name-style').value, popup.byId('fill-password').checked, popup.byId('fill-tel').checked], ['male', true, false]);
   assert.deepEqual(disabled(popup, ...policyInputs), [true, true, true]);
-  assert.equal(popup.byId('readonly-note').hidden, false);
-  assert.equal(popup.text('preview-tel'), catalogs.en.popup_tel_hint.message);
+  assert.deepEqual([popup.byId('policy-overrides').hidden, popup.byId('policy-summary').hidden], [true, false]);
+  for (const identifier of policyInputs) assert.ok(popup.byId('policy-overrides').contains(popup.byId(identifier)), 'controls that can never be used are hidden');
+  assert.equal(popup.text('policy-summary'), 'Names: Male names · Password: On · Phone: Off');
+  assert.equal(popup.text('btn-open-settings'), 'Open iFakerX');
   for (const identifier of ['btn-fill', 'btn-regenerate', 'btn-open-settings']) await popup.click(identifier);
   assert.deepEqual(disabled(popup, ...policyInputs), [true, true, true]);
   assert.equal(popup.sent.some(message => message.type === 'ui-change'), false);
@@ -286,17 +289,17 @@ test('production mirrors the native policy read-only and never changes settings'
 test('an unreadable UI state is treated as read-only', async context => {
   const popup = await openPopup(context, { uiState: { ok: false, reason: 'invalid-ui-sender' } });
   assert.deepEqual(disabled(popup, 'name-style', 'fill-password', 'fill-tel'), [true, true, true]);
-  assert.equal(popup.byId('readonly-note').hidden, false);
+  assert.equal(popup.byId('policy-overrides').hidden, true);
 });
 
 test('debug overrides last for the session and can only narrow the page policy', async context => {
   const popup = await openPopup(context, { uiState: { ok: true, readOnly: false } });
-  assert.equal(popup.byId('readonly-note').hidden, true);
+  assert.deepEqual([popup.byId('policy-overrides').hidden, popup.byId('policy-summary').hidden], [false, true]);
   assert.deepEqual(disabled(popup, 'name-style', 'fill-password', 'fill-tel'), [false, false, true]);
   popup.steps();
   await popup.choose('fill-password', false);
   assert.equal(popup.text('scan-text'), '2 fields can be filled: Full name, Birthday');
-  assert.match(popup.text('scan-skipped'), /New password \(not filled\)/);
+  assert.match(popup.text('scan-skipped'), /New password: Not filled/);
   await popup.choose('name-style', 'neutral');
   assert.deepEqual(popup.sent.map(message => message.args), [{ nameStyle: 'neutral' }, {}]);
   assert.equal(popup.byId('name-style').value, 'neutral');
@@ -308,6 +311,7 @@ test('debug overrides last for the session and can only narrow the page policy',
 test('Fill is disabled when only fields turned off by the policy were found', async context => {
   const popup = await openPopup(context, { policy: { ...POLICY, fillPassword: false },
     page: { scan: () => ({ ok: true, fields: [{ role: 'newPassword' }], skipped: [] }) } });
+  assert.deepEqual([popup.text('preview-password'), popup.byId('btn-toggle-password').hidden], ['Not filled', true]);
   assert.equal(popup.text('scan-text'), '0 fields can be filled: (none)');
   assert.deepEqual(disabled(popup, 'btn-fill', 'btn-regenerate'), [true, false]);
 });
@@ -315,8 +319,7 @@ test('Fill is disabled when only fields turned off by the policy were found', as
 test('page labels and candidate values are shown as text, never as markup', async context => {
   const markup = '<img src=x onerror=alert(1)>';
   const skipped = [{ reason: 'hidden', target: 'input', label: markup }];
-  const popup = await openPopup(context, { page: { generate: () => ({ ok: true, candidate: { ...CANDIDATE, fullName: markup }, policy: POLICY }),
-    scan: () => ({ ...SCAN, skipped }), fill: () => ({ ...FILLED, skipped }) } });
+  const popup = await openPopup(context, { page: { scan: () => ({ ...SCAN, fields: [{ role: 'fullName', target: 'input', label: '', value: markup }], skipped }), fill: () => ({ ...FILLED, skipped }) } });
   await popup.click('btn-fill');
   assert.equal(popup.text('preview-name'), markup);
   assert.ok(popup.text('result').includes(markup));

@@ -47,24 +47,26 @@
   </dl>
 
   <section id="policy">
-    <div class="field">
-      <label id="label-name-style" for="name-style">Name candidates</label>
-      <select id="name-style" disabled>
-        <option id="option-any" value="any">Any</option>
-        <option id="option-male" value="male">Male names</option>
-        <option id="option-female" value="female">Female names</option>
-        <option id="option-neutral" value="neutral">Neutral</option>
-      </select>
+    <p id="policy-summary" hidden></p>
+    <div id="policy-overrides" hidden>
+      <div class="field">
+        <label id="label-name-style" for="name-style">Name candidates</label>
+        <select id="name-style" disabled>
+          <option id="option-any" value="any">Any</option>
+          <option id="option-male" value="male">Male names</option>
+          <option id="option-female" value="female">Female names</option>
+          <option id="option-neutral" value="neutral">Neutral</option>
+        </select>
+      </div>
+      <div class="check">
+        <input id="fill-password" type="checkbox" disabled>
+        <label id="label-fill-password" for="fill-password">Also fill the password</label>
+      </div>
+      <div class="check">
+        <input id="fill-tel" type="checkbox" disabled>
+        <label id="label-fill-tel" for="fill-tel">Also fill the phone number</label>
+      </div>
     </div>
-    <div class="check">
-      <input id="fill-password" type="checkbox" disabled>
-      <label id="label-fill-password" for="fill-password">Also fill the password</label>
-    </div>
-    <div class="check">
-      <input id="fill-tel" type="checkbox" disabled>
-      <label id="label-fill-tel" for="fill-tel">Also fill the phone number</label>
-    </div>
-    <p id="readonly-note" hidden>Name, password and phone choices follow the site settings in the iFakerX app and cannot be changed here.</p>
     <button id="btn-open-settings" class="secondary" type="button">Site settings and excluded sites</button>
   </section>
 </main>

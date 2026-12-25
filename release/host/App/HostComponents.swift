@@ -14,6 +14,13 @@ extension HostAppearance {
 }
 import SafariServices
 
+extension Binding {
+    /// Drives an alert from optional state: shown while a value is present, cleared when dismissed.
+    func isPresent<Wrapped>() -> Binding<Bool> where Value == Wrapped? {
+        Binding<Bool>(get: { wrappedValue != nil }, set: { if !$0 { wrappedValue = nil } })
+    }
+}
+
 struct HostPrimaryButton: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
 

@@ -85,6 +85,11 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 26.15.1
+
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
         with:
@@ -99,11 +104,12 @@ jobs:
           brew list ruby >/dev/null 2>&1 || brew install ruby
           command -v fastlane >/dev/null || brew install fastlane
           /opt/homebrew/opt/ruby/bin/gem install xcodeproj --no-document
+          /opt/homebrew/opt/ruby/bin/ruby -e 'require "xcodeproj"'
 
       - name: Check source file size
         run: node scripts/check-source-size.mjs
 
-      # Freshness is enforced by the release preflight below; this verifies reproducibility from the sources.
+      # Freshness is enforced by the Release Preflight job; this verifies reproducibility from the sources.
       - name: Check phone data
         run: |
           python3 -m unittest discover -s scripts -p 'test_phone_data.py'
@@ -126,8 +132,50 @@ jobs:
           done
           node --test --test-timeout=600000 "${files[@]}"
 
+  hme:
+    name: HME Test
+    # The native HME tests compile Swift with Xcode.
+    runs-on: macos-26
+    timeout-minutes: 30
+    env:
+      IFAKERX_SWIFTC_TIMEOUT_MS: "300000"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 26.15.1
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      # Not `bun run test:hme`: its 20 s per-test timeout is too short for a cold Swift module cache.
       - name: HME tests
         run: node --test --test-timeout=600000 tests/hme-*.test.js tests/native-hme.test.js
+
+  preflight:
+    name: Release Preflight
+    runs-on: macos-26
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 26.15.1
 
       - name: Release preflight
         run: node scripts/release/release.mjs preflight --root "$GITHUB_WORKSPACE"

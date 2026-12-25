@@ -20,8 +20,9 @@ enum HostGuideStep: Int, CaseIterable {
         return canCheckState ? extensionStatus.isEnabled : extensionStatus == .unknown && manualConfirmed
     }
 
+    /// Setup can wait whenever Safari reports that the extension is off or its state is unavailable.
     func canSkipFallback(extensionStatus: HostExtensionStatus, canCheckState: Bool) -> Bool {
-        self == .extensionSettings && canCheckState && extensionStatus == .failed
+        self == .extensionSettings && canCheckState && [.disabled, .failed].contains(extensionStatus)
     }
 }
 

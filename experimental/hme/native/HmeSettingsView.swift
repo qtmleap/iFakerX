@@ -22,6 +22,8 @@ struct HmeSettingsView: View {
     @ObservedObject var model: HmeSettingsModel
     @Environment(\.scenePhase) private var scenePhase
     @State private var adding = false
+    @State private var deletingAlias: HmeCatalogEntry?
+    @State private var deletingOrigin: String?
     var body: some View {
         List {
             HmeSettingsSection(model: model)
@@ -34,7 +36,7 @@ struct HmeSettingsView: View {
                     Text(HmeStrings.text("hme-no-addresses")).foregroundStyle(.secondary)
                 }
                 ForEach(model.entries, id: \.id) { entry in
-                    HmeAliasRow(model: model, entry: entry)
+                    HmeAliasRow(model: model, entry: entry, deleting: $deletingAlias)
                 }
                 Button(HmeStrings.text(model.entries.isEmpty ? "hme-setup" : "hme-add")) { adding = true }
                     .disabled(!model.canAddMoreAddresses)
@@ -44,8 +46,18 @@ struct HmeSettingsView: View {
             } footer: {
                 Text(HmeStrings.text(model.catalogMessageKey ?? (model.isFull ? "hme-alias-limit" : model.entries.isEmpty ? "hme-scope" : "hme-alias-note")))
             }
-            HmeSiteRulesSection(model: model)
+            HmeSiteRulesSection(model: model, deleting: $deletingOrigin)
         }
+        .alert(HmeStrings.text("hme-alias-delete-title"), isPresented: $deletingAlias.isPresent(), presenting: deletingAlias) { entry in
+            Button(HmeStrings.text("hme-cancel"), role: .cancel) {}
+            Button(HmeStrings.text("hme-alias-delete"), role: .destructive) { model.remove(entry.id) }
+                .accessibilityIdentifier("hme-alias-delete-confirm")
+        } message: { entry in Text(entry.address) }
+        .alert(HmeStrings.text("hme-excluded-delete-title"), isPresented: $deletingOrigin.isPresent(), presenting: deletingOrigin) { origin in
+            Button(HmeStrings.text("hme-cancel"), role: .cancel) {}
+            Button(HmeStrings.text("hme-excluded-delete"), role: .destructive) { model.removeExcludedOrigin(origin) }
+                .accessibilityIdentifier("hme-excluded-delete-confirm")
+        } message: { origin in Text(origin) }
         .sheet(isPresented: $adding) { HmeAppleSetupSheet(model: model, isPresented: $adding) }
         .onChange(of: model.canAddAddress) { canAdd in if !canAdd { adding = false } }
         .onChange(of: scenePhase) { phase in if phase == .active { model.reload() } }
@@ -58,6 +70,7 @@ struct HmeSettingsView: View {
 struct HmeAliasRow: View {
     @ObservedObject var model: HmeSettingsModel
     let entry: HmeCatalogEntry
+    @Binding var deleting: HmeCatalogEntry?
     private var selected: Bool { entry.id == model.selectedId }
     var body: some View {
         HStack {
@@ -75,7 +88,7 @@ struct HmeAliasRow: View {
             .accessibilityLabel(entry.address)
             .accessibilityAddTraits(selected ? .isSelected : [])
             .accessibilityIdentifier("hme-alias-select-\(entry.address)")
-            Button(role: .destructive) { model.remove(entry.id) } label: { Image(systemName: "trash") }
+            Button(role: .destructive) { deleting = entry } label: { Image(systemName: "trash") }
                 .buttonStyle(.borderless)
                 .accessibilityLabel(HmeStrings.text("hme-alias-delete") + " " + entry.address)
                 .accessibilityIdentifier("hme-alias-delete-\(entry.address)")

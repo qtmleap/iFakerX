@@ -141,6 +141,21 @@ final class NativeHostFlowTests: XCTestCase {
         XCTAssertEqual(container.value as? String, expected)
     }
 
+    /// Confirms or cancels the open delete alert. Alerts do not always forward SwiftUI identifiers, so the label is the fallback.
+    func answerDeletion(_ identifier: String, naming item: String? = nil, cancel: Bool = false) {
+        let alert = app.alerts.firstMatch
+        XCTAssertTrue(alert.waitForExistence(timeout: 5), "Deleting must ask first: \(identifier)")
+        if let item {
+            let named = alert.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", item)).firstMatch
+            XCTAssertTrue(named.exists, "The alert must name \(item)")
+        }
+        let identified = alert.buttons[identifier].firstMatch
+        let confirm = identified.exists ? identified : alert.buttons["Delete"].firstMatch
+        XCTAssertTrue(confirm.exists, identifier)
+        (cancel ? alert.buttons["Cancel"].firstMatch : confirm).tap()
+        XCTAssertTrue(alert.waitForNonExistence(timeout: 5))
+    }
+
     func activateIfNeeded() {
         XCTAssertTrue(app.staticTexts["home-title"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["native-activate"].exists, "No app-scope activation is required")

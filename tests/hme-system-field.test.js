@@ -23,10 +23,10 @@ test('native settings lists read-only addresses and an Apple setup action', asyn
   assert.doesNotMatch(source, /System email input probe|systemEmail/);
   const mainView = source.split('struct HmeSettingsView: View')[1].split('struct HmeAppleSetupSheet: View')[0];
   assert.doesNotMatch(mainView, /TextField|onDelete/);
-  assert.match(mainView, /ForEach\(model\.entries, id: \\\.id\) \{ entry in\s*HmeAliasRow\(model: model, entry: entry\)/);
+  assert.match(mainView, /ForEach\(model\.entries, id: \\\.id\) \{ entry in\s*HmeAliasRow\(model: model, entry: entry, deleting: \$deletingAlias\)/);
   assert.match(mainView, /Button \{ model\.select\(entry\.id\) \}[\s\S]*?\.buttonStyle\(\.plain\)[\s\S]*?\.accessibilityIdentifier\("hme-alias-select-\\\(entry\.address\)"\)/);
-  assert.match(mainView, /Button\(role: \.destructive\) \{ model\.remove\(entry\.id\) \}[\s\S]*?\.buttonStyle\(\.borderless\)[\s\S]*?\.accessibilityIdentifier\("hme-alias-delete-\\\(entry\.address\)"\)/);
-  assert.match(mainView, /HmeSiteRulesSection\(model: model\)/);
+  assert.match(mainView, /Button\(role: \.destructive\) \{ deleting = entry \}[\s\S]*?\.buttonStyle\(\.borderless\)[\s\S]*?\.accessibilityIdentifier\("hme-alias-delete-\\\(entry\.address\)"\)/);
+  assert.match(mainView, /HmeSiteRulesSection\(model: model, deleting: \$deletingOrigin\)/);
   assert.match(mainView, /Text\(address\)/);
   assert.match(mainView, /"hme-setup" : "hme-add"/);
   assert.doesNotMatch(source, /\bTextField\(/);
@@ -153,6 +153,24 @@ test('per-site exclusions have their own section and add sheet', async () => {
   assert.equal(sheet.split('TextField(').length, 2);
   for (const identifier of ['hme-excluded-origin', 'hme-excluded-input-error', 'hme-excluded-cancel', 'hme-excluded-save']) assert.ok(sheet.includes(`.accessibilityIdentifier("${identifier}")`), identifier);
   assert.match(sheet, /if model\.addExcludedOrigin\(origin\) \{ isPresented = false \}/);
+});
+
+test('deleting an address or an excluded site asks first and names the item', async () => {
+  const settings = await native('HmeSettingsView');
+  const rules = await native('HmeSiteRulesView');
+  const alerts = settings.split('struct HmeSettingsView: View')[1].split('struct HmeAliasRow: View')[0];
+  for (const [title, state, item, call, message, identifier] of [
+    ['hme-alias-delete-title', 'deletingAlias', 'entry', 'model.remove(entry.id)', 'entry.address', 'hme-alias-delete-confirm'],
+    ['hme-excluded-delete-title', 'deletingOrigin', 'origin', 'model.removeExcludedOrigin(origin)', 'origin', 'hme-excluded-delete-confirm'],
+  ]) {
+    const alert = alerts.split(`.alert(HmeStrings.text("${title}"), isPresented: $${state}.isPresent(), presenting: ${state}) { ${item} in`)[1]?.split(/\n {8}\.(?:alert|sheet)\(/)[0];
+    assert.ok(alert, title);
+    assert.match(alert, /"hme-cancel"\), role: \.cancel\)/);
+    assert.ok(alert.includes(`role: .destructive) { ${call} }`), call);
+    assert.ok(alert.includes(`.accessibilityIdentifier("${identifier}")`), identifier);
+    assert.ok(alert.includes(`message: { ${item} in Text(${message}) }`), message);
+    assert.equal((settings + rules).split(call).length, 2, `${call} runs only from its confirmation`);
+  }
 });
 
 test('every string key used by the native views is localized', async () => {

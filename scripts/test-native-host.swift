@@ -105,8 +105,11 @@ require(!HostSettingsLayout.usesColumns(availableWidth: .nan, regular: true), "I
 for step in HostGuideStep.allCases {
     for status in [HostExtensionStatus.checking, .enabled, .disabled, .unknown, .failed] {
         for canCheckState in [true, false] {
-            require(step.canSkipFallback(extensionStatus: status, canCheckState: canCheckState) == (step == .extensionSettings && status == .failed && canCheckState),
-                "Only a failed observable state on the settings page may offer the fallback")
+            require(step.canSkipFallback(extensionStatus: status, canCheckState: canCheckState) == (step == .extensionSettings && (status == .disabled || status == .failed) && canCheckState),
+                "Only an observed disabled or failed state on the settings page may offer to set up later")
+            require(!step.canSkipFallback(extensionStatus: status, canCheckState: canCheckState)
+                || !step.canAdvance(extensionStatus: status, canCheckState: canCheckState, manualConfirmed: true),
+                "Setting up later must never enable the regular path")
         }
     }
 }

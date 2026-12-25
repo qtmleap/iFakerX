@@ -1,0 +1,213 @@
+import { autocompleteTokens, hiddenReason, labelTexts, textKey } from './analyzer-roles.js';
+
+// Detects one value spread over consecutive controls: a 3+4 postal code, or a birthday as year, month and day.
+// A group is only reported when every control has its own unambiguous part; anything unclear is left alone.
+const SILENT = ['script', 'style', 'template', 'noscript', 'button', 'datalist', 'option', 'optgroup', 'svg'];
+const BUTTON_TYPES = ['hidden', 'submit', 'button', 'reset', 'image'];
+const OTHER_SUBJECT = /配送|配達|届け|予約|希望|来店|有効|契約|入社|入会|卒業|子様|子さま|お子|家族|配偶|パートナー|ペット|保護者|代理|緊急|勤務|会社|昭和|平成|令和|大正|明治|元号|和暦|delivery|shipping|billing|reservation|appointment|expir|company|child|spouse|partner/;
+
+const BIRTH = '(?:(?:ご|お)?(?:生年月日|誕生日)|birthday|birthdate|dateofbirth|dob)';
+const PART_WORDS = {
+  year: '(?:西暦|(?:西暦|生まれ|誕生|生)?年|(?:birth)?year|yearofbirth|yyyy)',
+  month: '(?:(?:生まれ|誕生|生)?月|(?:birth)?month|monthofbirth|mm)',
+  day: '(?:日|day|dayofbirth|dd)',
+};
+const DATE_PARTS = Object.keys(PART_WORDS);
+const PART_TEXT = DATE_PARTS.map((part) => [part, new RegExp(`^(?:${BIRTH})?[(]?${PART_WORDS[part]}[)]?$`)]);
+const PART_TOKENS = [['year', /^(?:birth|dob|bday|b)?(?:year|yyyy|yy|y)$|^1i$/], ['month', /^(?:birth|dob|bday|b)?(?:month|mm|m)$|^2i$/],
+  ['day', /^(?:birth|dob|bday|b)?(?:day|dd|d)$|^3i$/]];
+const BIRTH_TEXT = new RegExp(`^${BIRTH}(?:[(]西暦[)])?(?:年月日)?$`);
+const BIRTH_TOKEN = /^(?:birth|dob|bday)/;
+const BIRTH_NOTE = /^(?:[(]?西暦[)]?|[(].*[)]|※.*|例.*|半角.*)$/;
+const BIRTH_MENTION = /^(?:ご|お)?(?:生|誕)|birth|dob/;
+const GENERIC_NAMES = ['birthday', 'bday', 'birthdate', 'date'];
+const DATE_SEPARATOR = /^[-/.]$/;
+
+const POSTAL_WORD = '(?:郵便番号|〒|postalcode|postcode|zipcode|zip)';
+const POSTAL_TEXT = new RegExp(`^${POSTAL_WORD}`);
+const POSTAL_LABEL = new RegExp(`^${POSTAL_WORD}*[(]?の?(?:[前上後下]?(?:半|[34]桁)|[12]|[-ー−‐–―])?[)]?$`);
+const POSTAL_NOTE = /^(?:[(].*[)]|※.*|例.*|半角.*)$/;
+const POSTAL_STEM = /(?:^|-)(?:zip|postal|postcode|post-code|yuu?bin)(?:-?code)?(?:-?(?:no|num|number|bangou?))?[023]?$/;
+const POSTAL_SUFFIXES = [['1', '2'], ['0', '1'], ['a', 'b'], ['first', 'last'], ['first', 'second']];
+// A control this long can hold a whole postal code, so numbered names may mean two addresses.
+const WHOLE_POSTAL_LENGTH = 7;
+
+const MONTH_NAMES = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+const PART_RANGE = { year: [1900, 2099], month: [1, 12], day: [1, 31] };
+
+const isField = (el) => ['select', 'textarea'].includes(el.localName) || (el.localName === 'input' && !BUTTON_TYPES.includes(el.type));
+const identifier = (value) => String(value || '').replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+const identifiers = (el) => [el.getAttribute('name'), el.id].map(identifier).filter(Boolean);
+const shownKeys = (chunks) => chunks.filter(({ parent }) => !hiddenReason(parent)).map(({ key }) => key);
+
+// The fields of the form in document order, each with the text between it and the previous field.
+function fieldsWithText(form) {
+  const walker = form.ownerDocument.createTreeWalker(form, 5, { acceptNode: (node) =>
+    SILENT.includes(node.localName) || node.parentNode.localName === 'textarea' ? 2 : 1 });
+  const fields = [];
+  let before = [];
+  while (walker.nextNode()) {
+    const node = walker.currentNode;
+    if (node.nodeType === 3) {
+      const key = textKey(node.data);
+      if (key) before.push({ key, parent: node.parentNode });
+    } else if (isField(node) && node.form === form) {
+      fields.push({ el: node, before });
+      before = [];
+    }
+  }
+  return { fields, trailing: before };
+}
+
+function explicitToken(el) {
+  const field = autocompleteTokens(el)?.at(-1);
+  return field === 'on' || field === 'off' ? undefined : field;
+}
+
+// The nearest text before a group that is more than a remark about the format. Remarks still tell whose value it is.
+function captionOf(keys, note) {
+  const index = keys.findLastIndex((key) => !note.test(key));
+  return { caption: keys[index] ?? '', foreign: keys.slice(Math.max(index, 0)).some((key) => OTHER_SUBJECT.test(key)) };
+}
+
+function groupLabel(members) {
+  const container = members[0].el.closest('fieldset[aria-label], [role=group][aria-label]');
+  return container && members.every(({ el }) => container.contains(el)) ? textKey(container.getAttribute('aria-label')) : '';
+}
+
+const partOf = (key) => BIRTH_TEXT.test(key) ? undefined : PART_TEXT.find(([, pattern]) => pattern.test(key))?.[0];
+const isExample = (key) => /^(?:\d{1,4}|例.*)$/.test(key);
+
+function datePart(el, following) {
+  const isInput = el.localName === 'input' && ['text', 'tel', 'number'].includes(el.type);
+  if (!isInput && (el.localName !== 'select' || el.multiple)) return null;
+  const token = explicitToken(el);
+  const keys = labelTexts(el).map(textKey).filter(Boolean);
+  const names = identifiers(el);
+  if (token) {
+    const part = DATE_PARTS.find((name) => token === `bday-${name}`);
+    return part && ![...keys, ...names].some((text) => OTHER_SUBJECT.test(text)) ? { part, birthday: true, explicit: true } : null;
+  }
+  if (keys.some((key) => !partOf(key) && !BIRTH_TEXT.test(key) && !isExample(key)) || names.some((name) => OTHER_SUBJECT.test(name))) return null;
+  const tokens = names.flatMap((name) => name.split('-'));
+  const firstOption = el.localName === 'select' && el.options.length ? partOf(textKey(el.options[0].text)) : undefined;
+  const stated = [...keys.map(partOf), firstOption,
+    ...tokens.map((name) => GENERIC_NAMES.includes(name) ? undefined : PART_TOKENS.find(([, pattern]) => pattern.test(name))?.[0])].filter(Boolean);
+  if (new Set(stated).size > 1) return null;
+  const part = stated[0] ?? partOf(following()[0] ?? '');
+  // The day is often just called birthday next to a birth year and a birth month.
+  if (!part && !tokens.some((name) => GENERIC_NAMES.includes(name))) return null;
+  return { part: part ?? 'day', birthday: keys.some((key) => BIRTH_MENTION.test(key)), named: tokens.some((name) => BIRTH_TOKEN.test(name)) };
+}
+
+function birthdayGroup(fields, dateParts, index) {
+  const group = fields.slice(index, index + 3);
+  const parts = dateParts.slice(index, index + 3);
+  if (group.length < 3 || parts.some((item) => !item) || new Set(parts.map((item) => item.part)).size !== 3) return null;
+  const lead = shownKeys(group[0].before);
+  const { caption, foreign } = captionOf(lead.filter((key) => !partOf(key)), BIRTH_NOTE);
+  const between = group.slice(1).flatMap(({ before }) => shownKeys(before));
+  if (!parts.every((item) => item.explicit) && between.some((key) => !DATE_SEPARATOR.test(key) && !partOf(key))) return null;
+  const previous = fields[index - 1]?.el;
+  if (foreign || (previous?.localName === 'select' && [...previous.options].some((option) => /昭和|平成/.test(option.text)))) return null;
+  if (![caption, groupLabel(group)].some((key) => BIRTH_TEXT.test(key)) && !parts.some((item) => item.birthday) && !parts.every((item) => item.named)) return null;
+  return { role: 'birthday', members: DATE_PARTS.map((part) => ({ part, el: group[parts.findIndex((item) => item.part === part)].el })) };
+}
+
+function numberedPostal(first, second) {
+  return identifiers(first).some((head) => identifiers(second).some((tail) => POSTAL_SUFFIXES.some(([left, right]) => {
+    if (!head.endsWith(left) || !tail.endsWith(right)) return false;
+    const stem = head.slice(0, -left.length).replace(/-$/, '');
+    return stem === tail.slice(0, -right.length).replace(/-$/, '') && POSTAL_STEM.test(stem) && !OTHER_SUBJECT.test(stem);
+  })));
+}
+
+function postalGroup(fields, index) {
+  const group = fields.slice(index, index + 2);
+  if (group.length < 2) return null;
+  const [first, second] = group.map(({ el }) => el);
+  if (group.some(({ el }) => el.localName !== 'input' || !['text', 'tel'].includes(el.type))) return null;
+  const tokens = group.map(({ el }) => explicitToken(el));
+  if (tokens.some((token) => token && token !== 'postal-code')) return null;
+  const keys = group.flatMap(({ el }) => labelTexts(el)).map(textKey).filter(Boolean);
+  if (keys.some((key) => !POSTAL_LABEL.test(key) && !isExample(key)) || shownKeys(group[1].before).some((key) => !POSTAL_LABEL.test(key))) return null;
+  const { caption, foreign } = captionOf(shownKeys(group[0].before), POSTAL_NOTE);
+  if (foreign) return null;
+  const labelled = [caption, groupLabel(group), ...keys].some((key) => POSTAL_TEXT.test(key) && POSTAL_LABEL.test(key)) || tokens.every(Boolean);
+  const exact = first.maxLength === 3 && second.maxLength === 4;
+  const partial = [first, second].every((el) => el.maxLength < WHOLE_POSTAL_LENGTH);
+  if (!(labelled && exact) && !(partial && numberedPostal(first, second))) return null;
+  return { role: 'postal', members: [{ part: 'head', el: first }, { part: 'tail', el: second }] };
+}
+
+export function splitGroups(form) {
+  const { fields, trailing } = fieldsWithText(form);
+  const dateParts = fields.map(({ el }, index) => datePart(el, () => shownKeys(fields[index + 1]?.before ?? trailing)));
+  const groups = [];
+  for (let index = 0; index < fields.length; index++) {
+    const group = birthdayGroup(fields, dateParts, index) || postalGroup(fields, index);
+    if (!group) continue;
+    groups.push(group);
+    index += group.members.length - 1;
+  }
+  return groups;
+}
+
+// True when the entries are exactly the controls of one group.
+export function isWholeSplit(entries) {
+  return entries.every((entry) => entry.part) && new Set(entries.map((entry) => entry.part)).size === entries.length;
+}
+
+export function isSplitMember(form, { el, role, part }) {
+  return splitGroups(form).some((group) => group.role === role && group.members.some((member) => member.el === el && member.part === part));
+}
+
+// The number an option stands for, or null for a placeholder. The shown text decides, because scripts may count months from zero.
+function optionNumber(option, part) {
+  const text = option.text.slice(0, 80).normalize('NFKC').replace(/\s+/g, '').toLowerCase();
+  const [minimum, maximum] = PART_RANGE[part];
+  let number = null;
+  if (part === 'year') {
+    const years = (`${text} ${option.value}`.match(/\d+/g) ?? []).filter((digits) => digits.length === 4);
+    if (new Set(years).size === 1) number = Number(years[0]);
+  } else if (/^\d{1,2}[月日]?$/.test(text)) number = parseInt(text, 10);
+  else if (part === 'month' && /^[a-z]{3,9}\.?$/.test(text)) number = MONTH_NAMES.indexOf(text.slice(0, 3)) + 1;
+  return number !== null && number >= minimum && number <= maximum ? number : null;
+}
+
+export function findDateOption(select, part, number) {
+  const matches = [...select.options].filter((option) => !option.disabled && !option.closest('optgroup[disabled]') && optionNumber(option, part) === number);
+  return matches.length === 1 ? matches[0] : null;
+}
+
+export function isEmptyDateSelect(select, part) {
+  const selected = select.options[select.selectedIndex];
+  return !!selected && (selected.getAttribute('value') === '' || (select.selectedIndex === 0 && optionNumber(selected, part) === null));
+}
+
+// The spellings of one part of a birthday such as 1990/01/02, the likeliest first.
+export function datePartValues(el, part, birthday) {
+  const padded = birthday.split('/')[DATE_PARTS.indexOf(part)];
+  const plain = String(Number(padded));
+  return el.type !== 'number' && /^(?:mm|dd|0\d)$/i.test(el.placeholder?.trim() ?? '') ? [padded, plain] : [plain, padded];
+}
+
+// The page may rebuild its day list for the chosen month, so a date option is looked up again at every use.
+export function optionFor(entry, item) {
+  return item.number === undefined ? item.option : findDateOption(entry.el, entry.part, item.number);
+}
+
+export function validBirthday(value) {
+  const match = /^(19[7-9][0-9]|2000)\/(0[1-9]|1[0-2])\/(0[1-9]|[12][0-9]|3[01])$/.exec(value);
+  if (!match) return false;
+  const [year, month, day] = match.slice(1).map(Number);
+  const calendar = new Date(Date.UTC(year, month - 1, day));
+  return calendar.getUTCFullYear() === year && calendar.getUTCMonth() + 1 === month && calendar.getUTCDate() === day;
+}
+
+// ISO dates compare like text. The browser ignores lengths and patterns on both types.
+export function fitsRange(el, value) {
+  const read = el.type === 'date' ? (text) => /^\d{4}-\d{2}-\d{2}$/.test(text) ? text : null : (text) => text?.trim() ? Number(text) : null;
+  const [minimum, maximum] = ['min', 'max'].map((name) => read(el.getAttribute(name)));
+  return !(minimum !== null && read(value) < minimum) && !(maximum !== null && read(value) > maximum);
+}

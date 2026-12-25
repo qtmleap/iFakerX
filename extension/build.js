@@ -47,22 +47,26 @@ const passwordForm = ${moduleBundle('password-form.js', ['passwordConstraintsFor
 const phoneData = ${moduleBundle('phone-data.js', ['PHONE_DATA'])};
 const phone = ${moduleBundle('phone.js', ['validatePhoneData', 'generatePhoneCandidate', 'isPhoneCandidate'], { PHONE_DATA: 'phoneData.PHONE_DATA', randomInt: 'generatorCore.randomInt' })};
 const analyzerRoles = ${moduleBundle('analyzer-roles.js', ['ADDRESS_ROLES', 'ADDRESS_VALUE_KEYS', 'KANA_ROLES', 'ROLE_ORDER', 'textKey', 'autocompleteTokens', 'autocompleteContext', 'labelTexts', 'resolveRole', 'hiddenReason', 'ineligibleReason', 'controlIneligibleReason', 'describe'])};
+const analyzerSplit = ${moduleBundle('analyzer-split.js', ['splitGroups', 'isWholeSplit', 'isSplitMember', 'findDateOption', 'isEmptyDateSelect', 'datePartValues', 'optionFor', 'validBirthday', 'fitsRange'],
+    from('analyzerRoles', ['autocompleteTokens', 'hiddenReason', 'labelTexts', 'textKey']))};
 const analyzerValues = ${moduleBundle('analyzer-values.js', ['hintConstraint', 'fitsHint', 'controlFits', 'isEmptyControl', 'findPrefectureOption', 'fitsConstraints', 'buildPlan', 'holdsValue'],
     { isPhoneCandidate: 'phone.isPhoneCandidate', fitsDeclaredPasswordRules: 'passwordForm.fitsDeclaredPasswordRules',
-      ...from('analyzerRoles', ['ADDRESS_ROLES', 'ADDRESS_VALUE_KEYS', 'KANA_ROLES', 'describe']) })};
+      ...from('analyzerRoles', ['ADDRESS_ROLES', 'ADDRESS_VALUE_KEYS', 'KANA_ROLES', 'describe']),
+      ...from('analyzerSplit', ['datePartValues', 'findDateOption', 'fitsRange', 'isEmptyDateSelect', 'optionFor', 'validBirthday']) })};
 const analyzerSignup = ${moduleBundle('analyzer-signup.js', ['passwordSignals', 'signupContext'],
     { ...from('analyzerRoles', ['autocompleteTokens', 'controlIneligibleReason', 'hiddenReason', 'ineligibleReason', 'labelTexts', 'resolveRole', 'textKey']), ...from('analyzerValues', ['controlFits', 'hintConstraint']) })};
 const analyzer = ${moduleBundle('analyzer.js', ['isAllowedLocation', 'inspectDocument', 'scanDocument', 'fillScanned', 'countFillable', 'createAnalyzerSession'],
     { isProfileLocation: 'locationProfile.isProfileLocation', isPhoneCandidate: 'phone.isPhoneCandidate', passwordConstraintsFor: 'passwordForm.passwordConstraintsFor',
       ...from('analyzerRoles', ['ADDRESS_ROLES', 'ROLE_ORDER', 'autocompleteContext', 'autocompleteTokens', 'describe', 'controlIneligibleReason', 'resolveRole']),
       ...from('analyzerValues', ['buildPlan', 'controlFits', 'findPrefectureOption', 'fitsConstraints', 'fitsHint', 'holdsValue', 'isEmptyControl']),
+      ...from('analyzerSplit', ['isSplitMember', 'isWholeSplit', 'optionFor', 'splitGroups']),
       ...from('analyzerSignup', ['passwordSignals', 'signupContext']) })};
 const candidates = ${moduleBundle('candidate.js', ['generatePageCandidate'], {
     ...from('generatorCore', ['randomInt', 'DEFAULT_PASSWORD_POLICY']), generateFormPassword: 'passwordForm.generateFormPassword' })};
-const inlineSupport = ${moduleBundle('inline-support.js', ['INLINE_ADDRESS_ROLES', 'INLINE_NAME_ROLES', 'INLINE_VALUE_KEYS', 'INLINE_CANDIDATE_KEYS', 'confirmMessageFor', 'inlinePolicyKey', 'validPasswordPolicy'],
+const inlineSupport = ${moduleBundle('inline-support.js', ['INLINE_ADDRESS_ROLES', 'INLINE_NAME_ROLES', 'INLINE_VALUE_KEYS', 'INLINE_CANDIDATE_KEYS', 'changesPageState', 'confirmMessageFor', 'inlinePolicyKey', 'mayRevealForm', 'validPasswordPolicy'],
     { normalizePasswordPolicy: 'generatorCore.normalizePasswordPolicy' })};
 const controllerModule = ${moduleBundle('inline-controller.js', ['createInlineController', 'confirmMessageFor'], { createGestureIntentRecorder: 'gesture.createGestureIntentRecorder', generatePhoneCandidate: 'phone.generatePhoneCandidate', describe: 'analyzerRoles.describe',
-    ...from('inlineSupport', ['INLINE_ADDRESS_ROLES', 'INLINE_NAME_ROLES', 'INLINE_VALUE_KEYS', 'INLINE_CANDIDATE_KEYS', 'confirmMessageFor', 'inlinePolicyKey', 'validPasswordPolicy']) })};
+    ...from('inlineSupport', ['INLINE_ADDRESS_ROLES', 'INLINE_NAME_ROLES', 'INLINE_VALUE_KEYS', 'INLINE_CANDIDATE_KEYS', 'changesPageState', 'confirmMessageFor', 'inlinePolicyKey', 'mayRevealForm', 'validPasswordPolicy']) })};
 return Object.freeze({ analyzer, generateCandidate: candidates.generatePageCandidate, generatePhoneCandidate: phone.generatePhoneCandidate, NAME_STYLES: generatorCore.NAME_STYLES,
   createController: controllerModule.createInlineController });
 };

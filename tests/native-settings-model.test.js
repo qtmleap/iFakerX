@@ -21,6 +21,7 @@ test('native editor model persists shared changes and rejects stale edits withou
     assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
     assert.match(result.stdout, /Native settings model passed/);
     assert.match(result.stdout, /Native settings input errors passed/);
+    assert.match(result.stdout, /Native settings origin approval passed/);
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
   }

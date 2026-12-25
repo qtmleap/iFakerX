@@ -28,7 +28,7 @@ export function installHmePage({ document, browserApi, inspectRegistration }) {
   const registration = createRegistrationAdapter({ document, inspectRegistration });
   let live = !!window && window.top === window && document.location.protocol === 'https:';
   let port, pending, binding, emailSession, fillResult, eligibility;
-  let sequence = 0, generation = 0, waiting = false, started = false, confirmDisclosed = false;
+  let sequence = 0, generation = 0, waiting = false, started = false, confirmDisclosed = false, deferred = false;
   const visible = () => live && document.visibilityState === 'visible';
   const closePort = () => {
     const previous = port;
@@ -97,12 +97,25 @@ export function installHmePage({ document, browserApi, inspectRegistration }) {
     if (captured === generation && !binding) registration.clear();
   }
   function connect() {
+    deferred = false;
     const current = initialize().finally(() => { if (eligibility === current) eligibility = undefined; });
     eligibility = current;
+  }
+  // Eligibility costs native reads, so a page without any form waits until a form is ready or a fill needs the answer.
+  function connectForForm() {
+    deferred = document.forms?.length === 0;
+    if (!deferred) connect();
+  }
+  function connectDeferred() {
+    if (deferred && visible()) connect();
+  }
+  function ready() {
+    if (deferred && visible()) connectForForm();
   }
   async function prepareConfirm({ language, defaultMessage, signal } = {}) {
     confirmDisclosed = false;
     if (!registration.capture()) return defaultMessage;
+    connectDeferred();
     if (eligibility) await settledOrAborted(eligibility, signal);
     if (!visible() || signal?.aborted || !binding || !registration.capture()) return defaultMessage;
     confirmDisclosed = true;
@@ -112,7 +125,8 @@ export function installHmePage({ document, browserApi, inspectRegistration }) {
     generation++; waiting = false; started = false; confirmDisclosed = false;
     emailSession?.destroy(); emailSession = undefined;
     registration.clear(); closePort();
-    if (visible()) connect();
+    deferred = false;
+    if (visible()) connectForForm();
   }
   function destroy() {
     if (!live) return;
@@ -121,11 +135,13 @@ export function installHmePage({ document, browserApi, inspectRegistration }) {
     registration.clear(); closePort();
     window.removeEventListener('pagehide', destroy);
     document.removeEventListener('visibilitychange', visibility);
+    document.removeEventListener('DOMContentLoaded', ready);
   }
   if (live) {
     window.addEventListener('pagehide', destroy);
     document.addEventListener('visibilitychange', visibility);
-    connect();
+    document.addEventListener('DOMContentLoaded', ready);
+    if (visible()) connectForForm();
   }
   return Object.freeze({
     captureRegistration: registration.capture,
@@ -133,8 +149,9 @@ export function installHmePage({ document, browserApi, inspectRegistration }) {
     notifyStandardFill: (captured, result, { source } = {}) => {
       // Only automatic fills and disclosed confirmations carry consent. Manual or unknown sources never add the address.
       if (source !== 'automatic' && !(source === 'confirmed' && confirmDisclosed)) return;
-      if (!live || started || !binding && !eligibility || !registration.commit(captured, result)) return;
+      if (!live || started || !binding && !eligibility && !deferred || !registration.commit(captured, result)) return;
       waiting = true;
+      connectDeferred();
       queueMicrotask(() => { void tryFill(); });
     },
     destroy,

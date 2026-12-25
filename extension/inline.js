@@ -765,11 +765,13 @@ function birthdayRole(el) {
   const field = tokens?.[tokens.length - 1];
   const birthday = field === 'bday' || semanticMeanings.some(value => birthdayWords.includes(value)) || identifiers.some(value => birthdayWords.includes(value));
   if (!birthday) return undefined;
+  // A date picker has a fixed value format, so only its meaning must be stated, and a name alone does not state it.
+  const formatKnown = el.type === 'date' ? field === 'bday' || semanticMeanings.length > 0 : labels.some(value => value.includes('yyyy/mm/dd'));
   if (meanings.some(value => !birthdayWords.includes(value)) ||
     [el.name, el.id].some(value => ATTR_ROLE[value?.toLowerCase()]) ||
     identifiers.some(value => /delivery|shipping|reservation|appointment/.test(value)) ||
     (field && !['bday', 'on', 'off'].includes(field)) ||
-    !labels.some(value => value.includes('yyyy/mm/dd'))) return { role: null };
+    !formatKnown) return { role: null };
   return { role: 'birthday', source: field === 'bday' ? 'autocomplete' : 'label' };
 }
 
@@ -860,7 +862,224 @@ function describe(el) {
 
 return Object.freeze({ADDRESS_ROLES, ADDRESS_VALUE_KEYS, KANA_ROLES, ROLE_ORDER, textKey, autocompleteTokens, autocompleteContext, labelTexts, resolveRole, hiddenReason, ineligibleReason, controlIneligibleReason, describe});
 })();
-const analyzerValues = ((isPhoneCandidate, fitsDeclaredPasswordRules, ADDRESS_ROLES, ADDRESS_VALUE_KEYS, KANA_ROLES, describe) => {
+const analyzerSplit = ((autocompleteTokens, hiddenReason, labelTexts, textKey) => {
+
+// Detects one value spread over consecutive controls: a 3+4 postal code, or a birthday as year, month and day.
+// A group is only reported when every control has its own unambiguous part; anything unclear is left alone.
+const SILENT = ['script', 'style', 'template', 'noscript', 'button', 'datalist', 'option', 'optgroup', 'svg'];
+const BUTTON_TYPES = ['hidden', 'submit', 'button', 'reset', 'image'];
+const OTHER_SUBJECT = /配送|配達|届け|予約|希望|来店|有効|契約|入社|入会|卒業|子様|子さま|お子|家族|配偶|パートナー|ペット|保護者|代理|緊急|勤務|会社|昭和|平成|令和|大正|明治|元号|和暦|delivery|shipping|billing|reservation|appointment|expir|company|child|spouse|partner/;
+
+const BIRTH = '(?:(?:ご|お)?(?:生年月日|誕生日)|birthday|birthdate|dateofbirth|dob)';
+const PART_WORDS = {
+  year: '(?:西暦|(?:西暦|生まれ|誕生|生)?年|(?:birth)?year|yearofbirth|yyyy)',
+  month: '(?:(?:生まれ|誕生|生)?月|(?:birth)?month|monthofbirth|mm)',
+  day: '(?:日|day|dayofbirth|dd)',
+};
+const DATE_PARTS = Object.keys(PART_WORDS);
+const PART_TEXT = DATE_PARTS.map((part) => [part, new RegExp(`^(?:${BIRTH})?[(]?${PART_WORDS[part]}[)]?$`)]);
+const PART_TOKENS = [['year', /^(?:birth|dob|bday|b)?(?:year|yyyy|yy|y)$|^1i$/], ['month', /^(?:birth|dob|bday|b)?(?:month|mm|m)$|^2i$/],
+  ['day', /^(?:birth|dob|bday|b)?(?:day|dd|d)$|^3i$/]];
+const BIRTH_TEXT = new RegExp(`^${BIRTH}(?:[(]西暦[)])?(?:年月日)?$`);
+const BIRTH_TOKEN = /^(?:birth|dob|bday)/;
+const BIRTH_NOTE = /^(?:[(]?西暦[)]?|[(].*[)]|※.*|例.*|半角.*)$/;
+const BIRTH_MENTION = /^(?:ご|お)?(?:生|誕)|birth|dob/;
+const GENERIC_NAMES = ['birthday', 'bday', 'birthdate', 'date'];
+const DATE_SEPARATOR = /^[-/.]$/;
+
+const POSTAL_WORD = '(?:郵便番号|〒|postalcode|postcode|zipcode|zip)';
+const POSTAL_TEXT = new RegExp(`^${POSTAL_WORD}`);
+const POSTAL_LABEL = new RegExp(`^${POSTAL_WORD}*[(]?の?(?:[前上後下]?(?:半|[34]桁)|[12]|[-ー−‐–―])?[)]?$`);
+const POSTAL_NOTE = /^(?:[(].*[)]|※.*|例.*|半角.*)$/;
+const POSTAL_STEM = /(?:^|-)(?:zip|postal|postcode|post-code|yuu?bin)(?:-?code)?(?:-?(?:no|num|number|bangou?))?[023]?$/;
+const POSTAL_SUFFIXES = [['1', '2'], ['0', '1'], ['a', 'b'], ['first', 'last'], ['first', 'second']];
+// A control this long can hold a whole postal code, so numbered names may mean two addresses.
+const WHOLE_POSTAL_LENGTH = 7;
+
+const MONTH_NAMES = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+const PART_RANGE = { year: [1900, 2099], month: [1, 12], day: [1, 31] };
+
+const isField = (el) => ['select', 'textarea'].includes(el.localName) || (el.localName === 'input' && !BUTTON_TYPES.includes(el.type));
+const identifier = (value) => String(value || '').replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+const identifiers = (el) => [el.getAttribute('name'), el.id].map(identifier).filter(Boolean);
+const shownKeys = (chunks) => chunks.filter(({ parent }) => !hiddenReason(parent)).map(({ key }) => key);
+
+// The fields of the form in document order, each with the text between it and the previous field.
+function fieldsWithText(form) {
+  const walker = form.ownerDocument.createTreeWalker(form, 5, { acceptNode: (node) =>
+    SILENT.includes(node.localName) || node.parentNode.localName === 'textarea' ? 2 : 1 });
+  const fields = [];
+  let before = [];
+  while (walker.nextNode()) {
+    const node = walker.currentNode;
+    if (node.nodeType === 3) {
+      const key = textKey(node.data);
+      if (key) before.push({ key, parent: node.parentNode });
+    } else if (isField(node) && node.form === form) {
+      fields.push({ el: node, before });
+      before = [];
+    }
+  }
+  return { fields, trailing: before };
+}
+
+function explicitToken(el) {
+  const field = autocompleteTokens(el)?.at(-1);
+  return field === 'on' || field === 'off' ? undefined : field;
+}
+
+// The nearest text before a group that is more than a remark about the format. Remarks still tell whose value it is.
+function captionOf(keys, note) {
+  const index = keys.findLastIndex((key) => !note.test(key));
+  return { caption: keys[index] ?? '', foreign: keys.slice(Math.max(index, 0)).some((key) => OTHER_SUBJECT.test(key)) };
+}
+
+function groupLabel(members) {
+  const container = members[0].el.closest('fieldset[aria-label], [role=group][aria-label]');
+  return container && members.every(({ el }) => container.contains(el)) ? textKey(container.getAttribute('aria-label')) : '';
+}
+
+const partOf = (key) => BIRTH_TEXT.test(key) ? undefined : PART_TEXT.find(([, pattern]) => pattern.test(key))?.[0];
+const isExample = (key) => /^(?:\d{1,4}|例.*)$/.test(key);
+
+function datePart(el, following) {
+  const isInput = el.localName === 'input' && ['text', 'tel', 'number'].includes(el.type);
+  if (!isInput && (el.localName !== 'select' || el.multiple)) return null;
+  const token = explicitToken(el);
+  const keys = labelTexts(el).map(textKey).filter(Boolean);
+  const names = identifiers(el);
+  if (token) {
+    const part = DATE_PARTS.find((name) => token === `bday-${name}`);
+    return part && ![...keys, ...names].some((text) => OTHER_SUBJECT.test(text)) ? { part, birthday: true, explicit: true } : null;
+  }
+  if (keys.some((key) => !partOf(key) && !BIRTH_TEXT.test(key) && !isExample(key)) || names.some((name) => OTHER_SUBJECT.test(name))) return null;
+  const tokens = names.flatMap((name) => name.split('-'));
+  const firstOption = el.localName === 'select' && el.options.length ? partOf(textKey(el.options[0].text)) : undefined;
+  const stated = [...keys.map(partOf), firstOption,
+    ...tokens.map((name) => GENERIC_NAMES.includes(name) ? undefined : PART_TOKENS.find(([, pattern]) => pattern.test(name))?.[0])].filter(Boolean);
+  if (new Set(stated).size > 1) return null;
+  const part = stated[0] ?? partOf(following()[0] ?? '');
+  // The day is often just called birthday next to a birth year and a birth month.
+  if (!part && !tokens.some((name) => GENERIC_NAMES.includes(name))) return null;
+  return { part: part ?? 'day', birthday: keys.some((key) => BIRTH_MENTION.test(key)), named: tokens.some((name) => BIRTH_TOKEN.test(name)) };
+}
+
+function birthdayGroup(fields, dateParts, index) {
+  const group = fields.slice(index, index + 3);
+  const parts = dateParts.slice(index, index + 3);
+  if (group.length < 3 || parts.some((item) => !item) || new Set(parts.map((item) => item.part)).size !== 3) return null;
+  const lead = shownKeys(group[0].before);
+  const { caption, foreign } = captionOf(lead.filter((key) => !partOf(key)), BIRTH_NOTE);
+  const between = group.slice(1).flatMap(({ before }) => shownKeys(before));
+  if (!parts.every((item) => item.explicit) && between.some((key) => !DATE_SEPARATOR.test(key) && !partOf(key))) return null;
+  const previous = fields[index - 1]?.el;
+  if (foreign || (previous?.localName === 'select' && [...previous.options].some((option) => /昭和|平成/.test(option.text)))) return null;
+  if (![caption, groupLabel(group)].some((key) => BIRTH_TEXT.test(key)) && !parts.some((item) => item.birthday) && !parts.every((item) => item.named)) return null;
+  return { role: 'birthday', members: DATE_PARTS.map((part) => ({ part, el: group[parts.findIndex((item) => item.part === part)].el })) };
+}
+
+function numberedPostal(first, second) {
+  return identifiers(first).some((head) => identifiers(second).some((tail) => POSTAL_SUFFIXES.some(([left, right]) => {
+    if (!head.endsWith(left) || !tail.endsWith(right)) return false;
+    const stem = head.slice(0, -left.length).replace(/-$/, '');
+    return stem === tail.slice(0, -right.length).replace(/-$/, '') && POSTAL_STEM.test(stem) && !OTHER_SUBJECT.test(stem);
+  })));
+}
+
+function postalGroup(fields, index) {
+  const group = fields.slice(index, index + 2);
+  if (group.length < 2) return null;
+  const [first, second] = group.map(({ el }) => el);
+  if (group.some(({ el }) => el.localName !== 'input' || !['text', 'tel'].includes(el.type))) return null;
+  const tokens = group.map(({ el }) => explicitToken(el));
+  if (tokens.some((token) => token && token !== 'postal-code')) return null;
+  const keys = group.flatMap(({ el }) => labelTexts(el)).map(textKey).filter(Boolean);
+  if (keys.some((key) => !POSTAL_LABEL.test(key) && !isExample(key)) || shownKeys(group[1].before).some((key) => !POSTAL_LABEL.test(key))) return null;
+  const { caption, foreign } = captionOf(shownKeys(group[0].before), POSTAL_NOTE);
+  if (foreign) return null;
+  const labelled = [caption, groupLabel(group), ...keys].some((key) => POSTAL_TEXT.test(key) && POSTAL_LABEL.test(key)) || tokens.every(Boolean);
+  const exact = first.maxLength === 3 && second.maxLength === 4;
+  const partial = [first, second].every((el) => el.maxLength < WHOLE_POSTAL_LENGTH);
+  if (!(labelled && exact) && !(partial && numberedPostal(first, second))) return null;
+  return { role: 'postal', members: [{ part: 'head', el: first }, { part: 'tail', el: second }] };
+}
+
+function splitGroups(form) {
+  const { fields, trailing } = fieldsWithText(form);
+  const dateParts = fields.map(({ el }, index) => datePart(el, () => shownKeys(fields[index + 1]?.before ?? trailing)));
+  const groups = [];
+  for (let index = 0; index < fields.length; index++) {
+    const group = birthdayGroup(fields, dateParts, index) || postalGroup(fields, index);
+    if (!group) continue;
+    groups.push(group);
+    index += group.members.length - 1;
+  }
+  return groups;
+}
+
+// True when the entries are exactly the controls of one group.
+function isWholeSplit(entries) {
+  return entries.every((entry) => entry.part) && new Set(entries.map((entry) => entry.part)).size === entries.length;
+}
+
+function isSplitMember(form, { el, role, part }) {
+  return splitGroups(form).some((group) => group.role === role && group.members.some((member) => member.el === el && member.part === part));
+}
+
+// The number an option stands for, or null for a placeholder. The shown text decides, because scripts may count months from zero.
+function optionNumber(option, part) {
+  const text = option.text.slice(0, 80).normalize('NFKC').replace(/\s+/g, '').toLowerCase();
+  const [minimum, maximum] = PART_RANGE[part];
+  let number = null;
+  if (part === 'year') {
+    const years = (`${text} ${option.value}`.match(/\d+/g) ?? []).filter((digits) => digits.length === 4);
+    if (new Set(years).size === 1) number = Number(years[0]);
+  } else if (/^\d{1,2}[月日]?$/.test(text)) number = parseInt(text, 10);
+  else if (part === 'month' && /^[a-z]{3,9}\.?$/.test(text)) number = MONTH_NAMES.indexOf(text.slice(0, 3)) + 1;
+  return number !== null && number >= minimum && number <= maximum ? number : null;
+}
+
+function findDateOption(select, part, number) {
+  const matches = [...select.options].filter((option) => !option.disabled && !option.closest('optgroup[disabled]') && optionNumber(option, part) === number);
+  return matches.length === 1 ? matches[0] : null;
+}
+
+function isEmptyDateSelect(select, part) {
+  const selected = select.options[select.selectedIndex];
+  return !!selected && (selected.getAttribute('value') === '' || (select.selectedIndex === 0 && optionNumber(selected, part) === null));
+}
+
+// The spellings of one part of a birthday such as 1990/01/02, the likeliest first.
+function datePartValues(el, part, birthday) {
+  const padded = birthday.split('/')[DATE_PARTS.indexOf(part)];
+  const plain = String(Number(padded));
+  return el.type !== 'number' && /^(?:mm|dd|0\d)$/i.test(el.placeholder?.trim() ?? '') ? [padded, plain] : [plain, padded];
+}
+
+// The page may rebuild its day list for the chosen month, so a date option is looked up again at every use.
+function optionFor(entry, item) {
+  return item.number === undefined ? item.option : findDateOption(entry.el, entry.part, item.number);
+}
+
+function validBirthday(value) {
+  const match = /^(19[7-9][0-9]|2000)\/(0[1-9]|1[0-2])\/(0[1-9]|[12][0-9]|3[01])$/.exec(value);
+  if (!match) return false;
+  const [year, month, day] = match.slice(1).map(Number);
+  const calendar = new Date(Date.UTC(year, month - 1, day));
+  return calendar.getUTCFullYear() === year && calendar.getUTCMonth() + 1 === month && calendar.getUTCDate() === day;
+}
+
+// ISO dates compare like text. The browser ignores lengths and patterns on both types.
+function fitsRange(el, value) {
+  const read = el.type === 'date' ? (text) => /^\d{4}-\d{2}-\d{2}$/.test(text) ? text : null : (text) => text?.trim() ? Number(text) : null;
+  const [minimum, maximum] = ['min', 'max'].map((name) => read(el.getAttribute(name)));
+  return !(minimum !== null && read(value) < minimum) && !(maximum !== null && read(value) > maximum);
+}
+
+return Object.freeze({splitGroups, isWholeSplit, isSplitMember, findDateOption, isEmptyDateSelect, datePartValues, optionFor, validBirthday, fitsRange});
+})(analyzerRoles.autocompleteTokens, analyzerRoles.hiddenReason, analyzerRoles.labelTexts, analyzerRoles.textKey);
+const analyzerValues = ((isPhoneCandidate, fitsDeclaredPasswordRules, ADDRESS_ROLES, ADDRESS_VALUE_KEYS, KANA_ROLES, describe, datePartValues, findDateOption, fitsRange, isEmptyDateSelect, optionFor, validBirthday) => {
+
 
 
 
@@ -897,14 +1116,17 @@ function fitsHint(entry, value) {
 function controlFits(el, role) {
   if (el.localName === 'select') return role === 'prefecture' && !el.multiple;
   if (el.localName !== 'input') return false;
+  if (role === 'birthday' && el.type === 'date') return true;
   if (role === 'postal' || role === 'tel' || role === 'birthday') return el.type === 'text' || el.type === 'tel';
   return el.type === 'text';
 }
 
 const PLACEHOLDER_OPTION = /^(?:都道府県名?)?を?(?:(?:ご?選択|お選び)(?:して)?(?:(?:くだ|下)さい)?)?$/;
 
-function isEmptyControl(el) {
-  if (el.localName !== 'select') return el.value === '';
+function isEmptyControl(el, part) {
+  // A half-typed date or number reads as an empty value.
+  if (el.localName !== 'select') return el.value === '' && !el.validity?.badInput;
+  if (part) return isEmptyDateSelect(el, part);
   const selected = el.options[el.selectedIndex];
   if (!selected) return false;
   const value = selected.getAttribute('value');
@@ -1120,6 +1342,7 @@ function matchesHtmlPattern(pattern, value) {
 }
 
 function fitsConstraints(el, value) {
+  if (el.type === 'date' || el.type === 'number') return fitsRange(el, value);
   if (el.type === 'password' && !fitsDeclaredPasswordRules(el, value)) return false;
   if (el.maxLength >= 0 && value.length > el.maxLength) return false;
   if (el.minLength > 0 && value.length < el.minLength) return false;
@@ -1145,7 +1368,8 @@ function planAddress(entries, values) {
       plan.set(entry, { option });
     } else if (entry.role === 'postal') {
       if (!POSTAL_CODE.test(value)) return { reason: 'incompatible' };
-      const compatible = compatibleValue(entry.el, [value, `${value.slice(0, 3)}-${value.slice(3)}`]);
+      const [head, tail] = [value.slice(0, 3), value.slice(3)];
+      const compatible = compatibleValue(entry.el, entry.part ? [entry.part === 'head' ? head : tail] : [value, `${head}-${tail}`]);
       if (compatible === null) return { reason: 'incompatible' };
       plan.set(entry, { value: compatible });
     } else {
@@ -1156,12 +1380,23 @@ function planAddress(entries, values) {
   return { plan };
 }
 
-function validBirthday(value) {
-  const match = /^(19[7-9][0-9]|2000)\/(0[1-9]|1[0-2])\/(0[1-9]|[12][0-9]|3[01])$/.exec(value);
-  if (!match) return false;
-  const [year, month, day] = match.slice(1).map(Number);
-  const calendar = new Date(Date.UTC(year, month - 1, day));
-  return calendar.getUTCFullYear() === year && calendar.getUTCMonth() + 1 === month && calendar.getUTCDate() === day;
+function planBirthday(entries, birthday) {
+  if (typeof birthday !== 'string' || birthday === '') return { plan: new Map() };
+  if (!validBirthday(birthday)) return { reason: 'incompatible' };
+  const plan = new Map();
+  for (const entry of entries) {
+    const { el, part } = entry;
+    if (el.localName === 'select') {
+      const number = Number(datePartValues(el, part, birthday)[0]);
+      if (!findDateOption(el, part, number)) return { reason: 'no-option' };
+      plan.set(entry, { number });
+      continue;
+    }
+    const value = compatibleValue(el, part ? datePartValues(el, part, birthday) : [el.type === 'date' ? birthday.replaceAll('/', '-') : birthday]);
+    if (value === null) return { reason: 'incompatible' };
+    plan.set(entry, { value });
+  }
+  return { plan };
 }
 
 function usernameCandidates(value, maxLength) {
@@ -1198,14 +1433,15 @@ function buildPlan(entries, values, options, skipped) {
   const passwordEntries = entries.filter(entry => entry.role === 'newPassword' || entry.role === 'confirmPassword');
   const incompatiblePassword = options.fillPassword && passwordEntries.some(entry => typeof values.password !== 'string' || values.password === '' ||
     !fitsConstraints(entry.el, values.password) || !fitsHint(entry, values.password));
-  const addressEntries = entries.filter((entry) => ADDRESS_ROLES.includes(entry.role));
-  if (addressEntries.length) {
-    const outcome = planAddress(addressEntries, values);
+  // Each of these is filled completely or not at all.
+  for (const [roles, planGroup] of [[ADDRESS_ROLES, (group) => planAddress(group, values)], [['birthday'], (group) => planBirthday(group, values.birthday)]]) {
+    const group = entries.filter((entry) => roles.includes(entry.role));
+    const outcome = planGroup(group);
     if (outcome.plan) outcome.plan.forEach((item, entry) => plan.set(entry, item));
-    else addressEntries.forEach((entry) => skipped.push({ reason: outcome.reason, ...describe(entry.el) }));
+    else group.forEach((entry) => skipped.push({ reason: outcome.reason, ...describe(entry.el) }));
   }
   for (const entry of entries) {
-    if (ADDRESS_ROLES.includes(entry.role)) continue;
+    if (ADDRESS_ROLES.includes(entry.role) || entry.role === 'birthday') continue;
     const isPassword = entry.role === 'newPassword' || entry.role === 'confirmPassword';
     if (isPassword && !options.fillPassword) continue;
     if (isPassword && incompatiblePassword) {
@@ -1225,10 +1461,6 @@ function buildPlan(entries, values, options, skipped) {
     }
     let value = isPassword ? values.password : values[entry.role];
     if (typeof value !== 'string' || value === '') continue;
-    if (entry.role === 'birthday' && (!validBirthday(value) || !fitsConstraints(entry.el, value))) {
-      skipped.push({ reason: 'incompatible', ...describe(entry.el) });
-      continue;
-    }
     if (KANA_ROLES.includes(entry.role) && entry.kana === 'hira') value = toHiragana(value);
     const compatible = fitsHint(entry, value) ?
       candidateValuesFor(entry, value).find((candidate) => fitsConstraints(entry.el, candidate) && fitsHint(entry, candidate)) : undefined;
@@ -1239,11 +1471,12 @@ function buildPlan(entries, values, options, skipped) {
 }
 
 function holdsValue(entry, item) {
-  return item.option ? entry.el.options[entry.el.selectedIndex] === item.option : entry.el.value === item.value;
+  const option = optionFor(entry, item);
+  return option ? entry.el.options[entry.el.selectedIndex] === option : entry.el.value === item.value;
 }
 
 return Object.freeze({hintConstraint, fitsHint, controlFits, isEmptyControl, findPrefectureOption, fitsConstraints, buildPlan, holdsValue});
-})(phone.isPhoneCandidate, passwordForm.fitsDeclaredPasswordRules, analyzerRoles.ADDRESS_ROLES, analyzerRoles.ADDRESS_VALUE_KEYS, analyzerRoles.KANA_ROLES, analyzerRoles.describe);
+})(phone.isPhoneCandidate, passwordForm.fitsDeclaredPasswordRules, analyzerRoles.ADDRESS_ROLES, analyzerRoles.ADDRESS_VALUE_KEYS, analyzerRoles.KANA_ROLES, analyzerRoles.describe, analyzerSplit.datePartValues, analyzerSplit.findDateOption, analyzerSplit.fitsRange, analyzerSplit.isEmptyDateSelect, analyzerSplit.optionFor, analyzerSplit.validBirthday);
 const analyzerSignup = ((autocompleteTokens, controlIneligibleReason, hiddenReason, ineligibleReason, labelTexts, resolveRole, textKey, controlFits, hintConstraint) => {
 
 
@@ -1396,7 +1629,8 @@ function signupContext(doc) {
 
 return Object.freeze({passwordSignals, signupContext});
 })(analyzerRoles.autocompleteTokens, analyzerRoles.controlIneligibleReason, analyzerRoles.hiddenReason, analyzerRoles.ineligibleReason, analyzerRoles.labelTexts, analyzerRoles.resolveRole, analyzerRoles.textKey, analyzerValues.controlFits, analyzerValues.hintConstraint);
-const analyzer = ((isProfileLocation, isPhoneCandidate, passwordConstraintsFor, ADDRESS_ROLES, ROLE_ORDER, autocompleteContext, autocompleteTokens, describe, controlIneligibleReason, resolveRole, buildPlan, controlFits, findPrefectureOption, fitsConstraints, fitsHint, holdsValue, isEmptyControl, passwordSignals, signupContext) => {
+const analyzer = ((isProfileLocation, isPhoneCandidate, passwordConstraintsFor, ADDRESS_ROLES, ROLE_ORDER, autocompleteContext, autocompleteTokens, describe, controlIneligibleReason, resolveRole, buildPlan, controlFits, findPrefectureOption, fitsConstraints, fitsHint, holdsValue, isEmptyControl, isSplitMember, isWholeSplit, optionFor, splitGroups, passwordSignals, signupContext) => {
+
 
 
 
@@ -1420,12 +1654,23 @@ function analyzeForm(form, context) {
   let addressBlocked = false;
   const collect = (map, role, el, resolved) => {
     if (!map.has(role)) map.set(role, []);
-    map.get(role).push({ el, role, source: resolved.source, kana: resolved.kana, line1: resolved.line1 });
+    map.get(role).push({ el, role, source: resolved.source, kana: resolved.kana, line1: resolved.line1, part: resolved.part });
   };
+  const splitControls = new Set();
+  for (const { role, members } of splitGroups(form)) {
+    const blocked = members.map(({ el }) => autocompleteContext(el).scoped ? 'unsupported' : controlIneligibleReason(el));
+    members.forEach(({ el, part }, index) => {
+      splitControls.add(el);
+      if (blocked.some(Boolean)) skip(el, blocked[index] || 'incomplete');
+      else collect(role === 'postal' ? addressByRole : byRole, role, el, { source: 'label', part });
+    });
+    if (role === 'postal' && blocked.some(Boolean)) addressBlocked = true;
+  }
   for (const el of form.elements) {
-    const isInput = el.localName === 'input' && (el.type === 'text' || el.type === 'tel');
-    if (!isInput && el.localName !== 'select') continue;
+    const isInput = el.localName === 'input' && ['text', 'tel', 'date'].includes(el.type);
+    if ((!isInput && el.localName !== 'select') || splitControls.has(el)) continue;
     const resolved = resolveRole(el);
+    if (el.type === 'date' && resolved.role !== 'birthday') continue;
     if (resolved.ambiguous) {
       if (el.type === 'text') skip(el, 'ambiguous');
       if (resolved.candidates.some((role) => ADDRESS_ROLES.includes(role))) addressBlocked = true;
@@ -1454,9 +1699,9 @@ function analyzeForm(form, context) {
   for (const [role, group] of byRole) {
     if (role === 'fullName' && present('family', 'given')) group.forEach((entry) => skip(entry.el, 'redundant'));
     else if (role === 'fullKana' && present('familyKana', 'givenKana')) group.forEach((entry) => skip(entry.el, 'redundant'));
-    else if (group.length > 1) group.forEach((entry) => skip(entry.el, 'duplicate'));
-    else if (group[0].el.value !== '') skip(group[0].el, 'nonempty');
-    else entries.push(group[0]);
+    else if (group.length > 1 && !isWholeSplit(group)) group.forEach((entry) => skip(entry.el, 'duplicate'));
+    else if (group.every((entry) => isEmptyControl(entry.el, entry.part))) entries.push(...group);
+    else group.forEach((entry) => skip(entry.el, isEmptyControl(entry.el, entry.part) ? 'incomplete' : 'nonempty'));
   }
 
   const towns = addressByRole.get('town') || [];
@@ -1469,7 +1714,7 @@ function analyzeForm(form, context) {
   const reasons = new Map();
   for (const group of addressByRole.values()) {
     for (const entry of group) {
-      if (group.length > 1) reasons.set(entry, 'duplicate');
+      if (group.length > 1 && !isWholeSplit(group)) reasons.set(entry, 'duplicate');
       else if (!isEmptyControl(entry.el)) reasons.set(entry, 'nonempty');
     }
   }
@@ -1521,27 +1766,39 @@ function analyze(doc) {
 
 function sameAnalysis(previous, current) {
   return previous.form === current.form && previous.formEvidenceKey === current.formEvidenceKey && previous.entries.length === current.entries.length &&
-    previous.entries.every((entry, index) => entry.el === current.entries[index].el && entry.role === current.entries[index].role);
+    previous.entries.every((entry, index) => entry.el === current.entries[index].el && entry.role === current.entries[index].role &&
+      entry.part === current.entries[index].part);
 }
 
 function inspectDocument(doc) {
   return analyze(doc);
 }
 
-function scanDocument(doc) {
-  return scanUsing(doc, STATE);
+function scanDocument(doc, preview) {
+  return scanUsing(doc, STATE, preview);
 }
 
-function scanUsing(doc, scanState) {
+const plannedText = ({ option, value, number }) => String(option ? option.text.trim().slice(0, 80) : value ?? number);
+
+// The exact text a fill would write to each entry, or why it would skip it.
+function planOutcomes(entries, { values, options }) {
+  const skipped = [];
+  const plan = buildPlan(entries, values, options, skipped);
+  return new Map(entries.map((entry) => [entry, plan.has(entry) ? { value: plannedText(plan.get(entry)) } :
+    { reason: skipped.find(({ target, label }) => target === entry.preview.target && label === entry.preview.label)?.reason }]));
+}
+
+function scanUsing(doc, scanState, preview) {
   scanState.delete(doc);
   const analysis = analyze(doc);
   if (!analysis.ok) return { ok: false, reason: analysis.reason, fields: [], skipped: analysis.skipped || [] };
   for (const entry of analysis.entries) entry.preview = describe(entry.el);
   scanState.set(doc, analysis);
+  analysis.outcomes = preview && planOutcomes(analysis.entries, preview);
   return {
     ok: true,
     form: analysis.form.id || analysis.form.getAttribute('name') || '(form)',
-    fields: analysis.entries.map((entry) => ({ role: entry.role, source: entry.source, ...entry.preview })),
+    fields: analysis.entries.map((entry) => ({ role: entry.role, source: entry.source, ...entry.preview, ...analysis.outcomes?.get(entry) })),
     skipped: analysis.skipped,
   };
 }
@@ -1558,7 +1815,7 @@ function countFillable(entries, values, options = {}) {
 function createAnalyzerSession() {
   const scanState = new WeakMap();
   return Object.freeze({ isAllowedLocation, inspectDocument,
-    scanDocument: document => scanUsing(document, scanState),
+    scanDocument: (document, preview) => scanUsing(document, scanState, preview),
     fillScanned: (document, values, options = {}) => fillUsing(document, values, options, scanState) });
 }
 
@@ -1574,8 +1831,10 @@ function fillUsing(doc, values, options, scanState) {
   const written = [];
   const skipped = [];
   const plan = buildPlan(state.entries, values, options, skipped);
-  const passwordPlan = [...plan].filter(([entry]) => entry.role === 'newPassword' || entry.role === 'confirmPassword');
-  let passwordStarted = false;
+  // The page changed its limits after the preview, so nobody has seen this value.
+  if (state.outcomes && [...plan].some(([entry, item]) => plannedText(item) !== state.outcomes.get(entry)?.value)) return { ok: false, reason: 'stale' };
+  const groupOf = (entry) => entry.role === 'newPassword' || entry.role === 'confirmPassword' ? 'password' : entry.part && entry.role;
+  const startedGroups = new Set();
   const contextIsCurrent = () => {
     const context = signupContext(doc);
     return context.ok && context.form === state.form && context.formEvidenceKey === state.formEvidenceKey;
@@ -1583,11 +1842,11 @@ function fillUsing(doc, values, options, scanState) {
   const isWritable = (entry, item) => {
     const isPassword = entry.role === 'newPassword' || entry.role === 'confirmPassword';
     const currentDescription = describe(entry.el);
-    const currentRole = isPassword ? entry.role : resolveRole(entry.el).role;
-    return entry.el.isConnected && entry.el.form === state.form && isEmptyControl(entry.el) &&
-      !controlIneligibleReason(entry.el) && currentRole === entry.role && !passwordSignals(state.form).current &&
+    const sameRole = isPassword || (entry.part ? isSplitMember(state.form, entry) : resolveRole(entry.el).role === entry.role && controlFits(entry.el, entry.role));
+    return entry.el.isConnected && entry.el.form === state.form && isEmptyControl(entry.el, entry.part) &&
+      !controlIneligibleReason(entry.el) && sameRole && !passwordSignals(state.form).current &&
       (!isPassword || (entry.el.type === 'password' && (entry.passwordSource === 'signup-context' || !!autocompleteTokens(entry.el)?.includes('new-password')))) &&
-      (isPassword || controlFits(entry.el, entry.role)) &&
+      (item.number === undefined || !!optionFor(entry, item)) &&
       (!item.option || findPrefectureOption(entry.el, values.prefecture) === item.option) &&
       (!item.value || (fitsConstraints(entry.el, item.value) && fitsHint(entry, item.value))) &&
       currentDescription.target === entry.preview.target && currentDescription.label === entry.preview.label;
@@ -1604,11 +1863,13 @@ function fillUsing(doc, values, options, scanState) {
       continue;
     }
     if (!contextIsCurrent() || !isWritable(entry, item)) return { ok: false, reason: 'stale', filled, skipped };
-    if (!passwordStarted && (entry.role === 'newPassword' || entry.role === 'confirmPassword')) {
-      if (!passwordPlan.every(([passwordEntry, passwordItem]) => isWritable(passwordEntry, passwordItem))) return { ok: false, reason: 'stale', filled, skipped };
-      passwordStarted = true;
+    const group = groupOf(entry);
+    if (group && !startedGroups.has(group)) {
+      if (![...plan].every(([other, otherItem]) => groupOf(other) !== group || isWritable(other, otherItem))) return { ok: false, reason: 'stale', filled, skipped };
+      startedGroups.add(group);
     }
-    if (item.option) entry.el.selectedIndex = item.option.index; else setter.call(entry.el, item.value);
+    const option = optionFor(entry, item);
+    if (option) entry.el.selectedIndex = option.index; else setter.call(entry.el, item.value);
     entry.el.dispatchEvent(new win.Event('input', { bubbles: true }));
     entry.el.dispatchEvent(new win.Event('change', { bubbles: true }));
     written.push([entry, item]);
@@ -1621,7 +1882,7 @@ function fillUsing(doc, values, options, scanState) {
 }
 
 return Object.freeze({isAllowedLocation, inspectDocument, scanDocument, fillScanned, countFillable, createAnalyzerSession});
-})(locationProfile.isProfileLocation, phone.isPhoneCandidate, passwordForm.passwordConstraintsFor, analyzerRoles.ADDRESS_ROLES, analyzerRoles.ROLE_ORDER, analyzerRoles.autocompleteContext, analyzerRoles.autocompleteTokens, analyzerRoles.describe, analyzerRoles.controlIneligibleReason, analyzerRoles.resolveRole, analyzerValues.buildPlan, analyzerValues.controlFits, analyzerValues.findPrefectureOption, analyzerValues.fitsConstraints, analyzerValues.fitsHint, analyzerValues.holdsValue, analyzerValues.isEmptyControl, analyzerSignup.passwordSignals, analyzerSignup.signupContext);
+})(locationProfile.isProfileLocation, phone.isPhoneCandidate, passwordForm.passwordConstraintsFor, analyzerRoles.ADDRESS_ROLES, analyzerRoles.ROLE_ORDER, analyzerRoles.autocompleteContext, analyzerRoles.autocompleteTokens, analyzerRoles.describe, analyzerRoles.controlIneligibleReason, analyzerRoles.resolveRole, analyzerValues.buildPlan, analyzerValues.controlFits, analyzerValues.findPrefectureOption, analyzerValues.fitsConstraints, analyzerValues.fitsHint, analyzerValues.holdsValue, analyzerValues.isEmptyControl, analyzerSplit.isSplitMember, analyzerSplit.isWholeSplit, analyzerSplit.optionFor, analyzerSplit.splitGroups, analyzerSignup.passwordSignals, analyzerSignup.signupContext);
 const candidates = ((randomInt, DEFAULT_PASSWORD_POLICY, generateFormPassword) => {
 
 
@@ -1676,14 +1937,33 @@ function inlinePolicyKey(value) {
   return JSON.stringify(Object.keys(value).sort().map((key) => [key, inlinePolicyKey(value[key])]));
 }
 
+// What the signup analysis reads besides the form itself: its headings, labels, title, and what may cover or hide it.
+const FORM_EVIDENCE = 'form,input,select,textarea,label,h1,h2,h3,[role=heading],title,dialog,style';
+const VISIBILITY_ATTRIBUTES = ['class', 'style', 'hidden', 'inert', 'aria-hidden', 'disabled'];
+const holdsEvidence = (node) => node.nodeType === 1 && (node.matches(FORM_EVIDENCE) || !!node.querySelector(FORM_EVIDENCE));
+
+// Whether a mutation can turn a page without a usable form into one with it. Without any form nothing else matters.
+function mayRevealForm(document, { type, target, attributeName, addedNodes, removedNodes }) {
+  if (!document.querySelector('form')) return false;
+  const element = target.nodeType === 1 ? target : target.parentElement;
+  if (element?.closest(FORM_EVIDENCE)) return true;
+  if (type === 'attributes') return VISIBILITY_ATTRIBUTES.includes(attributeName) && !!element.querySelector('form');
+  return type === 'childList' && [...addedNodes, ...removedNodes].some(holdsEvidence);
+}
+
+// The root elements carry the state of the whole page, so their first change is worth one more look.
+function changesPageState(document, { type, target }) {
+  return type === 'attributes' && (target === document.documentElement || target === document.body);
+}
+
 function validPasswordPolicy(value) {
   if (value === undefined) return true;
   try { normalizePasswordPolicy(value); return true; } catch { return false; }
 }
 
-return Object.freeze({INLINE_ADDRESS_ROLES, INLINE_NAME_ROLES, INLINE_VALUE_KEYS, INLINE_CANDIDATE_KEYS, confirmMessageFor, inlinePolicyKey, validPasswordPolicy});
+return Object.freeze({INLINE_ADDRESS_ROLES, INLINE_NAME_ROLES, INLINE_VALUE_KEYS, INLINE_CANDIDATE_KEYS, changesPageState, confirmMessageFor, inlinePolicyKey, mayRevealForm, validPasswordPolicy});
 })(generatorCore.normalizePasswordPolicy);
-const controllerModule = ((createGestureIntentRecorder, generatePhoneCandidate, describe, INLINE_ADDRESS_ROLES, INLINE_NAME_ROLES, INLINE_VALUE_KEYS, INLINE_CANDIDATE_KEYS, confirmMessageFor, inlinePolicyKey, validPasswordPolicy) => {
+const controllerModule = ((createGestureIntentRecorder, generatePhoneCandidate, describe, INLINE_ADDRESS_ROLES, INLINE_NAME_ROLES, INLINE_VALUE_KEYS, INLINE_CANDIDATE_KEYS, changesPageState, confirmMessageFor, inlinePolicyKey, mayRevealForm, validPasswordPolicy) => {
 
 
 
@@ -1747,11 +2027,19 @@ function createInlineController({ document, analyzer, generateCandidate, loadAdd
     waiting.retryTimer = window.setTimeout(() => { void retryLoad(waiting); }, LOAD_RETRY_MS);
   }
 
+  // Every retry costs a native policy read, so unrelated page activity must not cause one.
+  function onLoadMutations(records) {
+    if (!loadWait || loadWait.dirty) return;
+    const pageState = !loadWait.pageStateSeen && records.some(record => changesPageState(document, record));
+    if (pageState) loadWait.pageStateSeen = true;
+    if (pageState || records.some(record => mayRevealForm(document, record))) queueLoadRetry();
+  }
+
   function waitForLoadForm() {
     if (stopped || loadWaitStarted || startingPolicy?.trigger !== 'load') return;
     loadWaitStarted = true;
-    const observer = new window.MutationObserver(queueLoadRetry);
-    loadWait = { observer, deadline: window.performance.now() + LOAD_WAIT_MS, retries: 0, dirty: false,
+    const observer = new window.MutationObserver(onLoadMutations);
+    loadWait = { observer, deadline: window.performance.now() + LOAD_WAIT_MS, retries: 0, dirty: false, pageStateSeen: false,
       retryTimer: null, timer: window.setTimeout(stop, LOAD_WAIT_MS) };
     observer.observe(document, { childList: true, subtree: true, attributes: true, characterData: true });
   }
@@ -2072,7 +2360,7 @@ function createInlineController({ document, analyzer, generateCandidate, loadAdd
   return { start, destroy: stop };
 }
 return Object.freeze({createInlineController, confirmMessageFor});
-})(gesture.createGestureIntentRecorder, phone.generatePhoneCandidate, analyzerRoles.describe, inlineSupport.INLINE_ADDRESS_ROLES, inlineSupport.INLINE_NAME_ROLES, inlineSupport.INLINE_VALUE_KEYS, inlineSupport.INLINE_CANDIDATE_KEYS, inlineSupport.confirmMessageFor, inlineSupport.inlinePolicyKey, inlineSupport.validPasswordPolicy);
+})(gesture.createGestureIntentRecorder, phone.generatePhoneCandidate, analyzerRoles.describe, inlineSupport.INLINE_ADDRESS_ROLES, inlineSupport.INLINE_NAME_ROLES, inlineSupport.INLINE_VALUE_KEYS, inlineSupport.INLINE_CANDIDATE_KEYS, inlineSupport.changesPageState, inlineSupport.confirmMessageFor, inlineSupport.inlinePolicyKey, inlineSupport.mayRevealForm, inlineSupport.validPasswordPolicy);
 return Object.freeze({ analyzer, generateCandidate: candidates.generatePageCandidate, generatePhoneCandidate: phone.generatePhoneCandidate, NAME_STYLES: generatorCore.NAME_STYLES,
   createController: controllerModule.createInlineController });
 };
@@ -2100,6 +2388,7 @@ async function installPage({ document, browserApi, isAllowedLocation, createSess
   let session = null;
   let epoch = null;
   let manualCandidate = null;
+  let manualPhone = null;
   let candidateRevision = null;
   let candidateHref = null;
   let candidateEvidenceKey = null;
@@ -2132,6 +2421,7 @@ async function installPage({ document, browserApi, isAllowedLocation, createSess
     for (const cancellation of manualRequests) cancellation.abort();
     manualRequests.clear();
     manualCandidate = null;
+    manualPhone = null;
     candidateRevision = null;
     candidateEvidenceKey = null;
     scanRevision = null;
@@ -2176,6 +2466,12 @@ async function installPage({ document, browserApi, isAllowedLocation, createSess
       return denial('stale-document');
     }
     return response;
+  }
+
+  // The preview and the fill share these, so what the popup shows is what gets written.
+  function manualValues({ fillPassword, fillTel }) {
+    const { password, tel, ...values } = manualCandidate;
+    return { ...values, ...(fillPassword && { password }), ...(fillTel && manualPhone && { tel: manualPhone }) };
   }
 
   function evidenceCurrent(expected) {
@@ -2231,9 +2527,16 @@ async function installPage({ document, browserApi, isAllowedLocation, createSess
         candidateEvidenceKey = evidenceKey;
         return { ok: true, candidate: { ...candidate }, policy: fresh.policy, addressWarning };
       }
+      // The scan previews everything the policy allows. The popup can only leave some of it out.
+      const allows = key => approved.policy[key] === true && (action === 'scan' || message.args[key] === true);
+      const options = { fillPassword: allows('fillPassword'), fillTel: allows('fillTel') };
       if (action === 'scan') {
-        if (!evidenceCurrent(candidateEvidenceKey)) { scanRevision = null; return { ok: false, reason: 'stale' }; }
-        const result = manualAnalyzer.scanDocument(document);
+        scanRevision = null;
+        if (manualCandidate && options.fillTel) try { manualPhone ??= await features.generatePhoneCandidate(); } catch {}
+        if (captured !== workRevision) return denial('stale-document');
+        if (!evidenceCurrent(candidateEvidenceKey) ||
+          (manualCandidate && (candidateRevision !== approved.revision || candidateHref !== document.location.href))) return { ok: false, reason: 'stale' };
+        const result = manualAnalyzer.scanDocument(document, manualCandidate && { values: manualValues(options), options });
         scanRevision = result.ok ? approved.revision : null;
         scanHref = document.location.href;
         return result;
@@ -2241,24 +2544,9 @@ async function installPage({ document, browserApi, isAllowedLocation, createSess
       if (!manualCandidate || scanRevision !== approved.revision || candidateRevision !== approved.revision ||
         scanHref !== document.location.href || candidateHref !== document.location.href ||
         !evidenceCurrent(candidateEvidenceKey)) return { ok: false, reason: 'stale' };
-      const fillPassword = message.args.fillPassword === true && approved.policy.fillPassword === true;
-      const fillTel = message.args.fillTel === true && approved.policy.fillTel === true;
-      const values = {};
-      for (const key of ['family', 'given', 'fullName', 'familyKana', 'givenKana', 'fullKana', 'username', 'birthday', 'postalCode', 'prefecture', 'city', 'town']) {
-        if (typeof manualCandidate[key] === 'string') values[key] = manualCandidate[key];
-      }
-      if (fillPassword) values.password = manualCandidate.password;
-      if (fillTel) {
-        let phone = null;
-        try { phone = await features.generatePhoneCandidate(); } catch {}
-        const latest = await authorizeOwned('fill', manualRequests);
-        if (!latest.ok) return latest;
-        if (captured !== workRevision || latest.revision !== approved.revision || !evidenceCurrent(candidateEvidenceKey) ||
-          scanHref !== document.location.href || candidateHref !== document.location.href) return { ok: false, reason: 'stale' };
-        if (phone) values.tel = phone;
-      }
+      const values = manualValues(options);
       clearManual();
-      return manualAnalyzer.fillScanned(document, values, { fillPassword, fillTel });
+      return manualAnalyzer.fillScanned(document, values, options);
     } catch { return { ok: false, reason: 'operation-unavailable' }; }
     finally { busy = false; }
   }

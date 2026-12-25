@@ -118,11 +118,13 @@ function birthdayRole(el) {
   const field = tokens?.[tokens.length - 1];
   const birthday = field === 'bday' || semanticMeanings.some(value => birthdayWords.includes(value)) || identifiers.some(value => birthdayWords.includes(value));
   if (!birthday) return undefined;
+  // A date picker has a fixed value format, so only its meaning must be stated, and a name alone does not state it.
+  const formatKnown = el.type === 'date' ? field === 'bday' || semanticMeanings.length > 0 : labels.some(value => value.includes('yyyy/mm/dd'));
   if (meanings.some(value => !birthdayWords.includes(value)) ||
     [el.name, el.id].some(value => ATTR_ROLE[value?.toLowerCase()]) ||
     identifiers.some(value => /delivery|shipping|reservation|appointment/.test(value)) ||
     (field && !['bday', 'on', 'off'].includes(field)) ||
-    !labels.some(value => value.includes('yyyy/mm/dd'))) return { role: null };
+    !formatKnown) return { role: null };
   return { role: 'birthday', source: field === 'bday' ? 'autocomplete' : 'label' };
 }
 

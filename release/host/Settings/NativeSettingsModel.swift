@@ -5,6 +5,7 @@ import Combine
 @MainActor
 final class NativeSettingsModel: ObservableObject {
     static let selectableTriggers = ["load", "focus"]
+    static let approvalNeededCode = "auto-approval-needed"
     @Published private(set) var snapshot: NativePolicySnapshot?
     @Published private(set) var pending: NativeMigrationCandidate?
     /// A store or read failure. It stops editing until the settings are reloaded.
@@ -78,8 +79,9 @@ final class NativeSettingsModel: ObservableObject {
         return save(policy, expectedRevision: expectedRevision)
     }
 
+    /// Automatic filling is approved per origin: `approvedOrigin` from this edit, otherwise the origin the rule is already stored for.
     @discardableResult
-    func saveSite(_ site: NativeSiteOverride, originalOrigin: String?, expectedRevision: String?) -> Bool {
+    func saveSite(_ site: NativeSiteOverride, originalOrigin: String?, expectedRevision: String?, approvedOrigin: String? = nil) -> Bool {
         inputErrorCode = nil
         guard var policy = snapshot?.policy else { errorCode = "native-settings-absent"; return false }
         guard Self.selectableTriggers.contains(site.trigger), site.passwordPolicy?.isValid ?? true else { return rejectInput("native-invalid-settings") }
@@ -87,6 +89,10 @@ final class NativeSettingsModel: ObservableObject {
         var normalized = site
         normalized.origin = origin
         guard !policy.siteOverrides.contains(where: { $0.origin == origin && $0.origin != originalOrigin }) else { return rejectInput("duplicate-origin") }
+        if let covered = approvedOrigin ?? originalOrigin, covered != origin {
+            guard normalized.mode != "auto" else { return rejectInput(Self.approvalNeededCode) }
+            normalized.autoApproved = false
+        }
         if let originalOrigin {
             guard let index = policy.siteOverrides.firstIndex(where: { $0.origin == originalOrigin }) else {
                 errorCode = "stale-settings"; return false

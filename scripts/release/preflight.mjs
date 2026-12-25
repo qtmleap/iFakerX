@@ -7,7 +7,7 @@ import { REPORT_SCHEMA_VERSION } from './artifact-flavor.mjs';
 import { HOST_SWIFT_FILES, NO_LOGGING_SOURCES } from './host-sources.mjs';
 import { RELEASE_UI_FILES, RELEASE_UI_SHA256 } from './app-links.mjs';
 
-export const PRODUCT_FILES = Object.freeze(['address-data.js', 'analyzer.js', 'analyzer-roles.js', 'analyzer-values.js', 'analyzer-signup.js', 'background-entry.js', 'background.js', 'candidate.js', 'generator.js', 'generator-core.js', 'name-candidate.js', 'name-data.js', 'phone.js', 'phone-data.js', 'gesture-intent.js',
+export const PRODUCT_FILES = Object.freeze(['address-data.js', 'analyzer.js', 'analyzer-roles.js', 'analyzer-split.js', 'analyzer-values.js', 'analyzer-signup.js', 'background-entry.js', 'background.js', 'candidate.js', 'generator.js', 'generator-core.js', 'name-candidate.js', 'name-data.js', 'phone.js', 'phone-data.js', 'gesture-intent.js',
   'inline-controller.js', 'inline-support.js', 'inline.js', 'location-profile.js', 'manifest.json', 'options.css', 'options.html',
   'password-characters.js', 'password-pattern.js', 'password-rules.js', 'password-form.js',
   'options.js', 'page-controller.js', 'page-session.js', 'popup.css', 'popup.html', 'popup.js', 'site-permissions.js', 'site-settings.js',
