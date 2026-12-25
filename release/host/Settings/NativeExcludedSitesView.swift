@@ -71,8 +71,10 @@ private struct NativeExcludedEditor: View {
                 } footer: {
                     Text(HostStrings.text("origin-help")).font(.footnote).foregroundStyle(.secondary)
                 }
+                NativeInputNotice(model: model)
                 NativePolicyNotice(model: model)
             }
+            .onAppear { model.clearInputError() }
             .navigationTitle(HostStrings.text("add-excluded-site"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

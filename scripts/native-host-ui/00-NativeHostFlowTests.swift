@@ -13,6 +13,14 @@ final class NativeHostFlowTests: XCTestCase {
         app.launch()
     }
 
+    /// "version (build)" of the app under test. The project generator copies both settings onto this test bundle.
+    func expectedAppVersion() throws -> String {
+        let info = Bundle(for: NativeHostFlowTests.self).infoDictionary ?? [:]
+        let version = try XCTUnwrap(info["CFBundleShortVersionString"] as? String, "The test bundle must carry the app version")
+        let build = try XCTUnwrap(info["CFBundleVersion"] as? String, "The test bundle must carry the app build")
+        return "\(version) (\(build))"
+    }
+
     func capture(_ name: String) {
         let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         attachment.name = name

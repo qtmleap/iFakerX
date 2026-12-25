@@ -11,7 +11,7 @@ import { APP_URL_TYPES } from '../scripts/release/app-links.mjs';
 const repository = path.resolve(import.meta.dirname, '..');
 
 test('public release requires explicit flavor and a readable frozen source root before native commands', async context => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'public-release-'));
+  const directory = await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()), 'public-release-'));
   context.after(() => fs.rm(directory, { recursive: true, force: true }));
   const config = JSON.parse(await fs.readFile(path.join(repository, 'release/config.json'), 'utf8'));
   const report = { reportSchemaVersion: 2, artifactFlavor: 'public-hme', phase: 'prepared', upload: 'not-run', config };
@@ -30,7 +30,7 @@ test('public release requires explicit flavor and a readable frozen source root 
 });
 
 test('public source fingerprint binds actual source and rejects changed inputs before prepared-file access', async context => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'public-source-'));
+  const directory = await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()), 'public-source-'));
   context.after(() => fs.rm(directory, { recursive: true, force: true }));
   for (const name of ['extension', 'release', 'experimental/hme', 'scripts/release']) {
     await fs.cp(path.join(repository, name), path.join(directory, name), { recursive: true });
@@ -48,7 +48,7 @@ const appProfile = '11111111-2222-4333-8444-555555555555';
 const extensionProfile = '66666666-7777-4888-8999-aaaaaaaaaaaa';
 
 async function publicFixture(context) {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'public-archive-signing-'));
+  const root = await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()), 'public-archive-signing-'));
   context.after(() => fs.rm(root, { recursive: true, force: true }));
   for (const name of ['extension', 'release', 'experimental/hme', 'scripts/release', 'data', 'package.json']) {
     await fs.cp(path.join(repository, name), path.join(root, name), { recursive: true });
@@ -108,7 +108,7 @@ function archiveRunner(prepared, config, calls) {
       }
       await fs.writeFile(path.join(app, config.appName), 'hme-setup-address hme-selected-address');
       await fs.writeFile(path.join(extension, `${config.appName} Extension`), 'NativeHmeStore hme-catalog.v1.json get-preferences get-selected');
-      return { code: 0, stdout: 'swiftc -D IFAKERX_HME_PUBLIC -O a.swift\nswiftc -D IFAKERX_HME_PUBLIC -O b.swift\n', stderr: '' };
+      return { code: 0, stdout: `swiftc -module-name ${config.appName} -D IFAKERX_HME_PUBLIC -O a.swift\nswiftc -module-name ${config.appName}_Extension -D IFAKERX_HME_PUBLIC -O b.swift\n`, stderr: '' };
     }
     const target = args.at(-1);
     if (command === 'plutil' && args.includes('-extract') && target.endsWith('-profile.plist')) return { code: 0, stdout: JSON.stringify({ 'com.apple.security.application-groups': [`group.${config.bundleId}`] }) };

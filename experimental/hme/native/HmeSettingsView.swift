@@ -165,67 +165,96 @@ struct HmeSettingsView: View {
 struct HmeAppleSetupSheet: View {
     @ObservedObject var model: HmeSettingsModel
     @Binding var isPresented: Bool
-    @State private var candidate: String?
-    @State private var attempt = 0
-    @State private var expectedRevision: String?
+    @State private var setup: HmeSetupState
+    private var candidate: String? { setup.candidate }
+    private var confirmingUse: Binding<Bool> {
+        Binding(get: { setup.confirming }, set: { if !$0 { setup.dismissConfirmation() } })
+    }
 
     init(model: HmeSettingsModel, isPresented: Binding<Bool>) {
         self.model = model
         self._isPresented = isPresented
-        self._expectedRevision = State(initialValue: model.setupRevision)
+        self._setup = State(initialValue: HmeSetupState(revision: model.setupRevision))
     }
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 24) {
-                Image(systemName: "envelope").font(.system(size: 40)).foregroundStyle(.tint)
-                if let candidate {
-                    Text(candidate)
-                        .textSelection(.enabled)
-                        .accessibilityIdentifier("hme-candidate-address")
-                } else {
-                    Text(HmeStrings.text("hme-guidance")).multilineTextAlignment(.center)
-                    ZStack {
-                        HmeAppleAddressReceiver(active: model.canAddAddress) { candidate = $0 }
-                            .id(attempt)
-                        Label(HmeStrings.text("hme-open-keyboard"), systemImage: "keyboard")
-                            .foregroundStyle(.tint)
-                            .allowsHitTesting(false)
+            ScrollView {
+                VStack(spacing: 24) {
+                    Image(systemName: "envelope").font(.system(size: 40)).foregroundStyle(.tint)
+                    if let candidate {
+                        Text(candidate)
+                            .font(.headline)
+                            .textSelection(.enabled)
+                            .accessibilityIdentifier("hme-candidate-address")
+                        Label(HmeStrings.text("hme-candidate-warning"), systemImage: "exclamationmark.triangle")
+                            .font(.footnote).foregroundStyle(.secondary)
+                            .accessibilityIdentifier("hme-candidate-warning")
+                        Button(HmeStrings.text("hme-choose-again")) { restart() }
+                            .disabled(!model.canAddAddress)
+                            .accessibilityIdentifier("hme-choose-again")
+                    } else {
+                        Text(HmeStrings.text("hme-guidance")).multilineTextAlignment(.center)
+                        Text(HmeStrings.text("hme-avoid-personal-email"))
+                            .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                            .accessibilityIdentifier("hme-avoid-personal-email")
+                        ZStack {
+                            HmeAppleAddressReceiver(active: model.canAddAddress) { setup.receive($0) }
+                                .id(setup.attempt)
+                            Label(HmeStrings.text("hme-open-keyboard"), systemImage: "keyboard")
+                                .foregroundStyle(.tint)
+                                .allowsHitTesting(false)
+                        }
+                        .frame(height: 44)
+                        .background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
+                        Button(HmeStrings.text("hme-retry")) { restart() }
+                            .disabled(!model.canAddAddress)
+                            .accessibilityIdentifier("hme-retry")
+                        Text(HmeStrings.text("hme-no-suggestion"))
+                            .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
                     }
-                    .frame(height: 44)
-                    .background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
-                    Button(HmeStrings.text("hme-retry")) {
-                        expectedRevision = model.setupRevision
-                        attempt += 1
+                    if model.catalogErrorCode != nil {
+                        Text(HmeStrings.text("hme-catalog-error")).foregroundStyle(.secondary)
+                            .accessibilityIdentifier("hme-catalog-error")
                     }
-                        .disabled(!model.canAddAddress)
-                    Text(HmeStrings.text("hme-no-suggestion"))
-                        .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 }
-                if model.catalogErrorCode != nil {
-                    Text(HmeStrings.text("hme-catalog-error")).foregroundStyle(.secondary)
-                }
+                .padding(24)
+                .frame(maxWidth: 480)
+                .frame(maxWidth: .infinity)
             }
-            .padding(24)
-            .frame(maxWidth: 480)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .scrollDismissesKeyboard(.never)
+            .accessibilityIdentifier("hme-setup-scroll")
             .navigationTitle(HmeStrings.text("hme-apple-title"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(HmeStrings.text("hme-cancel")) { isPresented = false }
+                        .accessibilityIdentifier("hme-cancel")
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(HmeStrings.text("hme-use")) {
-                        if let candidate, let expectedRevision {
-                            if model.addAndSelect(candidate, expectedRevision: expectedRevision) { isPresented = false }
-                            else { self.candidate = nil }
-                        }
-                    }
-                    .disabled(!model.canAddAddress || candidate == nil || expectedRevision == nil)
+                    Button(HmeStrings.text("hme-use")) { setup.requestUse(canAdd: model.canAddAddress) }
+                        .disabled(!setup.canUse(canAdd: model.canAddAddress))
+                        .accessibilityIdentifier("hme-use")
                 }
             }
+            .alert(HmeStrings.text("hme-confirm-title"), isPresented: confirmingUse) {
+                Button(HmeStrings.text("hme-cancel"), role: .cancel) {}
+                Button(HmeStrings.text("hme-confirm-use")) { useCandidate() }
+                    .accessibilityIdentifier("hme-confirm-use")
+            } message: {
+                Text([candidate, HmeStrings.text("hme-confirm-message")].compactMap { $0 }.joined(separator: "\n\n"))
+            }
+            .onChange(of: model.canAddAddress) { canAdd in setup.availabilityChanged(canAdd: canAdd) }
         }
+    }
+
+    private func restart() { setup.restart(revision: model.setupRevision) }
+
+    private func useCandidate() {
+        guard let (candidate, expectedRevision) = setup.beginSave() else { return }
+        let saved = model.addAndSelect(candidate, expectedRevision: expectedRevision)
+        setup.finishSave(saved: saved, canAdd: model.canAddAddress, revision: model.setupRevision)
+        if saved { isPresented = false }
     }
 }
 

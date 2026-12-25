@@ -229,4 +229,62 @@ func exerciseNativeModel() throws {
     print("Native settings model passed")
 }
 
-try await MainActor.run { try exerciseNativeModel() }
+@MainActor
+func exerciseInputErrors() throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = NativePolicyStore(directory: directory)
+    let model = NativeSettingsModel(store: store)
+    model.reload()
+    requireModel(model.addExcluded("https://kept.example.org", expectedRevision: model.snapshot?.revision), "Input fixture saves one site")
+    let loaded = model.snapshot!
+    let rejected = [("http://unsafe.example", "invalid-origin"), ("not a url", "invalid-origin"), ("https://localhost", "invalid-origin"),
+                    ("https://KEPT.example.org/path", "duplicate-origin")]
+    for (input, code) in rejected {
+        requireModel(!model.addExcluded(input, expectedRevision: loaded.revision), "Rejected entry must not save: " + input)
+        requireModel(model.inputErrorCode == code && model.errorCode == nil, "Rejected entry reports an input error: " + input)
+        requireModel(model.canEdit && model.snapshot == loaded, "Rejected entry keeps the loaded list editable: " + input)
+        requireModel(try store.readSnapshot() == loaded, "Rejected entry must not write: " + input)
+    }
+    requireModel(model.addExcluded("https://corrected.example.org", expectedRevision: loaded.revision), "A corrected entry saves without a reload")
+    requireModel(model.inputErrorCode == nil && model.canEdit, "A saved correction clears the input error")
+    requireModel(try store.readSnapshot().policy.excludedOrigins == ["https://kept.example.org", "https://corrected.example.org"], "Existing entries survive the correction")
+    _ = model.addExcluded("invalid", expectedRevision: model.snapshot?.revision)
+    requireModel(model.removeExcluded("https://corrected.example.org", expectedRevision: model.snapshot?.revision), "Other edits stay available after a rejected entry")
+    model.clearInputError()
+    requireModel(model.inputErrorCode == nil, "A reopened editor starts without the previous error")
+
+    let site = NativeSiteOverride(origin: "https://site.example.org")
+    requireModel(model.saveSite(site, originalOrigin: nil, expectedRevision: model.snapshot?.revision), "Input fixture saves one override")
+    let withSite = model.snapshot!
+    for (origin, code) in [("http://site.example.org", "invalid-origin"), ("https://site.example.org/again", "duplicate-origin")] {
+        requireModel(!model.saveSite(NativeSiteOverride(origin: origin), originalOrigin: nil, expectedRevision: withSite.revision), "Rejected override must not save: " + origin)
+        requireModel(model.inputErrorCode == code && model.canEdit && model.snapshot == withSite, "Rejected override keeps the list editable: " + origin)
+    }
+    requireModel(model.saveSite(NativeSiteOverride(origin: "https://other.example.org"), originalOrigin: nil, expectedRevision: withSite.revision), "A corrected override saves without a reload")
+
+    var full = model.snapshot!.policy
+    full.excludedOrigins = (0..<100).map { "https://site\($0).example.org" }
+    _ = try store.savePolicy(full, expectedRevision: model.snapshot!.revision)
+    model.reload()
+    requireModel(!model.addExcluded("https://overflow.example.org", expectedRevision: model.snapshot?.revision), "The entry limit is enforced")
+    requireModel(model.inputErrorCode == "site-limit" && model.canEdit && model.snapshot?.policy.excludedOrigins.count == 100, "Reaching the limit keeps the list editable")
+    model.reload()
+    requireModel(model.inputErrorCode == nil, "Reload clears the input error")
+
+    let stale = model.snapshot!.revision
+    requireModel(model.removeExcluded("https://site0.example.org", expectedRevision: stale), "Make room for a conflicting save")
+    requireModel(!model.addExcluded("https://late.example.org", expectedRevision: stale), "A stale revision is refused")
+    requireModel(model.errorCode == "stale-settings" && model.inputErrorCode == nil && !model.canEdit, "A store conflict still stops editing")
+    requireModel(!model.addExcluded("invalid", expectedRevision: stale) && model.errorCode == "stale-settings" && !model.canEdit, "An input error never hides a store failure")
+    model.reload()
+    try Data("garbage".utf8).write(to: directory.appendingPathComponent("settings.v1.json"))
+    requireModel(!model.addExcluded("https://late.example.org", expectedRevision: model.snapshot?.revision), "A corrupt store refuses the save")
+    requireModel(model.errorCode != nil && model.inputErrorCode == nil && !model.canEdit, "A corrupt store still stops editing")
+    model.reload()
+    requireModel(model.errorCode == "native-invalid-settings" && model.inputErrorCode == nil && !model.canEdit, "Reloading a corrupt store reports it as a store failure")
+    print("Native settings input errors passed")
+}
+
+try await MainActor.run { try exerciseNativeModel(); try exerciseInputErrors() }

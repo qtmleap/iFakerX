@@ -2,9 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { inspectDocument } from '../extension/analyzer.js';
+import { matchesHtmlPattern } from '../extension/analyzer-values.js';
 import { inspectEmailForm, createEmailSession } from '../experimental/hme/email-analyzer.js';
 
 const ALIAS = 'sample@icloud.com';
+const ICLOUD_PATTERN = '^[\\w\\-]+(\\.[\\w\\-]+)*@icloud\\.com$';
+const ADDRESS_PATTERN = '[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}';
+const LONGEST = `${'a'.repeat(64)}@icloud.com`;
 const MAIL = '<input id=email type=email>';
 const PAIR = `${MAIL}<label for=confirmation>Confirm email</label><input id=confirmation type=email>`;
 
@@ -27,7 +31,8 @@ test('identifies explicit email controls using the real signup analyzer', () => 
     assert.equal(result.ok, true, markup);
     assert.equal(result.form, document.querySelector('form'));
     assert.equal(result.primary, document.querySelector('#email'));
-    assert.equal(typeof result.evidenceKey, 'string');
+    assert.equal(typeof result.formEvidenceKey, 'string');
+    assert.equal(JSON.stringify(result).includes('<input'), false);
   }
 });
 
@@ -166,17 +171,118 @@ test('rechecks current values, constraints, structure, ownership and registratio
   }
 });
 
-test('rejects a mutation restored before filling and a mutation delivered before the call', async () => {
-  for (const wait of [false, true]) {
+const BENIGN = {
+  'transient attribute': document => { document.querySelector('#email').setAttribute('data-change', 'yes'); document.querySelector('#email').removeAttribute('data-change'); },
+  'aria-invalid and class': document => { const email = document.querySelector('#email'); email.setAttribute('aria-invalid', 'false'); email.className = 'touched'; },
+  'error removal': document => { document.querySelector('#error')?.remove(); },
+  'outside the form': document => { document.body.append(document.createElement('aside')); document.documentElement.classList.add('ready'); },
+};
+
+test('benign DOM updates between scan and fill do not make the scan stale', async () => {
+  for (const [name, mutate] of Object.entries(BENIGN)) {
+    const document = page(MAIL + '<p id=error>Required</p>');
+    const session = sessionFor(document);
+    const token = session.scan();
+    mutate(document);
+    await Promise.resolve();
+    assert.deepEqual(session.fill(ALIAS, token), { ok: true }, name);
+    assert.deepEqual(emails(document), [ALIAS], name);
+  }
+});
+
+test('framework validation reacting to the filled value keeps both email fields', () => {
+  const document = page(PAIR + '<p id=error>Required</p>');
+  const button = document.querySelector('button');
+  button.disabled = true;
+  for (const type of ['input', 'change']) document.querySelector('form').addEventListener(type, () => {
+    for (const mutate of Object.values(BENIGN)) mutate(document);
+    button.disabled = emails(document).some(value => value === '');
+    button.textContent = button.disabled ? 'Create account' : 'Sign up';
+  });
+  const session = sessionFor(document);
+  assert.deepEqual(session.fill(ALIAS, session.scan()), { ok: true });
+  assert.deepEqual(emails(document), [ALIAS, ALIAS]);
+  assert.equal(button.disabled, false);
+});
+
+test('clearing a validation message nested in the email label keeps the alias', () => {
+  for (const attribute of ['role=alert', 'role=status', 'aria-live=polite']) for (const label of ['label for=email', 'span id=label']) {
+    const document = page(`<${label}>Email address <span id=error ${attribute}>Required</span></${label.split(' ')[0]}>${MAIL.replace('>', ' aria-labelledby=label>')}`);
+    document.querySelector('#email').addEventListener('input', () => { document.querySelector('#error')?.remove(); });
+    const session = sessionFor(document);
+    assert.deepEqual(session.fill(ALIAS, session.scan()), { ok: true }, `${label} ${attribute}`);
+  }
+  assert.equal(inspect(page(`<label for=email><span role=alert>Phone</span></label>${MAIL}`)).ok, false);
+});
+
+test('security-relevant changes before filling are refused', () => {
+  for (const mutate of [
+    document => { document.querySelector('#email').type = 'text'; },
+    document => { document.querySelector('#email').setAttribute('aria-label', 'Phone'); },
+    document => { document.querySelector('h1').textContent = 'Log in'; },
+    document => { document.querySelector('#name').remove(); },
+    document => { document.querySelector('button').disabled = true; },
+  ]) {
     const document = page();
     const session = sessionFor(document);
     const token = session.scan();
-    assert.equal(token.ok, true);
-    document.querySelector('#email').setAttribute('data-change', 'yes');
-    document.querySelector('#email').removeAttribute('data-change');
-    if (wait) await Promise.resolve();
-    assert.equal(session.fill(ALIAS, token).ok, false);
+    mutate(document);
+    assert.equal(session.fill(ALIAS, token).ok, false, mutate.toString());
     assert.equal(document.querySelector('#email').value, '');
+  }
+});
+
+test('scanning observes no document mutations and only reacts to edits of the email fields', () => {
+  const document = page();
+  document.defaultView.MutationObserver = class { constructor() { throw new Error('observer prohibited'); } };
+  const session = sessionFor(document);
+  const token = session.scan();
+  document.querySelector('#name').dispatchEvent(new document.defaultView.Event('input', { bubbles: true }));
+  assert.equal(session.fill(ALIAS, token).ok, true);
+});
+
+test('page patterns are bounded before evaluation', () => {
+  const attempt = patternFill;
+  assert.deepEqual(attempt(ADDRESS_PATTERN), { ok: true });
+  for (const alias of [ALIAS, LONGEST]) for (const pattern of ['.{1,64}@.+\\.(com|net|org)', '(?=.*[a-z]).+', '[[a-z.]--[z]]+@.+']) assert.deepEqual(attempt(pattern, alias), { ok: true }, pattern);
+  const started = performance.now();
+  for (const pattern of ['(.+)+X', '(.|..)+X', '((a|.))+X', '.*'.repeat(12) + 'X', '.?'.repeat(100) + 'X', '(?:.|.)'.repeat(36) + 'X', '(.).*\\1.*', '(?<=.).*', '.*' + ' '.repeat(300)]) {
+    assert.equal(attempt(pattern).reason, 'incompatible', pattern);
+  }
+  for (const count of [3, 4, 5, 6]) assert.equal(attempt('.*'.repeat(count) + 'X', LONGEST).reason, 'incompatible');
+  assert.ok(performance.now() - started < 3000);
+});
+
+function patternFill(pattern, alias = ALIAS) {
+  const document = page();
+  document.querySelector('#email').setAttribute('pattern', pattern);
+  const session = sessionFor(document);
+  return session.fill(alias, session.scan());
+}
+
+test('pattern decisions are exactly those of the shared analyzer matcher', () => {
+  const quantifiers = count => 'x{0}'.repeat(count - 1) + '.+';
+  assert.equal(patternFill(quantifiers(24)).ok, true);
+  assert.equal(patternFill(quantifiers(25)).ok, false);
+  for (const pattern of [quantifiers(24), quantifiers(25), ICLOUD_PATTERN, '[^@]+@icloud\\.com', '.+@example\\.com', '(.+)+X', '[']) {
+    assert.equal(patternFill(pattern).ok, matchesHtmlPattern(pattern, ALIAS), pattern);
+  }
+});
+
+test('a common iCloud address pattern is accepted', () => { assert.deepEqual(patternFill(ICLOUD_PATTERN), { ok: true }); });
+
+test('a common address pattern accepts the longest alias', () => { assert.deepEqual(patternFill(ADDRESS_PATTERN, LONGEST), { ok: true }); });
+
+test('engines without the v flag fall back to u and refuse set notation', { concurrency: false }, () => {
+  const Native = globalThis.RegExp;
+  class Legacy extends Native { constructor(source, flags) { if (flags?.includes('v')) throw new SyntaxError('Invalid flags'); super(source, flags); } }
+  for (const [pattern, ok] of [['[a-z.]+@.+', true], ['[[a-z.]--[z]]+@.+', false], ['[a-z.&&a-y]+@.+', false]]) {
+    const document = page();
+    const session = sessionFor(document);
+    document.querySelector('#email').setAttribute('pattern', pattern);
+    const token = session.scan();
+    globalThis.RegExp = Legacy;
+    try { assert.equal(session.fill(ALIAS, token).ok, ok, pattern); } finally { globalThis.RegExp = Native; }
   }
 });
 
@@ -198,7 +304,7 @@ test('event-time rollback compensates published values in the page model', () =>
   document.querySelector('form').addEventListener('input', event => {
     if (!Object.hasOwn(model, event.target.id)) return;
     model[event.target.id] = event.target.value;
-    if (event.target.value === ALIAS) document.querySelector('button').textContent = 'Validate email';
+    if (event.target.value === ALIAS) document.querySelector('h1').textContent = 'Log in';
   });
   const session = sessionFor(document);
   const result = session.fill(ALIAS, session.scan());
@@ -211,7 +317,7 @@ test('event-time rollback compensates published values in the page model', () =>
 test('rollback reports partial when a later compensation event restores an earlier alias', () => {
   const document = page(PAIR);
   document.querySelector('#email').addEventListener('input', event => {
-    if (event.target.value === ALIAS) document.querySelector('button').textContent = 'Validate email';
+    if (event.target.value === ALIAS) document.querySelector('h1').textContent = 'Log in';
   });
   document.querySelector('#confirmation').addEventListener('input', event => {
     if (event.target.value === '') document.querySelector('#email').value = ALIAS;

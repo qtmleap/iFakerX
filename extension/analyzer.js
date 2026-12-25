@@ -1,6 +1,6 @@
 import { isProfileLocation } from './location-profile.js';
 import { isPhoneCandidate } from './phone.js';
-import { ADDRESS_ROLES, ROLE_ORDER, autocompleteContext, autocompleteTokens, describe, ineligibleReason, resolveRole } from './analyzer-roles.js';
+import { ADDRESS_ROLES, ROLE_ORDER, autocompleteContext, autocompleteTokens, describe, controlIneligibleReason, resolveRole } from './analyzer-roles.js';
 import { buildPlan, controlFits, findPrefectureOption, fitsConstraints, fitsHint, holdsValue, isEmptyControl } from './analyzer-values.js';
 import { passwordSignals, signupContext } from './analyzer-signup.js';
 import { passwordConstraintsFor } from './password-form.js';
@@ -47,7 +47,7 @@ function analyzeForm(form, context) {
       if (isAddress) addressBlocked = true;
       continue;
     }
-    const ineligible = ineligibleReason(el);
+    const ineligible = controlIneligibleReason(el);
     if (ineligible) { skip(el, ineligible); if (isAddress) addressBlocked = true; continue; }
     collect(isAddress ? addressByRole : byRole, role, el, resolved);
   }
@@ -85,7 +85,7 @@ function analyzeForm(form, context) {
   const passwords = [];
   let incomplete = false;
   for (const el of fresh) {
-    const ineligible = ineligibleReason(el);
+    const ineligible = controlIneligibleReason(el);
     if (ineligible) { skip(el, ineligible); incomplete = true; } else passwords.push(el);
   }
   if (incomplete) passwords.forEach((el) => skip(el, 'incomplete'));
@@ -152,6 +152,11 @@ export function fillScanned(doc, values, options = {}) {
   return fillUsing(doc, values, options, STATE);
 }
 
+// How many controls a fill with these values and options would write, without touching the page or a pending scan.
+export function countFillable(entries, values, options = {}) {
+  return buildPlan(entries, values, options, []).size;
+}
+
 export function createAnalyzerSession() {
   const scanState = new WeakMap();
   return Object.freeze({ isAllowedLocation, inspectDocument,
@@ -182,7 +187,7 @@ function fillUsing(doc, values, options, scanState) {
     const currentDescription = describe(entry.el);
     const currentRole = isPassword ? entry.role : resolveRole(entry.el).role;
     return entry.el.isConnected && entry.el.form === state.form && isEmptyControl(entry.el) &&
-      !ineligibleReason(entry.el) && currentRole === entry.role && !passwordSignals(state.form).current &&
+      !controlIneligibleReason(entry.el) && currentRole === entry.role && !passwordSignals(state.form).current &&
       (!isPassword || (entry.el.type === 'password' && (entry.passwordSource === 'signup-context' || !!autocompleteTokens(entry.el)?.includes('new-password')))) &&
       (isPassword || controlFits(entry.el, entry.role)) &&
       (!item.option || findPrefectureOption(entry.el, values.prefecture) === item.option) &&

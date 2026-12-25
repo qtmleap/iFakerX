@@ -63,6 +63,7 @@ export function installHmeBackground({ browserApi = globalThis.browser, installS
         const current = await snapshot(context, message.type === 'selected-fill' ? binding : undefined);
         if (!context.live) throw new Error('invalid-document');
         if (message.type === 'eligibility') {
+          if (!validSelectedAlias(current.alias)) throw new Error('selected-address-unavailable');
           binding = current.binding;
           response = { ok: true, ...binding };
         } else {

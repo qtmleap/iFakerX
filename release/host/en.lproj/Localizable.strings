@@ -114,6 +114,9 @@
 "add" = "Add";
 "error-native-unavailable" = "Shared settings are unavailable. Filling is stopped.";
 "error-native-invalid-settings" = "Invalid settings. Check the URL, duplicates and entry limit.";
+"error-invalid-origin" = "Enter a valid public HTTPS URL.";
+"error-duplicate-origin" = "This site is already in the list.";
+"error-site-limit" = "No more sites can be added. The limit is 100.";
 "error-native-unsupported" = "Unsupported settings format. Filling is stopped.";
 "error-native-invalid-request" = "Invalid settings request.";
 "error-native-profile-unavailable" = "The source Safari profile could not be verified.";

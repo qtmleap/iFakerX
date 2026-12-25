@@ -3,6 +3,18 @@ import Foundation
 import SwiftUI
 import UIKit
 
+struct NativeInputNotice: View {
+    @ObservedObject var model: NativeSettingsModel
+    var body: some View {
+        if let code = model.inputErrorCode {
+            Section {} footer: {
+                Label(HostStrings.text("error-" + code), systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.red).accessibilityIdentifier("native-input-error")
+            }
+        }
+    }
+}
+
 struct NativePolicyNotice: View {
     @ObservedObject var model: NativeSettingsModel
     var body: some View {

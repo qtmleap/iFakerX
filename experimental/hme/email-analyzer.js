@@ -1,10 +1,23 @@
+import { isConcealed } from '../../extension/analyzer-roles.js';
+import { matchesHtmlPattern } from '../../extension/analyzer-values.js';
+
+const VALIDATION_MESSAGES = '[role="alert"], [role="status"], [aria-live]';
 const failure = (reason) => ({ ok: false, reason });
+
+// Validation messages nested in a label come and go while the page reacts to input, so they are not part of its meaning.
+// A label holding nothing else keeps its full text: it must stay ambiguous instead of silently disappearing.
+function labelText(element) {
+  if (!element) return '';
+  const copy = element.cloneNode(true);
+  for (const message of copy.querySelectorAll(VALIDATION_MESSAGES)) message.remove();
+  return copy.textContent.trim() ? copy.textContent : element.textContent;
+}
 
 function labels(control) {
   const document = control.ownerDocument;
-  return [...control.labels || []].map((label) => label.textContent).concat(
+  return [...control.labels || []].map(labelText).concat(
     control.getAttribute('aria-label') || '',
-    (control.getAttribute('aria-labelledby') || '').split(/\s+/).map((id) => document.getElementById(id)?.textContent || '')
+    (control.getAttribute('aria-labelledby') || '').split(/\s+/).map((id) => labelText(document.getElementById(id)))
   ).map((text) => text.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim()).filter(Boolean);
 }
 
@@ -26,9 +39,17 @@ function writable(control, form) {
   const window = control.ownerDocument.defaultView;
   for (let ancestor = control; ancestor; ancestor = ancestor.parentElement) {
     const style = window.getComputedStyle(ancestor);
-    if (style.display === 'none' || ['hidden', 'collapse'].includes(style.visibility) || style.contentVisibility === 'hidden' || style.opacity === '0') return false;
+    if (style.display === 'none' || ['hidden', 'collapse'].includes(style.visibility) || style.contentVisibility === 'hidden') return false;
   }
-  return [...control.getClientRects()].some((rect) => rect.width > 0 && rect.height > 0);
+  return !isConcealed(control) && [...control.getClientRects()].some((rect) => rect.width > 0 && rect.height > 0);
+}
+
+export function formControls(form) {
+  return [...form.elements].filter((control) => ['input', 'select', 'textarea'].includes(control.localName));
+}
+
+export function sameControls(previous, current) {
+  return current.length === previous.length && current.every((control, index) => control === previous[index]);
 }
 
 function inspect(document, inspectRegistration, requireEmpty = true) {
@@ -38,15 +59,18 @@ function inspect(document, inspectRegistration, requireEmpty = true) {
     if (registration?.ok !== true || form?.localName !== 'form' || form.ownerDocument !== document || !form.isConnected ||
         typeof registration.formEvidenceKey !== 'string' || !document.defaultView || document.defaultView.top !== document.defaultView) return failure('registration-ineligible');
     const candidates = [...form.elements].filter((control) => control.localName === 'input')
-      .map((control) => ({ control, role: emailRole(control) })).filter((entry) => entry.role);
+      .map((control) => ({ control, role: emailRole(control) }))
+      // A concealed trap is left alone and does not block the real field. A concealed confirmation still does: it may only appear later.
+      .filter((entry) => entry.role && (entry.role === 'confirmation' || !isConcealed(entry.control)));
     const primary = candidates.filter((entry) => entry.role === 'primary');
     const confirmation = candidates.filter((entry) => entry.role === 'confirmation');
     if (primary.length !== 1 || candidates.length > 2 || confirmation.length !== candidates.length - 1 ||
         candidates.some(({ control }) => !writable(control, form) || requireEmpty && control.value !== '')) return failure('email-ineligible');
-    const controls = [...form.elements];
-    const evidenceKey = JSON.stringify([document.location.href, registration.formEvidenceKey, form.outerHTML,
-      controls.map((control) => [control.outerHTML, labels(control), candidates.some((entry) => entry.control === control) ? '' : control.value])]);
-    return { ok: true, form, primary: primary[0].control, ...(confirmation.length ? { confirmation: confirmation[0].control } : {}), evidenceKey };
+    const targets = [...primary, ...confirmation].map((entry) => entry.control);
+    const emailSignature = JSON.stringify(targets.map((control) =>
+      [control.localName, control.type, control.id, control.name, control.getAttribute('autocomplete'), labels(control)]));
+    return { ok: true, form, primary: targets[0], ...(targets.length > 1 ? { confirmation: targets[1] } : {}),
+      href: document.location.href, formEvidenceKey: registration.formEvidenceKey, formControls: formControls(form), emailSignature };
   } catch {
     return failure('inspection-failed');
   }
@@ -58,24 +82,23 @@ export function inspectEmailForm(document, { inspectRegistration } = {}) {
 
 function fits(control, alias) {
   if (control.maxLength >= 0 && alias.length > control.maxLength || control.minLength > alias.length || control.validity.customError) return false;
-  const pattern = control.getAttribute('pattern');
-  if (pattern !== null) {
-    try { if (!new RegExp(`^(?:${pattern})$`, 'v').test(alias)) return false; } catch { return false; }
-  }
+  if (!matchesHtmlPattern(control.getAttribute('pattern'), alias)) return false;
   const probe = control.cloneNode();
   probe.value = alias;
   return probe.value === alias && probe.checkValidity();
 }
 
-function same(previous, current) {
-  return current.ok && current.form === previous.form && current.primary === previous.primary &&
-    current.confirmation === previous.confirmation && current.evidenceKey === previous.evidenceKey;
+// Page validation reacting to our own events may enable the submit button or redraw errors, which only moves formEvidenceKey.
+function sameContext(previous, current, { allowActionUpdate = false } = {}) {
+  return current.ok === true && current.href === previous.href && current.form === previous.form &&
+    current.primary === previous.primary && current.confirmation === previous.confirmation &&
+    current.emailSignature === previous.emailSignature && sameControls(previous.formControls, current.formControls) &&
+    (allowActionUpdate || current.formEvidenceKey === previous.formEvidenceKey);
 }
 
 export function createEmailSession({ document, inspectRegistration, withOwnEvent = (event, dispatch) => dispatch() }) {
   let current;
   const dispose = state => {
-    state?.observer.disconnect();
     if (state) { document.removeEventListener('input', state.input, true); document.removeEventListener('change', state.input, true); }
   };
   const scan = () => {
@@ -84,10 +107,8 @@ export function createEmailSession({ document, inspectRegistration, withOwnEvent
     const analysis = inspect(document, inspectRegistration);
     if (!analysis.ok) return Object.freeze(analysis);
     const token = Object.freeze({ ok: true });
-    const state = { token, analysis, changed: false };
-    state.input = event => { if (event !== state.ownEvent) state.changed = true; };
-    state.observer = new document.defaultView.MutationObserver(() => { state.changed = true; });
-    state.observer.observe(document.documentElement, { attributes: true, childList: true, characterData: true, subtree: true });
+    const state = { token, analysis, controls: [analysis.primary, analysis.confirmation].filter(Boolean), changed: false };
+    state.input = event => { if (event !== state.ownEvent && state.controls.includes(event.target)) state.changed = true; };
     document.addEventListener('input', state.input, true);
     document.addEventListener('change', state.input, true);
     current = state;
@@ -100,7 +121,6 @@ export function createEmailSession({ document, inspectRegistration, withOwnEvent
     const written = [];
     const window = document.defaultView;
     const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
-    const unchanged = () => !state.changed && !state.observer.takeRecords().length;
     const publish = (control, type) => {
       const event = new window.Event(type, { bubbles: true });
       state.ownEvent = event;
@@ -119,18 +139,18 @@ export function createEmailSession({ document, inspectRegistration, withOwnEvent
     };
     const failed = reason => ({ ...failure(reason), ...(written.length ? { rollback: rollback() } : {}) });
     try {
-      if (token !== state.token || !unchanged() || !same(state.analysis, inspect(document, inspectRegistration))) return failure('stale');
+      if (token !== state.token || state.changed || !sameContext(state.analysis, inspect(document, inspectRegistration))) return failure('stale');
       if (typeof alias !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(alias)) return failure('invalid-alias');
       const syntax = document.createElement('input');
       syntax.type = 'email';
       syntax.value = alias;
-      const controls = [state.analysis.primary, state.analysis.confirmation].filter(Boolean);
+      const { controls } = state;
       if (!syntax.checkValidity() || controls.some((control) => !fits(control, alias))) return failure('incompatible');
       for (const control of controls) {
         setter.call(control, alias);
         written.push(control);
       }
-      const holds = () => unchanged() && same(state.analysis, inspect(document, inspectRegistration, false)) &&
+      const holds = () => !state.changed && sameContext(state.analysis, inspect(document, inspectRegistration, false), { allowActionUpdate: true }) &&
         controls.every((control) => control.value === alias && fits(control, alias) && control.checkValidity());
       if (!holds()) return failed('changed');
       for (const control of controls) for (const type of ['input', 'change']) {

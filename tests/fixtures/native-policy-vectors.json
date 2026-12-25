@@ -290,6 +290,226 @@
   {
    "input": "https://EXAMPLE.org:8443",
    "expected": "https://example.org:8443"
+  },
+  {
+   "input": "https://辻.jp",
+   "expected": "https://xn--w63a.jp"
+  },
+  {
+   "input": "https://辻󠄀.jp",
+   "expected": "https://xn--w63a.jp"
+  },
+  {
+   "input": "https://辻󠇯.jp",
+   "expected": "https://xn--w63a.jp"
+  },
+  {
+   "input": "https://辻︀.jp",
+   "expected": "https://xn--w63a.jp"
+  },
+  {
+   "input": "https://%E8%BE%BB%F3%A0%84%80.jp",
+   "expected": "https://xn--w63a.jp"
+  },
+  {
+   "input": "https://exam⁤ple.jp",
+   "expected": "https://example.jp"
+  },
+  {
+   "input": "https://exam⁪ple.jp",
+   "expected": "https://example.jp"
+  },
+  {
+   "input": "https://examㅤple.jp",
+   "expected": "https://example.jp"
+  },
+  {
+   "input": "https://󠄀.jp",
+   "expected": null
+  },
+  {
+   "input": "https://a‍b.jp",
+   "expected": null
+  },
+  {
+   "input": "https://a‌b.jp",
+   "expected": null
+  },
+  {
+   "input": "https://‍a.jp",
+   "expected": null
+  },
+  {
+   "input": "https://a‍.jp",
+   "expected": null
+  },
+  {
+   "input": "https://👨‍👩.jp",
+   "expected": null
+  },
+  {
+   "input": "https://क्‍ष.example",
+   "expected": "https://xn--11b2ezcw70k.example"
+  },
+  {
+   "input": "https://क्‌ष.example",
+   "expected": "https://xn--11b2ezcs70k.example"
+  },
+  {
+   "input": "https://क्‍‍ष.example",
+   "expected": null
+  },
+  {
+   "input": "https://نامه‌ای.com",
+   "expected": "https://xn--mgba3gch31f060k.com"
+  },
+  {
+   "input": "https://ا‌ب.com",
+   "expected": null
+  },
+  {
+   "input": "https://a‎b.jp",
+   "expected": null
+  },
+  {
+   "input": "https://ab.jp",
+   "expected": null
+  },
+  {
+   "input": "https://straße.example",
+   "expected": "https://xn--strae-oqa.example"
+  },
+  {
+   "input": "https://ας.example",
+   "expected": "https://xn--mxa8a.example"
+  },
+  {
+   "input": "https://ΑΣ.example",
+   "expected": "https://xn--mxa0b.example"
+  },
+  {
+   "input": "https://ݐ‌ب.jp",
+   "expected": "https://xn--ngb50dv98c.jp"
+  },
+  {
+   "input": "https://ب‌ݐ.jp",
+   "expected": "https://xn--ngb60du98c.jp"
+  },
+  {
+   "input": "https://ܒ‌ܒ.jp",
+   "expected": "https://xn--cnba592q.jp"
+  },
+  {
+   "input": "https://ܐ‌ܒ.jp",
+   "expected": null
+  },
+  {
+   "input": "https://ݛ‌ب.jp",
+   "expected": null
+  },
+  {
+   "input": "https://بَ‌َب.jp",
+   "expected": "https://xn--ngba7ia3604a.jp"
+  },
+  {
+   "input": "https://ب‍ب.jp",
+   "expected": null
+  },
+  {
+   "input": "https://́a.jp",
+   "expected": null
+  },
+  {
+   "input": "https://ःa.jp",
+   "expected": null
+  },
+  {
+   "input": "https://⃝a.jp",
+   "expected": null
+  },
+  {
+   "input": "https://x.ָא.jp",
+   "expected": null
+  },
+  {
+   "input": "https://­́a.jp",
+   "expected": null
+  },
+  {
+   "input": "https://áb.jp",
+   "expected": "https://xn--b-tfa.jp"
+  },
+  {
+   "input": "https://aא.jp",
+   "expected": null
+  },
+  {
+   "input": "https://אa.jp",
+   "expected": null
+  },
+  {
+   "input": "https://אב.jp",
+   "expected": "https://xn--4dbc.jp"
+  },
+  {
+   "input": "https://אבָ.jp",
+   "expected": "https://xn--gdb1cd.jp"
+  },
+  {
+   "input": "https://אב1.jp",
+   "expected": "https://xn--1-zhcd.jp"
+  },
+  {
+   "input": "https://1אב.jp",
+   "expected": null
+  },
+  {
+   "input": "https://ب١.jp",
+   "expected": "https://xn--ngb8i.jp"
+  },
+  {
+   "input": "https://ب١1.jp",
+   "expected": null
+  },
+  {
+   "input": "https://پاکستان.پاکستان",
+   "expected": "https://xn--mgbai9azgqp6j.xn--mgbai9azgqp6j"
+  },
+  {
+   "input": "https://a1.אב.jp",
+   "expected": "https://a1.xn--4dbc.jp"
+  },
+  {
+   "input": "https://1a.אב.jp",
+   "expected": null
+  },
+  {
+   "input": "https://1a.é.jp",
+   "expected": "https://1a.xn--9ca.jp"
+  },
+  {
+   "input": "https://xn--a-0hc.jp",
+   "expected": "https://xn--a-0hc.jp"
+  },
+  {
+   "input": "https://é.xn--bcher-kva.jp",
+   "expected": "https://xn--9ca.xn--bcher-kva.jp"
+  },
+  {
+   "input": "https://é.xn--a-0hc.jp",
+   "expected": null
+  },
+  {
+   "input": "https://é.xn--a-wbb.jp",
+   "expected": null
+  },
+  {
+   "input": "https://1é.xn--4dbc.jp",
+   "expected": null
+  },
+  {
+   "input": "https://é.xn--r6j.jp",
+   "expected": null
   }
  ],
  "policies": [

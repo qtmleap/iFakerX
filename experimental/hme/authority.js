@@ -4,7 +4,13 @@ import { resolvePolicy } from '../../extension/site-settings.js';
 export function createHmeAuthority({ browserApi, readPreferences, readPolicy, profile = PROFILE }) {
   const documents = new Map();
   const urlOf = value => { const url = new URL(value); url.hash = ''; return url.href; };
-  function invalidateDocument(context) { if (context) { context.live = false; if (documents.get(context.tabId) === context) documents.delete(context.tabId); } }
+  // Closing the port settles the page's pending request at once instead of leaving it to time out.
+  function invalidateDocument(context) {
+    if (!context?.live) return;
+    context.live = false;
+    if (documents.get(context.tabId) === context) documents.delete(context.tabId);
+    try { context.port.disconnect(); } catch {}
+  }
   function bindDocument(port) {
     const sender = port?.sender;
     if (port?.name !== 'ifakerx-hme-v1' || sender?.id !== browserApi.runtime.id || sender.frameId !== 0 || !Number.isInteger(sender.tab?.id) ||
@@ -13,7 +19,7 @@ export function createHmeAuthority({ browserApi, readPreferences, readPolicy, pr
       const origin = normalizeSiteOrigin(sender.url, profile);
       const previous = documents.get(sender.tab.id);
       invalidateDocument(previous);
-      const context = { port, tabId: sender.tab.id, origin, url: urlOf(sender.url), documentId: sender.documentId ?? null, documentEpoch: crypto.randomUUID(), live: true, profileId: null };
+      const context = { port, tabId: sender.tab.id, origin, url: urlOf(sender.url), href: new URL(sender.url).href, documentId: sender.documentId ?? null, documentEpoch: crypto.randomUUID(), live: true, profileId: null };
       documents.set(context.tabId, context);
       port.onDisconnect?.addListener(() => invalidateDocument(context));
       return context;
@@ -44,6 +50,18 @@ export function createHmeAuthority({ browserApi, readPreferences, readPolicy, pr
       return { ok: true, profileId: context.profileId, preferences: preferences.preferences, policy, nativeRevision: stored.nativeRevision, documentEpoch: context.documentEpoch, tab: latest };
     } catch { return denied('authorization-unavailable'); }
   }
-  function tabChanged(tabId, change) { if (change?.url || change?.status === 'loading') invalidateDocument(documents.get(tabId)); }
+  function tabChanged(tabId, change) {
+    const context = documents.get(tabId);
+    if (!context) return;
+    if (typeof change?.url === 'string') {
+      // A fragment change keeps the same document, even when a loading status accompanies it.
+      // Loading the very URL already shown is a reload, so the last full URL is tracked beside the fragment-free one.
+      try {
+        const href = new URL(change.url).href;
+        if (urlOf(href) === context.url && (href !== context.href || change.status !== 'loading')) { context.href = href; return; }
+      } catch {}
+      invalidateDocument(context);
+    } else if (change?.status === 'loading') invalidateDocument(context);
+  }
   return { bindDocument, authorize, invalidateDocument, tabChanged, tabRemoved: tabId => invalidateDocument(documents.get(tabId)) };
 }

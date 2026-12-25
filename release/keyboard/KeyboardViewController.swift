@@ -10,7 +10,7 @@ final class KeyboardViewController: UIInputViewController {
     private let status = UILabel()
     private var dataset: ProfileDataset?
     private var profile: GeneratedProfile?
-    private var displayedAlias: AliasSelection?
+    private var alias = KeyboardAliasPresenter { KeyboardEnvironment.aliasStore }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -82,9 +82,7 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     override func textDidChange(_ textInput: UITextInput?) {
-        if let displayedAlias, KeyboardEnvironment.aliasStore.confirmedAddress(for: displayedAlias) == nil {
-            invalidateAlias()
-        }
+        if alias.invalidateIfStale() { showInvalidatedAlias() }
     }
 
     private func configure(_ button: UIButton, title: String, value: String?) {
@@ -100,15 +98,14 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func refreshAlias() {
-        displayedAlias = KeyboardEnvironment.aliasStore.readSelection()
-        configure(emailButton, title: localized("keyboard.email"), value: displayedAlias?.address)
-        status.text = localized(profile == nil ? "keyboard.status.noData" : displayedAlias == nil ? "keyboard.status.noEmail" : "keyboard.status.ready")
-        status.accessibilityValue = "fullAccess=" + String(hasFullAccess) + ";alias=" + String(displayedAlias != nil)
+        alias.refresh()
+        configure(emailButton, title: localized("keyboard.email"), value: alias.displayed?.address)
+        status.text = localized(profile == nil ? "keyboard.status.noData" : alias.displayed == nil ? "keyboard.status.noEmail" : "keyboard.status.ready")
+        status.accessibilityValue = "fullAccess=" + String(hasFullAccess) + ";alias=" + String(alias.displayed != nil)
         nextButton.isHidden = !needsInputModeSwitchKey
     }
 
-    private func invalidateAlias() {
-        displayedAlias = nil
+    private func showInvalidatedAlias() {
         configure(emailButton, title: localized("keyboard.email"), value: nil)
         status.text = localized("keyboard.status.changed")
         status.accessibilityValue = "fullAccess=" + String(hasFullAccess) + ";alias=false"
@@ -132,9 +129,8 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     @objc private func insertEmail() {
-        guard let displayedAlias,
-              let value = KeyboardEnvironment.aliasStore.confirmedAddress(for: displayedAlias) else {
-            invalidateAlias()
+        guard let value = alias.addressToInsert() else {
+            showInvalidatedAlias()
             return
         }
         textDocumentProxy.insertText(value)

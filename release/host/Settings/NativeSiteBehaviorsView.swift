@@ -87,6 +87,7 @@ private struct NativeSiteEditor: View {
                 } footer: {
                     Text(HostStrings.text("origin-help")).font(.footnote).foregroundStyle(.secondary)
                 }
+                NativeInputNotice(model: model)
                 Section {
                     Picker(HostStrings.text("trigger"), selection: $site.trigger) {
                         if !NativeSettingsModel.selectableTriggers.contains(site.trigger) {
@@ -117,6 +118,7 @@ private struct NativeSiteEditor: View {
                 NativePasswordPolicySection(policy: $passwordPolicy, prefix: "site")
                 NativePolicyNotice(model: model)
             }
+            .onAppear { model.clearInputError() }
             .navigationTitle(HostStrings.text(selection.originalOrigin == nil ? "add-site-behavior" : "edit-site-behavior"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

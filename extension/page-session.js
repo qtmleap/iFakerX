@@ -1,6 +1,8 @@
 const PROTOCOL = 4;
 const PORT_NAME = 'ifakerx-page-v4';
 const REQUEST_TIMEOUT_MS = 10000;
+// Kept below MAX_IN_FLIGHT in background.js so repeated cancellation never looks like a flood.
+const MAX_WIRE_IN_FLIGHT = 3;
 
 const hasExactKeys = (message, keys) => !!message && typeof message === 'object' && !Array.isArray(message) &&
   Object.keys(message).length === keys.length && keys.every(key => Object.hasOwn(message, key));
@@ -11,6 +13,12 @@ export function createPageSession({ browserApi, location, onInvalidate = () => {
   let nextId = 0;
   let tail = Promise.resolve();
   const pending = new Map();
+  const unanswered = new Set();
+  const slotWaiters = [];
+
+  function wakeWaiters() {
+    for (const wake of slotWaiters.splice(0)) wake();
+  }
 
   function shutdown(stopId) {
     if (stopped) return;
@@ -19,6 +27,8 @@ export function createPageSession({ browserApi, location, onInvalidate = () => {
       resolve({ ok: false, reason: 'session-closed' });
     }
     pending.clear();
+    unanswered.clear();
+    wakeWaiters();
     if (port) {
       port.onMessage.removeListener(onMessage);
       port.onDisconnect.removeListener(close);
@@ -44,6 +54,7 @@ export function createPageSession({ browserApi, location, onInvalidate = () => {
       return;
     }
     if (message.type !== 'response') { shutdown(); return; }
+    if (unanswered.delete(message.requestId)) wakeWaiters();
     const operation = pending.get(message.requestId);
     if (!operation) return;
     if (message.ok === true && operation.type === 'authorize' && (message.origin !== location.origin ||
@@ -75,15 +86,28 @@ export function createPageSession({ browserApi, location, onInvalidate = () => {
       signal?.removeEventListener('abort', abort);
       resolveRequest(response);
     }
-    function abort() { finish({ ok: false, reason: 'cancelled' }); }
+    function abort() {
+      finish({ ok: false, reason: 'cancelled' });
+      wakeWaiters();
+    }
+    function restartTimer() {
+      if (timer !== null) clearTimeout(timer);
+      timer = setTimeout(close, REQUEST_TIMEOUT_MS);
+    }
     signal?.addEventListener('abort', abort, { once: true });
-    const dispatched = tail.then(() => {
+    const dispatched = tail.then(async () => {
       if (finished) return;
       if (signal?.aborted) { abort(); return; }
+      while (!finished && !stopped && unanswered.size >= MAX_WIRE_IN_FLIGHT) {
+        if (timer === null) restartTimer();
+        await new Promise(resolve => { slotWaiters.push(resolve); });
+      }
+      if (finished) return;
       if (stopped || !port) { finish({ ok: false, reason: 'session-unavailable' }); return; }
       requestId = ++nextId;
-      timer = setTimeout(close, REQUEST_TIMEOUT_MS);
+      restartTimer();
       pending.set(requestId, { resolve: finish, type });
+      unanswered.add(requestId);
       try { port.postMessage({ protocol: PROTOCOL, type, requestId, ...(operation ? { operation } : {}) }); }
       catch { close(); }
       return request;

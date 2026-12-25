@@ -18,3 +18,9 @@
 "hme-no-addresses" = "No address selected";
 "hme-catalog-error" = "Addresses are unavailable.";
 "hme-invalid-address" = "Choose an @icloud.com address using Hide My Email.";
+"hme-avoid-personal-email" = "Do not choose your personal Apple Account email.";
+"hme-candidate-warning" = "Make sure this is a Hide My Email address, not your personal Apple Account email. It is used across supported sites except excluded sites.";
+"hme-choose-again" = "Choose again";
+"hme-confirm-title" = "Use this address for sign-ups?";
+"hme-confirm-message" = "If this is your personal Apple Account email, cancel and choose again.";
+"hme-confirm-use" = "Use this address";

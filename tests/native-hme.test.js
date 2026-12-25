@@ -10,7 +10,7 @@ test('native HME persists independent settings and one-shot journal across proce
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ifakerx-hme-native-'));
   try {
     fs.copyFileSync(new URL('../scripts/test-native-hme.swift', import.meta.url), path.join(directory, 'main.swift'));
-    const sources = [...hostSourceFiles('policy'), ...['HmeStore.swift', 'HmeBridge.swift', 'HmeSettingsView.swift'].map(file => new URL(`../experimental/hme/native/${file}`, import.meta.url).pathname)];
+    const sources = [...hostSourceFiles('policy'), ...['HmeStore.swift', 'HmeBridge.swift', 'HmeSetupState.swift', 'HmeSettingsView.swift'].map(file => new URL(`../experimental/hme/native/${file}`, import.meta.url).pathname)];
     const binary = path.join(directory, 'tests');
     const compile = spawnSync('xcrun', ['swiftc', ...sources, path.join(directory, 'main.swift'), '-o', binary], { encoding: 'utf8', timeout: 45000 });
     assert.equal(compile.status, 0, compile.stderr);

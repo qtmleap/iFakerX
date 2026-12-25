@@ -7,6 +7,7 @@ import zlib from 'node:zlib';
 import { pathToFileURL } from 'node:url';
 import { PRODUCT_FILES } from '../../scripts/release/preflight.mjs';
 import { writeFakeHostSources } from './native-sources.js';
+import { PHONE_DATA_TTL_DAYS } from '../../extension/phone.js';
 
 export const release = await import('../../scripts/release/release.mjs').catch(() => ({}));
 export const repository = path.resolve(import.meta.dirname, '../..');
@@ -67,13 +68,28 @@ export async function write(filename, bytes) {
   await fs.writeFile(filename, bytes);
 }
 
+// Re-date the bundled phone snapshot so unrelated release tests never depend on the calendar.
+async function writeCurrentPhoneData(root) {
+  const source = await fs.readFile(path.join(repository, 'extension/phone-data.js'), 'utf8');
+  const payload = JSON.parse(JSON.parse(source.slice('export const PHONE_DATA = '.length, -2)).payload);
+  payload.asOf = new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 10);
+  payload.expiresAt = new Date(Date.parse(`${payload.asOf}T00:00:00+09:00`) + PHONE_DATA_TTL_DAYS * 86_400_000).toISOString();
+  const encoded = JSON.stringify(payload);
+  const module = `export const PHONE_DATA = ${JSON.stringify({ payload: encoded, sha256: crypto.createHash('sha256').update(encoded).digest('hex') })};\n`;
+  await write(path.join(root, 'extension/phone-data.js'), module);
+  const metadata = JSON.parse(await fs.readFile(path.join(repository, 'data/phones/metadata.json'), 'utf8'));
+  await write(path.join(root, 'data/phones/metadata.json'), JSON.stringify({ ...metadata, asOf: payload.asOf, expiresAt: payload.expiresAt,
+    counts: { ...metadata.counts, unassignedPrefixes: payload.prefixes.length }, sources: payload.sources,
+    output: { sha256: crypto.createHash('sha256').update(module).digest('hex'), bytes: Buffer.byteLength(module) } }));
+}
+
 export async function fixture(context) {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ifakerx-release-'));
+  const root = await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()), 'ifakerx-release-'));
   context.after(() => fs.rm(root, { recursive: true, force: true }));
   await write(path.join(root, 'package.json'), '{"type":"module"}');
   for (const filename of [...productFiles, 'build.js', 'content.js']) await write(path.join(root, 'extension', filename), await fs.readFile(path.join(repository, 'extension', filename)));
   await write(path.join(root, 'data/names/metadata.json'), await fs.readFile(path.join(repository, 'data/names/metadata.json')));
-  await write(path.join(root, 'data/phones/metadata.json'), await fs.readFile(path.join(repository, 'data/phones/metadata.json')));
+  await writeCurrentPhoneData(root);
   const fixtureImport = nextImport();
   const builder = await import(`${pathToFileURL(path.join(root, 'extension/build.js')).href}?fixture=${fixtureImport}`);
   await write(path.join(root, 'extension/content.js'), builder.buildContentScript());

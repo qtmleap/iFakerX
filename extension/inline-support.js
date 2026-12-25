@@ -4,21 +4,11 @@ export const INLINE_ADDRESS_ROLES = ['postal', 'prefecture', 'city', 'town'];
 export const INLINE_VALUE_KEYS = { postal: 'postalCode', prefecture: 'prefecture', city: 'city', town: 'town' };
 export const INLINE_CANDIDATE_KEYS = ['family', 'given', 'fullName', 'familyKana', 'givenKana', 'fullKana', 'username', 'password', 'birthday'];
 
-export function inlineDescription(element) {
-  const labels = [...(element.labels || [])].map((label) => label.textContent);
-  const aria = element.getAttribute('aria-label');
-  if (aria) labels.push(aria);
-  const labelledBy = element.getAttribute('aria-labelledby');
-  if (labelledBy) for (const identifier of labelledBy.split(/\s+/)) {
-    const label = element.ownerDocument.getElementById(identifier);
-    if (label) labels.push(label.textContent);
-  }
-  const placeholder = element.getAttribute('placeholder');
-  if (placeholder) labels.push(placeholder);
-  const identifier = element.id ? `#${element.id}` : '';
-  const name = element.getAttribute('name') ? `[name=${element.getAttribute('name')}]` : '';
-  return { target: `${element.localName}${identifier}${name}`.slice(0, 80),
-    label: (labels.map((value) => String(value).trim()).find(Boolean) || '').slice(0, 40) };
+const CONFIRM_MESSAGES = Object.freeze({ en: 'Fill with dummy data?', ja: 'ダミーデータを入力しますか？' });
+
+export function confirmMessageFor(language) {
+  const primary = typeof language === 'string' ? language.trim().toLowerCase().split(/[-_]/)[0] : '';
+  return Object.hasOwn(CONFIRM_MESSAGES, primary) ? CONFIRM_MESSAGES[primary] : CONFIRM_MESSAGES.en;
 }
 
 export function inlinePolicyKey(value) {

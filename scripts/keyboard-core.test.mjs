@@ -127,6 +127,7 @@ const swiftSources = [
     .map(name => path.join(root, 'tests/native-keyboard', name)),
   path.join(keyboard, 'ProfileDataset.swift'),
   path.join(keyboard, 'AliasSelection.swift'),
+  path.join(keyboard, 'KeyboardAliasPresenter.swift'),
   path.join(root, 'release/host/Policy/NativeOrigin.swift'),
   path.join(root, 'release/host/Policy/NativePolicyCore.swift'),
   path.join(root, 'experimental/hme/native/HmeStore.swift'),
@@ -143,7 +144,7 @@ test('Swift reader/dataset contract against the real NativeHmeStore writer', { s
 });
 
 const read = relative => fs.readFileSync(path.join(keyboard, relative), 'utf8');
-const swiftFiles = ['ProfileDataset', 'AliasSelection', 'KeyboardEnvironment', 'KeyboardViewController'].map(name => `${name}.swift`);
+const swiftFiles = ['ProfileDataset', 'AliasSelection', 'KeyboardAliasPresenter', 'KeyboardEnvironment', 'KeyboardViewController'].map(name => `${name}.swift`);
 
 test('source guards: no network, clipboard, document context or writer', () => {
   const forbidden = /URLSession|NWConnection|NWPath|CFNetwork|WKWebView|UIPasteboard|documentContext|NativeHmeStore|HmeSystemIO|HmeFileIO|createFile|FileHandle\(forWriting|O_WRONLY|O_RDWR|O_CREAT|O_TRUNC|\.write\(|rename\(|unlink|ftruncate|setEnabled|addAndSelect|NSLog|print\(|os_log|Logger|@available\(iOS 1[7-9]|#available\(iOS 1[7-9]/;
@@ -152,6 +153,7 @@ test('source guards: no network, clipboard, document context or writer', () => {
     assert.doesNotMatch(text, forbidden, file);
     assert.ok(text.split('\n').length < 400, file);
   }
+  assert.doesNotMatch(read('KeyboardAliasPresenter.swift'), /UIKit|KeyboardEnvironment/);
   assert.match(read('AliasSelection.swift'), /O_NOFOLLOW/);
   assert.match(read('AliasSelection.swift'), /LOCK_SH \| LOCK_NB/);
 });

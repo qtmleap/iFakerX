@@ -67,7 +67,7 @@ for name in ["index.json", "names.json"] { try manager.copyItem(at: dataDirector
 require((try? ProfileDataset(directory: brokenData))?.containsAddress(hokkaido.completeAddress) != true, "Missing shard cannot validate")
 let traversal = isolated()
 try manager.copyItem(at: dataDirectory.appendingPathComponent("names.json"), to: traversal.appendingPathComponent("names.json"))
-try Data(#"{"files":[{"path":"../x.json","prefecture":"A"}]}"#.utf8).write(to: traversal.appendingPathComponent("index.json"))
+try Data(#"{"files":[{"path":"../x.json","prefecture":"A","count":1}]}"#.utf8).write(to: traversal.appendingPathComponent("index.json"))
 require((try? ProfileDataset(directory: traversal)) == nil, "Unsafe shard path rejected")
 
 let (directory, writer) = seeded()
@@ -174,6 +174,9 @@ do {
     _ = reader(directory).readSelection()
     _ = try writer.addAndSelect("later@icloud.com")
 }
+
+runPresenterChecks()
+runDatasetChecks()
 
 for url in cleanup { try? manager.removeItem(at: url) }
 print("keyboard contract ok")

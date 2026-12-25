@@ -106,7 +106,7 @@ test(`selected page startup and asynchronous guard: ${scenario}`, async () => {
     inspectRegistration: () => ({ ok: true, form: window.document.querySelector('form'), formEvidenceKey: 'stable' }) });
   const captured = controller.captureRegistration();
   window.document.querySelector('[autocomplete=name]').value = 'Test';
-  controller.notifyStandardFill(captured, { ok: true, filled: ['name'] });
+  controller.notifyStandardFill(captured, { ok: true, filled: ['name'] }, { source: 'automatic' });
   await port.onMessage.emit({ protocol: 1, type: 'response', requestId: requests[0].requestId, ok: true, documentEpoch: 'epoch', revision, policyRevision, catalogRevision });
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(requests.at(-1).type, 'selected-fill');
@@ -135,5 +135,108 @@ test('legacy issuance commands are rejected by the selected-only runtime', async
     await current.request('eligibility');
     await current.request(type);
     assert.equal(current.port.disconnected, true);
+  }
+});
+
+async function pageFixture({ email = '' } = {}) {
+  const { installHmePage } = await import('../experimental/hme/selected-page.js');
+  const dom = new JSDOM('<form><input type=email><input autocomplete=name></form>', { url: 'https://one.example.org/register', pretendToBeVisual: true });
+  const { window } = dom, { document } = window;
+  window.HTMLElement.prototype.getClientRects = () => [{ width: 100, height: 20 }];
+  document.querySelector('[type=email]').value = email;
+  const listeners = [];
+  const add = document.addEventListener.bind(document), remove = document.removeEventListener.bind(document);
+  document.addEventListener = (type, listener, capture) => { listeners.push([type, listener]); add(type, listener, capture); };
+  document.removeEventListener = (type, listener, capture) => {
+    const index = listeners.findIndex(entry => entry[0] === type && entry[1] === listener);
+    if (index >= 0) listeners.splice(index, 1);
+    remove(type, listener, capture);
+  };
+  const requests = [];
+  const port = { onMessage: event(), onDisconnect: event(), disconnect: () => {}, postMessage: message => { requests.push(message); } };
+  let registrationOk = true;
+  const controller = installHmePage({ document, browserApi: { runtime: { connect: () => port } },
+    inspectRegistration: () => registrationOk ? { ok: true, form: document.querySelector('form'), formEvidenceKey: 'stable' } : { ok: false } });
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  return { document, controller, requests, settle, rejectRegistration: () => { registrationOk = false; },
+    editListeners: () => listeners.filter(([type]) => ['input', 'change'].includes(type)).length,
+    reply: async fields => { await port.onMessage.emit({ protocol: 1, type: 'response', requestId: requests.at(-1).requestId, ...fields }); await settle(); },
+    fill: (source = 'automatic') => {
+      const captured = controller.captureRegistration();
+      document.querySelector('[autocomplete=name]').value = 'Test';
+      controller.notifyStandardFill(captured, { ok: true, filled: ['name'] }, { source });
+    },
+    close: () => { controller.destroy(); window.close(); } };
+}
+const eligible = { ok: true, documentEpoch: 'epoch', revision, policyRevision, catalogRevision };
+const refused = { ok: false, reason: 'selected-address-unavailable' };
+
+for (const scenario of ['success', 'refused', 'scan-failure', 'ineligible', 'after-ineligible']) {
+  test(`registration witness and listeners are released: ${scenario}`, async () => {
+    const run = await pageFixture();
+    try {
+      if (scenario === 'after-ineligible') await run.reply(refused);
+      run.fill();
+      if (scenario === 'after-ineligible') { await run.settle(); assert.equal(run.editListeners(), 0); return; }
+      assert.equal(run.editListeners(), 2);
+      if (scenario === 'scan-failure') run.rejectRegistration();
+      await run.reply(scenario === 'ineligible' ? refused : eligible);
+      if (['success', 'refused'].includes(scenario)) {
+        assert.equal(run.requests.at(-1).type, 'selected-fill');
+        await run.reply(scenario === 'success' ? { ...eligible, alias } : refused);
+      } else assert.equal(run.requests.length, 1);
+      assert.equal(run.editListeners(), 0);
+      assert.equal(run.document.querySelector('[type=email]').value, scenario === 'success' ? alias : '');
+    } finally { run.close(); }
+  });
+}
+
+test('confirmation wording is resolved only for a fillable email and binds the later fill', async () => {
+  const ask = (run, options) => run.controller.prepareConfirm({ language: 'en', defaultMessage: 'default', ...options });
+  const occupied = await pageFixture({ email: 'user@example.org' });
+  try { assert.equal(await ask(occupied), 'default'); } finally { occupied.close(); }
+  for (const [reply, disclosed] of [[eligible, true], [refused, false]]) {
+    const run = await pageFixture();
+    try {
+      const asked = ask(run);
+      await run.reply(reply);
+      const message = await asked;
+      assert.equal(message !== 'default', disclosed);
+      assert.equal(message.includes(alias), false);
+      run.fill('confirmed');
+      await run.settle();
+      assert.equal(run.requests.some(request => request.type === 'selected-fill'), disclosed);
+    } finally { run.close(); }
+  }
+});
+
+test('aborted or skipped disclosure suppresses late eligibility', async () => {
+  const run = await pageFixture();
+  try {
+    const cancellation = new AbortController();
+    const asked = run.controller.prepareConfirm({ language: 'en', defaultMessage: 'default', signal: cancellation.signal });
+    cancellation.abort();
+    assert.equal(await asked, 'default');
+    run.fill('confirmed');
+    await run.reply(eligible);
+    assert.equal(run.requests.length, 1);
+    assert.equal(run.editListeners(), 0);
+    assert.equal(run.document.querySelector('[type=email]').value, '');
+  } finally { run.close(); }
+});
+
+test('manual and unspecified fills never authorize the anonymous email, even after a disclosure', async () => {
+  for (const source of ['manual', null, 'other']) {
+    const run = await pageFixture();
+    try {
+      const asked = run.controller.prepareConfirm({ language: 'en', defaultMessage: 'default' });
+      await run.reply(eligible);
+      assert.notEqual(await asked, 'default');
+      run.fill(source);
+      await run.settle();
+      assert.deepEqual(run.requests.map(request => request.type), ['eligibility']);
+      assert.equal(run.editListeners(), 0);
+      assert.equal(run.document.querySelector('[type=email]').value, '');
+    } finally { run.close(); }
   }
 });

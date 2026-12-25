@@ -20,6 +20,7 @@ INDEX_URL = "https://www.soumu.go.jp/main_sosiki/joho_tsusin/top/tel_number/numb
 NAMESPACE = {"m": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
 JAPAN = ZoneInfo("Asia/Tokyo")
 MAX_BYTES = 2_000_000
+TTL_DAYS = 90
 
 
 def normalize(value):
@@ -151,7 +152,7 @@ def parse_workbook(content):
     return {"prefixes": prefixes, "assigned": assigned, "tableAsOf": dates.pop().isoformat()}
 
 
-def make_payload(index_bytes, workbook_bytes, now=None):
+def make_payload(index_bytes, workbook_bytes, now=None, allow_expired=False):
     index = parse_index(index_bytes)
     table = parse_workbook(workbook_bytes)
     as_of = date.fromisoformat(index["asOf"])
@@ -159,9 +160,9 @@ def make_payload(index_bytes, workbook_bytes, now=None):
     if table_date > as_of or (table_date < as_of and not index["unchangedDatesRetained"]):
         raise ValueError("Workbook date is not confirmed by the index")
     start = datetime.combine(as_of, datetime.min.time(), JAPAN)
-    deadline = start + timedelta(days=31)
+    deadline = start + timedelta(days=TTL_DAYS)
     current = now or datetime.now(timezone.utc)
-    if current.tzinfo is None or current < start or current >= deadline:
+    if current.tzinfo is None or current < start or (not allow_expired and current >= deadline):
         raise ValueError("Allocation data is expired or from the future")
     return {
         "version": 1,
@@ -189,10 +190,10 @@ def atomic_write(filename, content):
         Path(temporary).unlink(missing_ok=True)
 
 
-def prepare(root, now=None, check=False):
+def prepare(root, now=None, check=False, allow_expired=False):
     index_bytes = (root / "data/phones/source/index.html").read_bytes()
     workbook_bytes = (root / "data/phones/source/070.xlsx").read_bytes()
-    payload = make_payload(index_bytes, workbook_bytes, now)
+    payload = make_payload(index_bytes, workbook_bytes, now, allow_expired)
     receipt = json.loads((root / "data/phones/source/receipt.json").read_bytes())
     if receipt != {"version": 1, "sources": payload["sources"]}:
         raise ValueError("Source receipt does not match the complete snapshot")
@@ -209,7 +210,7 @@ def prepare(root, now=None, check=False):
         "output": {"sha256": hashlib.sha256(output).hexdigest(), "bytes": len(output)},
         "sources": payload["sources"],
         "processing": "Complete 900-cell grid; only explicitly present blank allocation cells. Missing cells, formulas and merged cells are rejected. Index date covers unchanged workbook dates per MIC notice. Compiled by iFakerX.",
-        "limitations": ["Unassigned at the official reference date, not permanently reserved fictional numbers.", "No SMS, calls or allocation checks against subscribers. Data expires 31 days after the index reference date."],
+        "limitations": ["Unassigned at the official reference date, not permanently reserved fictional numbers.", "No SMS, calls or allocation checks against subscribers. Data expires " + str(TTL_DAYS) + " days after the index reference date."],
     }
     outputs = {root / "extension/phone-data.js": output, root / "data/phones/metadata.json": (json.dumps(metadata, ensure_ascii=False, indent=2) + "\n").encode()}
     for filename, content in outputs.items():
@@ -248,7 +249,10 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--refresh", action="store_true")
     mode.add_argument("--check", action="store_true")
+    parser.add_argument("--allow-expired", action="store_true", help="with --check only: verify reproducibility without the freshness limit")
     arguments = parser.parse_args()
+    if arguments.allow_expired and not arguments.check:
+        parser.error("--allow-expired is only valid with --check")
     root = arguments.root.resolve()
     if arguments.refresh:
         index_bytes = download(INDEX_URL)
@@ -261,7 +265,7 @@ def main():
         atomic_write(root / "data/phones/source/070.xlsx", workbook_bytes)
         receipt = json.dumps({"version": 1, "sources": payload["sources"]}, indent=2) + "\n"
         atomic_write(root / "data/phones/source/receipt.json", receipt.encode())
-    metadata = prepare(root, check=arguments.check)
+    metadata = prepare(root, check=arguments.check, allow_expired=arguments.allow_expired)
     print(json.dumps({"asOf": metadata["asOf"], "expiresAt": metadata["expiresAt"], "unassignedPrefixes": metadata["counts"]["unassignedPrefixes"]}))
 
 
