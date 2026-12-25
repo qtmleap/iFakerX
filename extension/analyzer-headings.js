@@ -18,8 +18,9 @@ const REGISTRATION = new RegExp(`^(?:(?:(?:(?:新規|無料)*(?:会員|メンバ
 const NO_ACCOUNT = new RegExp('^(?:(?:account|member|user) )?(?:sign[ -]?up|register|registration) (?:(?:guide(?:lines?)?|terms|polic(?:y|ies)|rules|faqs?|help|instructions|requirements|benefits|fees?)|' +
   '(?:(?:now|today|here|online|for|an?|the|this|our|your|my|new|free|upcoming|next) )*(?:(?!(?:with|and|or|by|in|to)\\b)\\w+ )?(?:newsletters?|webinars?|events?|conferences?|workshops?|seminars?|sessions?|class(?:es)?|courses?|tournaments?|competitions?|contests?|giveaways?|' +
   'products?|devices?|appliances?|warrant(?:y|ies)|domains?|vehicles?|purchases?|pets?|interest))\\b');
-// The name of a place for children, whose possessive is nobody's, unless what follows is data about them.
-export const PLACE = "children['’]s (?:hospital|museum|clinic|cent(?:er|re)|theat(?:er|re)|library|place(?! of)|foundation|charity)s?\\b(?! (?:info|address|(?:record|number|id|name|account|profile|detail)s?\\b))";
+// The name of a place for children, whose possessive is nobody's, unless it is that of the user's children or what follows is data about them.
+export const PLACE = "(?<!\\b(?:your|my) )children['’]s (?:hospital|museum|clinic|cent(?:er|re)|theat(?:er|re)|library|place(?! of)|foundation|charity)s?\\b" +
+  '(?! (?:\\w[\\w-]* )?(?:(?:record|number|id|name|account|profile|detail|phone|contact|e-?mail|date|log[ -]?in|password)s?|(?:address|info|birth)\\w*)\\b)';
 // Titles that do not keep the fields for the registrant: they name whose data they register.
 const REGISTERS_OTHER = new RegExp('^(?:(?:\\w+ )?regist(?:er|ration)\\b[^(\\-–—]*\\b|(?:(?:\\w+ )?sign[ -]?up(?: for)?|create (?:(?:an?|your|my|new|free) )*account for) (?:(?:an?|the|your|my|new|another) )*)' +
   `(?:shipping|billing|delivery|recipient|address|guardian|parent|(?!${PLACE})child(?:ren)?\\b|spouse|emergency)(?! portal)`);
@@ -37,6 +38,15 @@ const NO_CALL = new RegExp('\\b(?:with|via) (?:(?:your|an?|my) )?(?:google|apple
 export const normalized = (text) => String(text || '').normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
 // Japanese words of a name in several parts, without the spaces between them.
 export const joined = (text) => normalized(text).replace(/([ぁ-ヿ一-鿿]) (?=[ぁ-ヿ一-鿿])/g, '$1');
+// A note behind the first words of a caption, in brackets or after a mark.
+export const NOTE = /(?!^)(?:[([【]([^)\]】]*)[)\]】]?|※(.*))/g;
+// A note about later, about what cannot be done or about what the data serves asks for nothing. One about a change elsewhere neither, unless it
+// offers that on this page. Who forgot something is here to recover it.
+const LATER = /(?:後|あと)(?:から|で)|(?:変更|編集|更新)(?:は?不可|.{0,5}(?:でき|出来)ません)|\blater\b|\bafter (?:sign|regist)|any ?time|\bcan(?:not| not|['’]t) be\b/;
+const SERVES = /[にで](?:使用|使い|利用|必要)[^のな]*$|定期的に|^used\b|\bupdates\b/;
+const ELSEWHERE = /(?:変更|編集|更新|削除|退会)(?:可|.{0,5}(?:でき|出来)|(?:[はが]|(?:の|する|したい)(?:場合|際|方)).*(?:から|合わ?せ|連絡|知らせ))|マイページ(?:から|で)|\bcan be\b|\beditable\b|\b(?:in|from|via) (?:(?:your|the|my) )?(?:\w+ )?(?:account|profile|settings)\b|\bcontact (?:us|support)\b/;
+const HERE = /こちら|ここ|この(?:ページ|画面)|下記|以下(?:の|から)|\b(?:here|below)\b/;
+export const isIdleNote = (note) => SERVES.test(note) || (!/忘れ(?!な|ず)|\bforgot/.test(note) && (LATER.test(note) || (ELSEWHERE.test(note) && !HERE.test(note))));
 export const captionSubject = (text) => normalized(text).replace(CAPTION_PREFIX, '');
 export const registrationText = (text) => REGISTRATION.test(text) && !NO_ACCOUNT.test(text) && !REGISTERS_OTHER.test(text.replace(OWN_OR_OFFERED, ''));
 export const isRegistrationAction = (text) => registrationText(text) || /(?:^|\s|&)sign[ -]?up$|^登録(?:する)?$/.test(text);
@@ -45,7 +55,7 @@ export function isRegistrationCaption(text) {
   return registrationText(subject) || /^create (?:an? |your )?profile/.test(subject);
 }
 // What a heading says as a caption: its text, or the names of it when that has no words.
-export const hasWords = (text) => /[\p{L}\d]/u.test(text);
+const hasWords = (text) => /[\p{L}\d]/u.test(text);
 const captionsOf = (heading) => (hasWords(heading.textContent) ? [heading.textContent] : callTexts(heading)).map(joined);
 export const isStepCaption = (heading) => captionsOf(heading).some((text) => STEP_CAPTION.test(text));
 
@@ -89,6 +99,13 @@ export const fieldsIn = (node) => [...node.querySelectorAll(CONTROLS)].filter(is
 export const headingRank = (heading) => Number(/^\s*(\d+)\s*$/.exec(heading.getAttribute('aria-level'))?.[1]) ||
   Number(/^h([1-6])$/.exec(heading.localName)?.[1] || 2);
 
+// The name or logo of a site, which often tells what it sells: a top heading outside the form that is a link to a page or has no words of its own.
+// It must state an owner.
+const PAGE_LINK = 'a[href]:not([href^="#"])';
+export const isBrand = (heading, form) => headingRank(heading) === 1 && !form.contains(heading) &&
+  (!hasWords(heading.textContent) || !!heading.closest(PAGE_LINK) ||
+    [...heading.querySelectorAll(PAGE_LINK)].some((link) => normalized(link.textContent) === normalized(heading.textContent)));
+
 function topHeadings(headings) {
   const ranks = headings.map(headingRank);
   const top = ranks.reduce((least, rank) => Math.min(least, rank), Infinity);
@@ -127,7 +144,7 @@ export const registers = (heading) => isTitle(heading) && registrationText(capti
 
 export const hasFields = (node, cache) => memo(cache, 'fields', node, () => fieldsIn(node).length > 0);
 // A form that only searches, chooses or switches something, such as a language, or repeats what it knows, takes no data that a heading could be about.
-const isData = (control) => control.localName !== 'select' && !/^(?:checkbox|radio|range|color)$/.test(control.type) && !lockReason(control) && !isSearch(control);
+export const isData = (control) => control.localName !== 'select' && !/^(?:checkbox|radio|range|color)$/.test(control.type) && !lockReason(control) && !isSearch(control);
 export const takesData = (node, cache) => memo(cache, 'data', node, () => fieldsIn(node).some(isData));
 const firstField = (form, cache) => memo(cache, 'first', form, () => fieldsIn(form)[0]);
 // True for a heading before the form, or in it before its first field.
@@ -209,9 +226,13 @@ export function advertises(heading, form, cache) {
 }
 
 // A caption of the registrant's own data divides a registration instead of replacing its title.
-const PART_CAPTION = /^(?:(?:your|account|basic|personal|user|member|contact|log[ -]?in|sign[ -]?in) )+(?:details|info(?:rmation)?|credentials|profile|name|address)$|^(?:お客様|会員|基本|個人|登録|アカウント|ログイン|ご?連絡先)の?(?:情報|プロフィール)(?:の?ご?(?:入力|登録))?$/;
+export const PART_CAPTION = /^(?:(?:your|account|basic|personal|user|member|contact|log[ -]?in|sign[ -]?in) )+(?:details|info(?:rmation)?|credentials|profile|name|address)$|^(?:お客様|会員|基本|個人|登録|ユーザー?|アカウント|ログイン|ご?連絡先)の?(?:情報|プロフィール)(?:の?ご?(?:入力|登録))?$/;
 
-export const isPartCaption = (heading) => captionsOf(heading).some((text) => PART_CAPTION.test(captionSubject(text)));
+// That its fields are required or optional, or may be changed later, makes a caption no other.
+// Only for text whose spaces are collapsed, as it looks for the end of each run of them from every space.
+export const NECESSITY = /[(\[【]?\s*(必須|任意|required|optional)\s*[)\]】]?/g;
+export const isPartCaption = (heading) => captionsOf(heading).some((text) => PART_CAPTION.test(captionSubject(text)
+  .replace(NOTE, (note, inner, behind) => isIdleNote(inner ?? behind) ? '' : note).replace(NECESSITY, '').replace(/[ *※:]+$/, '')));
 
 // The headings that still title the form: a later one of the same or a higher rank starts a part that an earlier one does not cover, unless
 // it only counts the steps, or is a part caption of its rank in the form, its section, or the block of the earlier one.

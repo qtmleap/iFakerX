@@ -1,4 +1,4 @@
-import { PLACE, callTexts, captionSubject, fieldsIn, formHeadings, hasFields, hasWords, headingRank, hiddenReason, ineligibleReason, isPartCaption, isRegistrationCaption,
+import { NECESSITY, PLACE, callTexts, captionSubject, formHeadings, hasFields, headingRank, hiddenReason, ineligibleReason, isBrand, isField, isPartCaption, isRegistrationCaption,
   isStepCaption, joined, labelledNames, legends, normalized, precedes, readPage, takesData } from './analyzer-headings.js';
 export { formHeadings, headingRank, hiddenReason, ineligibleReason };
 
@@ -44,8 +44,6 @@ const HYPHEN = 'ハイフン(?:なし|無し|不要)';
 const FORMAT_NOTE = new RegExp(`^(?:${NEED}[・、,/]?)?(?:全角(カタカナ|カナ|フリガナ|ひらがな|ふりがな|かな|漢字)?|半角(?:英数字?|英字|数字)?(?:[・、,/]?${HYPHEN})?|${HYPHEN})` +
   `(?:で)?(?:入力|のみ)?(?:[・、,/]?${NEED})?$`);
 const SCRIPTS = { カタカナ: '(カナ)', カナ: '(カナ)', フリガナ: '(カナ)', ひらがな: '(ふりがな)', ふりがな: '(ふりがな)', かな: '(ふりがな)', 漢字: '(漢字)' };
-// Only for text whose spaces are collapsed, as it looks for the end of each run of them from every space.
-const NECESSITY = /[(\[【]?\s*(必須|任意|required|optional)\s*[)\]】]?/g;
 export function textKey(text) {
   return String(text || '').normalize('NFKC').toLowerCase().replace(/\s+/g, '')
     .replace(/[(\[【]([^()[\]【】]*)[)\]】]/g, (whole, note) => {
@@ -100,7 +98,7 @@ const OWNED = `\\b${ANYONE}(?:['’]?s)? ${PARTY_NOUN}\\b|\\bemergency[- ]contac
 // Stated ownership, which a registration title does not override: any possessive, or a party that ends it after a delimiter.
 const OWNED_PHRASE = new RegExp(`${OWNED}|\\b${ANYONE}['’]s\\b|[-–—:(/] ?${ANYONE}s?(?: ?(?:and|or|&|/) ?${ANYONE}s?)?[ *]*(?:[()]|$)`);
 // A possessive with what belongs to its owner, which speaks of someone else wherever a registration names it.
-const OWNED_DATA = new RegExp(`\\b${ANYONE}(?:['’]s|s['’]) (?:\\w+ )?(?:${PARTY_NOUN}|accounts?|profiles?|date|birth|login)\\b`);
+const OWNED_DATA = new RegExp(`\\b${ANYONE}(?:['’]s|s['’]) (?:[\\w-]+ )?(?:${PARTY_NOUN}|(?:account|profile|date|birth(?:day)?|(?:log|sign)[ -]?in|user ?name|password)s?)\\b`);
 const REGISTERING = /\b(?:regist(?:er|ration)|sign[ -]?up|enroll?(?:ment)?|create (?:[\w-]+ ){0,3}(?:account|profile))\b/;
 // The name of a place for children, with or without a brand or a city before it, is no owner.
 const PLACES = new RegExp(PLACE, 'g');
@@ -124,7 +122,7 @@ function namesOtherParty(text) {
 const WARD = '(?:child(?:ren)?|guardian|spouse)';
 const REGISTERS_PARTY = new RegExp(`^(?:register|enroll?|sign[ -]?up) ${DETERMINERS}(?!parent account)(?:${ANYONE}|emergency contact)\\b(?! portal)|` +
   `^${WARD} registration\\b|^create ${DETERMINERS}${WARD}(?:['’]?s)? account\\b|` +
-  `^(?:regist(?:er|ration)|enroll?|sign[ -]?up|create ${DETERMINERS}(?:free )?account) for (?:(?:the )?${WARD}\\b(?!['’])|(?:(?:an?|your|my|new|another) )+${WARD}\\b)(?! (?:portal|care))|` +
+  `^(?:regist(?:er|ration)|enroll?|sign[ -]?up|create ${DETERMINERS}(?:free )?account) (?:of|for) (?:(?:the )?${WARD}\\b(?!['’])|(?:(?:an?|your|my|new|another) )+${WARD}\\b)(?! (?:portal|care))|` +
   `^[おご]?(?:${JP_KIN}|${JP_DESTINATION})${JP_FOR}(?:情報)?[のを]?(?:(?:新規|会員)*登録|(?:新規|無料)*アカウント[のを]?(?:新規)?(?:登録|作成))(?!は?不要)`);
 const ownsFields = (text) => {
   const phrase = joined(text).replace(PLACES, ''), subject = captionSubject(phrase);
@@ -145,10 +143,6 @@ const titlesOtherParty = (text) => statesOtherOwner(text) || (!isRegistrationCap
 const attributeOfOtherParty = (node) => ['name', 'id'].some((name) =>
   PARTY_ATTRIBUTE.test((node.getAttribute(name) || '').replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase()));
 
-// The name or logo of a site, which often tells what it sells: a heading that links to a page or has no words of its own. It must state an owner.
-const PAGE_LINK = 'a[href]:not([href^="#"])';
-const isBrand = (heading) => !hasWords(heading.textContent) || !!(heading.closest(PAGE_LINK) || heading.querySelector(PAGE_LINK));
-
 // The headings that may cover fields of the form, last first, each with the block that holds its fields, or none when no heading is foreign.
 // One of several top headings in a block may only advertise, so it must name whose data it is. A caption of a step or a part ends nothing but earlier fields.
 function headingParts(form) {
@@ -157,11 +151,11 @@ function headingParts(form) {
   const grouped = legends(form, cache.page).some(titlesOtherParty);
   if (grouped || !headings.some((heading) => callTexts(heading).some(titlesOtherParty))) return { cache, grouped, parts: [] };
   const titles = new Set(formHeadings(form, false, true, cache));
-  const fields = fieldsIn(form);
+  const fields = [...form.elements].filter(isField);
   const parts = headings.map((heading, index) => {
     let block = ineligibleReason(heading) ? null : heading.parentElement;
     while (block && !(form.contains(block) ? hasFields : takesData)(block, cache)) block = block.parentElement;
-    return block && { heading, block, rank: headingRank(heading), foreign: callTexts(heading).some(titles.has(heading) && !isBrand(heading) ? titlesOtherParty : statesOtherOwner),
+    return block && { heading, block, rank: headingRank(heading), foreign: callTexts(heading).some(titles.has(heading) && !isBrand(heading, form) ? titlesOtherParty : statesOtherOwner),
       ends: !(isStepCaption(heading) || isPartCaption(heading)) || (index > 0 && fields.some((control) => precedes(headings[index - 1], control, cache) && precedes(control, heading, cache))) };
   });
   return { cache, parts: parts.filter(Boolean).reverse() };

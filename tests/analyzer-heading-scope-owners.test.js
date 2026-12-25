@@ -236,6 +236,63 @@ test('a note in brackets that speaks of a recovery or a change counts, unless it
   await assertAccepted(context, UNTITLED, notes.map(note => fields => page(TITLE, form(fields, `<h2>${note}</h2>`))), 2);
 });
 
+test('only a top heading before the form that is a link or an image as a whole is the logo of a site', async context => {
+  const owners = ['<h2>Guardian <a href="/faq">Why?</a></h2>', '<h2><img alt="お子様の基本情報"></h2>', '<h2 aria-label="Shipping"><svg></svg></h2>', '<h2>Recipient <a href="/help">?</a></h2>', '<h2>Billing <a href="/help">?</a></h2>',
+    '<h2>保護者 <a href="/help">詳細</a></h2>', '<h2><img alt="Child profile"></h2>'];
+  await assertForeign(context, REGISTRATION, owners.map(owner => fields => page(TITLE, owner, form(fields))), 3);
+  await assertForeign(context, REGISTRATION, owners.map(owner => fields => page(TITLE, form(fields, owner))), 3);
+  await assertForeign(context, REGISTRATION, ['<h1>Guardian <a href="/faq">Why?</a></h1>', '<h1>保護者 <a href="/help">詳細</a></h1>'].map(owner => fields => page(owner, form(fields))));
+  await assertForeign(context, REGISTRATION, [fields => page(form(fields, '<h1><img alt="Child profile"></h1>'))]);
+  await assertAccepted(context, UNTITLED, ['<h1><a href="/">子ども服のミキ</a></h1>', '<h1> <a href="/"> 子ども服の ミキ </a> </h1>'].map(logo => fields => page(logo, form(fields, '<h2>Create an account</h2>'))));
+});
+
+test('data that a place for children keeps, or a place of the user\'s children, is about someone else', async context => {
+  const others = ["Registration - Your children's hospital medical records", "Registration - Children's clinic phone", 'Registration of your child', "Registration of your child's birthday", "Registration - Children's hospital patient ID",
+    "Registration - Children's hospital registration number", "Registration - Children's clinic contact", "Registration - Children's clinic email", "Registration - Children's clinic date of birth", "Registration - My children's hospital",
+    "Registration - Child's birthday", "Registration - Child's username", "Registration - Child's password", "Registration - Child's sign-in", "Registration - Child's log-in", "Registration - Child's date-of-birth"];
+  await assertForeign(context, REGISTRATION, others.map(text => titled(text)), 3);
+  for (const text of others) {
+    assert.equal(detect(context, page(TITLE, form(EMAIL + NEW)), { title: text, path: '/register' }).ok, false, text);
+    assert.equal(detect(context, titled('Create an account', text)(EMAIL + NEW), REGISTRATION).ok, false, text);
+  }
+  await assertRefused(context, { title: others[3], path: '/register' }, [fields => page(TITLE, form(fields))]);
+  // Behind the data only its possessive tells that the registration is that of someone else.
+  for (const text of ["Child's birthday registration", "Your child's username | Sign up", "Child's password - Sign up", "Child's sign-in registration", "Your child's log-in | Sign up"]) {
+    assert.equal(detect(context, page(TITLE, form(EMAIL + NEW)), { title: text, path: '/register' }).ok, false, text);
+    assert.equal(detect(context, titled('Create an account', text)(EMAIL + NEW), REGISTRATION).ok, false, text);
+  }
+  const own = ["Create account - Boston Children's Hospital", "Create account - Children's Hospital of Idaho", "Registration - Children's Museum", "Create account - Children's Hospital - Contact"];
+  await assertAccepted(context, UNTITLED, own.map(text => titled(text)), 2);
+  for (const title of own) assert.equal(fillName(context, page(TITLE, form(NAME + EMAIL + NEW)), { title, path: '/register' }), FULL_NAME, title);
+});
+
+test('a note that a part is required, optional or changed later does not end a heading about someone else', async context => {
+  const parts = ['Your details (required)', '基本情報（必須）', 'ログイン情報（後から変更できます）', 'Your details *', 'Your details:', '基本情報（任意）', 'Your details (optional)', '基本情報 <span>必須</span>', '基本情報 ※必須', 'ログイン情報（変更不可）'];
+  for (const [index, title] of ['Register your child', 'お子様のアカウント作成'].entries()) {
+    await assertForeign(context, REGISTRATION, parts.map(part => fields => page(`<h2>${title}</h2>`, form(fields, `<h2>${part}</h2>`))), index ? 1 : 4);
+  }
+  await assertAccepted(context, UNTITLED, parts.map(part => fields => page('<h2>Create an account</h2>', form(fields, `<h2>${part}</h2>`))), 2);
+  // A note of someone in particular makes another caption, which ends the heading before it, and one of a change refuses the form.
+  const behind = part => fields => page('<h2>Register your child</h2>', form(fields, `<h2>${part}</h2>`));
+  assert.equal(fillName(context, behind('基本情報（申込者）')(NAME + EMAIL + NEW), REGISTRATION), FULL_NAME);
+  for (const part of ['ログイン情報（変更）', 'Login details (change)']) assert.equal(refusal(context, behind(part)(NAME + EMAIL + NEW), REGISTRATION), 'no-signup-form', part);
+});
+
+test('fields behind a form end a part about someone else as those in it do', async context => {
+  const other = '<h2>Emergency contact</h2><input id=other form=f autocomplete=tel>';
+  const layouts = [fields => page(TITLE, '<form id=f></form>', other, `<h2>Your details</h2>${owned(fields)}<button form=f>Next</button>`),
+    fields => page(TITLE, other, form(fields, '<h2>Your details</h2>').replace('<form>', '<form id=f>'))];
+  await assertAccepted(context, REGISTRATION, layouts, 0);
+  for (const layout of layouts) {
+    const { document } = open(context, layout(NAME + EMAIL + NEW), REGISTRATION).window;
+    assert.deepEqual(scanDocument(document).skipped.filter(({ reason }) => reason === 'unsupported').map(({ target }) => target), ['input#other'], layout(''));
+    const email = '<input id=email type=email autocomplete=email>';
+    assert.equal((await runBundle(context, HME, layout(email), 'auto', REGISTRATION)).email, ALIAS);
+    assert.notEqual((await runBundle(context, STANDARD, layout(`<input id=username autocomplete=username>${email}`), 'auto', REGISTRATION)).username, '');
+    await assertUntouched(context, layout(`<input id=username autocomplete=username>${email}`).replace('<h2>Your details</h2>', ''), REGISTRATION);
+  }
+});
+
 test('long runs of spaces and titles of many parts are read quickly', context => {
   const spaces = ' '.repeat(8000), filled = page(TITLE, form(`${EMAIL}${NEW}<label>Note${spaces}x<input></label>`, `<h2>Welcome${spaces}x</h2>`));
   for (const [markup, title] of [[filled, 'Create account'], [page(TITLE, form(EMAIL + NEW)), `Acme${' : a'.repeat(20000)}`]]) {
