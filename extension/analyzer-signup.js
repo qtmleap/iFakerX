@@ -1,6 +1,6 @@
-import { CONTROLS, HEADINGS, NAV_FOOTER, advertises, callTexts, captionSubject, formHeadings, headingRank, hiddenReason, imagesOf, ineligibleReason, isAside, isLinked,
-  isRegistrationAction, isSearch, isStepCaption, isTitle, lastingTitles, memo, normalized, opens, precedes, readPage, registers, registrationText } from './analyzer-headings.js';
-import { autocompleteTokens, controlIneligibleReason, isScoped, labelTexts, registersOther, resolveRole, textKey } from './analyzer-roles.js';
+import { CONTROLS, HEADINGS, NAV_FOOTER, advertises, applicableForm, callTexts, captionSubject, formHeadings, hiddenReason, imagesOf, ineligibleReason, isAside, isField,
+  isLinked, isRegistrationAction, isStepCaption, isTitle, joined, labelledNames, lastingTitles, legends, memo, normalized, opens, precedes, readPage, registers, registrationText } from './analyzer-headings.js';
+import { autocompleteTokens, controlIneligibleReason, isScoped, labelTexts, registersOther, resolveRole, tails, textKey } from './analyzer-roles.js';
 import { controlFits, hintConstraint } from './analyzer-values.js';
 
 // `fresh` are the new passwords of the registrant, `marked` all of them. One for shipping or billing tells nothing about the form.
@@ -16,18 +16,12 @@ export function passwordSignals(form) {
   return { current, marked, fresh: marked.filter((el) => !isScoped(el)) };
 }
 
-// Expects a caption without its step number. Japanese words of a name in several parts are joined without the spaces between them.
+// Expects a caption without its step number. A note behind the first words, in brackets or after a mark, says nothing.
 function negativeText(text) {
-  return /^(?:(?:log|sign)[ -]?in\b(?! (?:details|info(?:rmation)?|credentials|id)\b(?!.*\b(?:reset|chang|updat|edit|recover|forgot|delet)))|ログイン(?! ?(?:情報|id|用|パスワード)(?!.*(?:変更|編集|更新|再設定|再発行|再登録|リセット|忘れ|削除|解除|退会)))|(?:reset|change|update|recover|forgot(?:ten)?)(?: (?!password)\w+){0,3} password\b|create (?:a |your )?new password\b|password (?:reset|recovery|change)\b|(?:新しい)?パスワード[のを]?(?:再設定|再発行|再登録|変更|リセット)|新しいパスワード[のを](?:設定|入力|登録)|お?支払[いう]|決済|購入手続き|checkout\b|payment\b|pay now\b|account (?:settings|preferences|security)\b|(?:edit|update|manage|delete)(?: (?:your|my))? (?:account|profile)\b|(?:アカウント|会員|メンバー|ユーザー?|プロフィール)(?:登録)?(?:情報|内容)?の?(?:設定|編集|変更|更新|削除)|ご?(?:登録|お客様|個人)(?:情報|内容)の?ご?(?:編集|変更|更新)|退会の?お?手続)/.test(text.replace(/([ぁ-ヿ一-鿿]) (?=[ぁ-ヿ一-鿿])/g, '$1'));
+  return /^(?:(?:log|sign)[ -]?in\b(?! (?:details|info|credentials|id\b)(?!.*\b(?:reset|chang|updat|edit|recover|forgot|delet)))|ログイン(?! ?(?:情報|id|用|パスワード)(?!.*(?:変更|編集|更新|再[設発登作通取]|リセット|忘れ|削除|解除|退会)))|(?:reset|change|update|edit|recover|forgot(?:ten)?)(?: (?!password)\w+){0,3} (?:password\b|(?:log|sign)[ -]?in (?:details|info|credentials|id\b))|create (?:a |your )?new password\b|password (?:reset|recovery|change)\b|(?:新しい|(?:メールアドレス|id)[・と/])?パスワード[のを]?(?:再[設発登作通取]|変更|リセット)|新しいパスワード[のを](?:設定|入力|登録)|お?支払[いう]|決済|購入手続き|checkout\b|payment\b|pay now\b|account (?:settings|preferences|security)\b|(?:edit|update|manage|delete)(?: (?:your|my))? (?:account|profile)\b|(?:アカウント|会員|メンバー|ユーザー?|プロフィール)(?:登録)?(?:情報|内容)?(?:の?設定|[のを]?(?:編集|変更|更新|削除))|ご?(?:登録|お客様|個人)(?:情報|内容)[のを]?ご?(?:編集|変更|更新)|退会の?お?手続)/.test(joined(text.replace(/(?!^)(?:[([【][^)\]】]*[)\]】]?|※.*)/g, '')));
 }
 
 const setsPassword = (text) => /^(?:choose|set(?: up)?|enter|save)(?: (?:a|your|my))? new password\b/.test(text);
-
-// A form that only searches the site is none of those that the page may be about.
-function applicableForm(form) {
-  return !ineligibleReason(form) && [...form.elements].some((control) =>
-    ['text', 'email', 'password', 'tel'].includes(control.type) && !isSearch(control) && !ineligibleReason(control));
-}
 
 const HEADER = 'header, [role="banner"]';
 const visibleTitles = (node) => [...node.querySelectorAll(HEADINGS)].filter((heading) => isTitle(heading) && !ineligibleReason(heading));
@@ -40,38 +34,30 @@ const openingTitles = (form, cache) => memo(cache, 'opening', form, () => visibl
 // and they only name other pages, or come with links and do not open with another purpose. Any other header may be the title of the form.
 function isMasthead(header, form, cache) {
   const titles = visibleTitles(header);
-  const names = titles.map((title) => negativeText(captionSubject(title.textContent)));
+  const names = titles.map((title) => callTexts(title).map(captionSubject).some(negativeText));
   return titles.length > 1 && (titles.every(isLinked) || (openingTitles(form, cache).some(registers) &&
     (!!header.querySelector(`nav, [role="navigation"]${names[0] ? '' : ', a, [role="link"]'}`) || names.every(Boolean))));
-}
-
-// The legends of the groups in the form, and of those around it or a control of it elsewhere, unless such a group has another form.
-function groupLegends(form, page) {
-  const groups = new Set(form.querySelectorAll('fieldset'));
-  for (const start of [form, ...[...form.elements].filter((control) => !form.contains(control) && !ineligibleReason(control))]) {
-    for (let group = start.closest('fieldset'); group && !groups.has(group); group = group.parentElement.closest('fieldset')) {
-      if (memo(page, 'grouped', group, () => [...group.querySelectorAll('form')].filter(applicableForm)).every((other) => other === form)) groups.add(group);
-    }
-  }
-  return [...groups].map((group) => group.querySelector(':scope > legend')).filter((legend) => legend && !ineligibleReason(legend));
 }
 
 // The headings before or in the form, and those the page names it by. Any may speak against a registration, but only a title for one.
 function scopedHeadings(form, page) {
   const cache = { page };
+  // An empty form may only own fields behind it, and what stands before those can speak against it.
+  const start = [...form.elements].find(isField) ?? form;
+  const before = (heading) => memo(cache, 'before', heading, () => precedes(heading, form, cache));
   const leads = (heading) => {
-    if (!precedes(heading, form, cache)) return false;
+    if (!before(heading) && !precedes(heading, start, cache)) return false;
     const header = heading.closest(HEADER);
     return !(header && !header.contains(form) && memo(cache, 'masthead', header, () => isMasthead(header, form, cache)));
   };
-  const named = (form.getAttribute('aria-labelledby') || '').split(/\s+/).map((id) => form.ownerDocument.getElementById(id))
-    .filter((heading) => heading?.matches(HEADINGS) && !ineligibleReason(heading));
+  const named = labelledNames(form, (node) => node).filter((node) => node.matches?.(HEADINGS) && !ineligibleReason(node));
   const around = formHeadings(form, true, true, cache).filter((heading) => (form.contains(heading) || leads(heading)) && !ineligibleReason(heading));
-  const lasting = lastingTitles([...around.filter((heading) => !form.contains(heading)), ...openingTitles(form, cache)], form);
+  const lasting = lastingTitles(around.filter((heading) => !form.contains(heading) && before(heading)).concat(openingTitles(form, cache)), form);
   const titles = formHeadings(form, false, false, cache).filter((heading) => registers(heading) && !ineligibleReason(heading) &&
     lasting.has(heading) && !advertises(heading, form, cache));
-  const texts = (list, names = []) => [...new Set([...list.map((heading) => heading.textContent), ...names].map(normalized).filter(Boolean))];
-  return { headings: texts([...around, ...named, ...groupLegends(form, page)], labelTexts(form, false)), positiveHeadings: texts([...titles, ...named.filter(registers)]) };
+  const texts = (names) => [...new Set(names.map(normalized).filter(Boolean))];
+  return { headings: texts([...around.concat(named).flatMap(callTexts), ...legends(form, page, true), ...labelTexts(form, false)]),
+    positiveHeadings: texts(titles.concat(named.filter(registers)).map((heading) => heading.textContent)) };
 }
 
 // The buttons of the form, wherever they stand, and the links in it, each with every name of it. `submits` tells those that send the form.
@@ -134,9 +120,9 @@ function formContext(form, forms, doc, page) {
   const registrationHeading = positiveHeadings.length > 0;
   const purposes = headings.map(captionSubject);
   const registrationTitle = registrationText(pageSubject) && !/(?:\blog[ -]?in\b|\bsign[ -]?in\b|ログイン)/.test(title);
-  // The first part of the page title that says what the page is for. Of several forms it may be about any, and of a titled form that registers
-  // it may be the name of the site.
-  const titlePurpose = (unique && [pageSubject, ...title.split(/ ?[|:] ?| [-–—/] /).map(captionSubject)]
+  // The first part of the page title that says what the page is for, with what a colon adds to it. Of several forms it may be about any, and
+  // of a titled form that registers it may be the name of the site.
+  const titlePurpose = (unique && [pageSubject, ...title.split(/ ?\| ?| [-–—/] /).flatMap((part) => tails(part, / ?: ?/))]
     .find((text) => registrationText(text) || negativeText(text) || setsPassword(text))) || '';
   const submitted = submitters.flatMap((action) => action.texts).map(captionSubject);
   // What else a form offers does not speak against it when its submit button registers.

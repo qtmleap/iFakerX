@@ -18,9 +18,11 @@ const REGISTRATION = new RegExp(`^(?:(?:(?:(?:新規|無料)*(?:会員|メンバ
 const NO_ACCOUNT = new RegExp('^(?:(?:account|member|user) )?(?:sign[ -]?up|register|registration) (?:(?:guide(?:lines?)?|terms|polic(?:y|ies)|rules|faqs?|help|instructions|requirements|benefits|fees?)|' +
   '(?:(?:now|today|here|online|for|an?|the|this|our|your|my|new|free|upcoming|next) )*(?:(?!(?:with|and|or|by|in|to)\\b)\\w+ )?(?:newsletters?|webinars?|events?|conferences?|workshops?|seminars?|sessions?|class(?:es)?|courses?|tournaments?|competitions?|contests?|giveaways?|' +
   'products?|devices?|appliances?|warrant(?:y|ies)|domains?|vehicles?|purchases?|pets?|interest))\\b');
-// Titles that do not keep the fields for the registrant: they name whose data they register. A possessive may be the name of a place.
+// The name of a place for children, whose possessive is nobody's.
+export const PLACE = "children['’]s (?:hospital|museum|clinic|cent(?:er|re)|theat|library|place\\b(?! of)|foundation|charity)";
+// Titles that do not keep the fields for the registrant: they name whose data they register.
 const REGISTERS_OTHER = new RegExp('^(?:(?:\\w+ )?regist(?:er|ration)\\b[^(\\-–—]*\\b|(?:(?:\\w+ )?sign[ -]?up(?: for)?|create (?:(?:an?|your|my|new|free) )*account for) (?:(?:an?|the|your|my|new|another) )*)' +
-  '(?:shipping|billing|delivery|recipient|address|guardian|parent|child(?:ren)?\\b(?![\'’])|spouse|emergency)(?! portal)');
+  `(?:shipping|billing|delivery|recipient|address|guardian|parent|(?!${PLACE})child(?:ren)?\\b|spouse|emergency)(?! portal)`);
 const OWN_OR_OFFERED = /\be-?mail address|\b(?:free|no|without|save) (?:shipping|billing|delivery)\b/g;
 // A step number or marker before a caption is not part of its subject.
 const CAPTION_PREFIX = /^(?:(?:step|ステップ|手順) ?\d+(?: ?(?:of|\/) ?\d+)?(?: ?[:.)、\-–—])? ?|\(?\d+[.):、] ?|[*※・]+ ?)/;
@@ -33,6 +35,8 @@ const NO_CALL = new RegExp('\\b(?:with|via) (?:(?:your|an?|my) )?(?:google|apple
   '\\b(?:using|terms|policy|guide|help)\\b|[^料分秒]で(?:新規|会員|無料)*登録|規約|流れ|方法|手順|について|とは|済み|ガイド|ヘルプ|メルマガ|の(?:メリット|特典|条件|ご?案内)');
 
 export const normalized = (text) => String(text || '').normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
+// Japanese words of a name in several parts, without the spaces between them.
+export const joined = (text) => normalized(text).replace(/([ぁ-ヿ一-鿿]) (?=[ぁ-ヿ一-鿿])/g, '$1');
 export const captionSubject = (text) => normalized(text).replace(CAPTION_PREFIX, '');
 export const registrationText = (text) => REGISTRATION.test(text) && !NO_ACCOUNT.test(text) && !REGISTERS_OTHER.test(text.replace(OWN_OR_OFFERED, ''));
 export const isRegistrationAction = (text) => registrationText(text) || /(?:^|\s|&)sign[ -]?up$|^登録(?:する)?$/.test(text);
@@ -76,7 +80,7 @@ export const isSearch = (control) => control.type === 'search' || /^(?:q|s|query
     .some((text) => /^(?:search\b|(?:サイト内)?検索)/.test(normalized(text))) ||
   /(?:^|\/)search(?:[/.?]|$)/i.test(control.form?.getAttribute('action'));
 // Controls that take data. A button or a hidden control makes no part of the page a form.
-const isField = (node) => node.matches(CONTROLS) && !/^(?:submit|button|reset|image)$/.test(node.type) && visible(node);
+export const isField = (node) => node.matches(CONTROLS) && !/^(?:submit|button|reset|image)$/.test(node.type) && visible(node);
 export const fieldsIn = (node) => [...node.querySelectorAll(CONTROLS)].filter(isField);
 
 export const headingRank = (heading) => Number(/^\s*(\d+)\s*$/.exec(heading.getAttribute('aria-level'))?.[1]) ||
@@ -149,7 +153,7 @@ function offersRegistration(node, form, cache) {
   return memo(cache, 'offers', node, () => [node, ...node.querySelectorAll(CALLS)].some((call) => {
     if (!call.matches(CALLS) || (call.form && call.type !== 'button')) return false;
     return callTexts(call).map((text) => text.replace(/^.*\?|^[^\p{L}\d]+/u, '').trim()).some((text) => (registrationText(text) || CALL.test(text)) && !NO_CALL.test(text)) &&
-      !call.closest(`${NAV_FOOTER}, [role="tab"], [aria-current]:not([aria-current="false" i]):not([aria-current=""]), [aria-selected="true"], [aria-pressed="true"]`) && !leadsTo(form, call) && !ineligibleReason(call);
+      !call.closest(`${NAV_FOOTER}, [role="tab"], [aria-current]:not([aria-current="false" i]):not([aria-current=""]), [aria-selected="true" i], [aria-pressed="true" i]`) && !leadsTo(form, call) && !ineligibleReason(call);
   }));
 }
 
@@ -159,6 +163,24 @@ export const imagesOf = (form, page) => memo(page, 'images', form.ownerDocument,
   for (const image of form.ownerDocument.querySelectorAll('input[type=image]')) memo({ images }, 'images', image.form, () => []).push(image);
   return images;
 }).get(form) ?? [];
+
+// A form that only searches the site is none of those that the page may be about.
+export function applicableForm(form) {
+  return !ineligibleReason(form) && [...form.elements].some((control) =>
+    ['text', 'email', 'password', 'tel'].includes(control.type) && !isSearch(control) && !ineligibleReason(control));
+}
+// What the legends of the groups around the form say, and of those around a control of it elsewhere, unless such a group has another form.
+// `all` adds the groups in the form. Without it, a group elsewhere only speaks for the form when it holds no fields, which it would speak for alone.
+export function legends(form, page, all) {
+  const groups = new Set(all ? form.querySelectorAll('fieldset') : []);
+  for (const start of [form, ...[...form.elements, ...imagesOf(form, page)].filter((control) => !form.contains(control) && !ineligibleReason(control))]) {
+    for (let group = start.closest('fieldset'); group && !groups.has(group); group = group.parentElement?.closest('fieldset')) {
+      if (memo(page, 'grouped', group, () => [...group.querySelectorAll('form')].filter(applicableForm)).every((other) => other === form)) groups.add(group);
+    }
+  }
+  return [...groups].filter((group) => all || group.contains(form) || !hasFields(group, page)).map((group) => group.querySelector(':scope > legend'))
+    .filter((legend) => legend && !ineligibleReason(legend)).flatMap(callTexts);
+}
 
 // A form that sets a password and submits it as a registration needs none elsewhere.
 const isRegistrationForm = (form, cache) => memo(cache, 'registration', form, () => fieldsIn(form).some((control) => control.type === 'password') &&
@@ -185,6 +207,8 @@ export function advertises(heading, form, cache) {
 // A caption of the registrant's own data divides a registration instead of replacing its title.
 const PART_CAPTION = /^(?:(?:your|account|basic|personal|user|member) )+(?:details|info(?:rmation)?|profile|name|address)$|^(?:お客様|会員|基本|個人|登録|アカウント|ログイン)の?(?:情報|プロフィール)(?:の?ご?(?:入力|登録))?$/;
 
+export const isPartCaption = (heading) => PART_CAPTION.test(captionSubject(heading.textContent));
+
 // The headings that still title the form: a later one of the same or a higher rank starts a part that an earlier one does not cover, unless
 // it only counts the steps, or is a part caption of its rank in the form, its section, or the block of the earlier one.
 export function lastingTitles(headings, form) {
@@ -195,7 +219,7 @@ export function lastingTitles(headings, form) {
     const rank = headingRank(heading), caption = farthest.get(rank);
     if (least > rank && (!caption || heading.parentElement.contains(caption))) lasting.add(heading);
     if (isStepCaption(heading)) continue;
-    const isPart = PART_CAPTION.test(captionSubject(heading.textContent));
+    const isPart = isPartCaption(heading);
     if (isPart && !caption && !own.contains(heading)) farthest.set(rank, heading);
     least = Math.min(least, isPart ? rank + 0.5 : rank);
   }
