@@ -373,3 +373,12 @@ test('a plain 名前 label is a full name unless the parts are asked for', conte
   const parts = run(context, '<label for=n>名前</label><input id=n><input id=f autocomplete=family-name>');
   assert.deepEqual([parts.all('n', 'f'), parts.scanned.n], [['', '山田'], 'redundant']);
 });
+
+test('a registration caption of another party does not exempt it', context => {
+  const group = title => `<fieldset><legend>${title}</legend><input id=f autocomplete=family-name></fieldset>`;
+  for (const title of ['緊急連絡先の新規登録', '配送先の新規登録', 'Shipping address registration', 'Emergency contact (required for registration)']) {
+    const result = run(context, group(title));
+    assert.deepEqual([result.all('f'), result.filled.includes('f')], [[''], false], title);
+  }
+  assert.deepEqual(run(context, group('会員登録（ご家族でお得）')).all('f'), ['山田']);
+});
