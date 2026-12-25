@@ -339,7 +339,8 @@ test('a guardian fieldset is never given the address', async context => {
 test('a numbered or emergency contact legend is never given the address', async context => {
   for (const title of ['Emergency contact (if registered)', 'Emergency contact (must be registered)', '2. Parent or Guardian', 'Register your emergency contact',
     '緊急連絡先の新規登録', '配送先の新規登録', 'お届け先の新規登録', 'Emergency contact (required for registration)', 'Shipping address registration',
-    'Emergency contact registration', 'Emergency contact (to register)', 'Emergency contacts', '(2) Parent or Guardian']) {
+    'Emergency contact registration', 'Emergency contact (to register)', 'Emergency contacts', '(2) Parent or Guardian',
+    'Registration - Emergency Contact', '会員登録（緊急連絡先）', '会員登録者の緊急連絡先', 'Sign up - Emergency contact', 'Sign up - Emergency-contact', '会員登録（配送先）']) {
     for (const policy of [{}, { mode: 'auto', autoApproved: true }]) {
       const run = await open(context, experiment, page(`<fieldset><legend>${title}</legend>${declared('Email', DECLARED[0])}</fieldset>${NAME}${PASSWORD}`), { policy });
       assert.deepEqual([run.value('email'), run.asked.includes('selected-fill')], ['', false], title);
@@ -351,6 +352,15 @@ test('a signup title naming a parent does not make the address foreign', async c
   for (const title of ['Register (Parent)', 'Register - Parent', 'Sign-up (Parent)', 'Create your profile (Parent)']) {
     const run = await open(context, experiment, page(`<h2>${title}</h2>${declared('Email', DECLARED[0])}${PASSWORD}`));
     assert.equal(run.value('email'), ALIAS, title);
+  }
+});
+
+test('a signup title mentioning family or delivery in passing keeps the address', async context => {
+  for (const title of ['会員登録（ご家族でお得）', '1. 会員登録（ご家族でお得）', 'Step 1: Sign up for free delivery', 'Sign up for free delivery']) {
+    for (const policy of [{}, { mode: 'auto', autoApproved: true }]) {
+      const run = await open(context, experiment, page(`<fieldset><legend>${title}</legend>${declared('Email', DECLARED[0])}</fieldset>${PASSWORD}`), { policy });
+      assert.equal(run.value('email'), ALIAS, title);
+    }
   }
 });
 

@@ -667,11 +667,9 @@ const ATTR_ROLE = {
 const AUTOCOMPLETE_ROLE = {
   'family-name': 'family', 'given-name': 'given', name: 'fullName', username: 'username',
   'postal-code': 'postal', 'address-level1': 'prefecture', 'address-level2': 'city', 'address-line1': 'town', tel: 'tel',
-  'street-address': 'unsupported', 'address-line2': 'unsupported', 'address-line3': 'unsupported',
-  'address-level3': 'unsupported', 'address-level4': 'unsupported', 'tel-national': 'unsupported',
-  'tel-area-code': 'unsupported', 'tel-local': 'unsupported', 'tel-local-prefix': 'unsupported',
-  'tel-local-suffix': 'unsupported', 'tel-country-code': 'unsupported', 'tel-extension': 'unsupported',
 };
+for (const field of ('street-address address-line2 address-line3 address-level3 address-level4 tel-national ' +
+  'tel-area-code tel-local tel-local-prefix tel-local-suffix tel-country-code tel-extension').split(' ')) AUTOCOMPLETE_ROLE[field] = 'unsupported';
 const AC_MODIFIERS = ['shipping', 'billing', 'home', 'work', 'mobile', 'fax', 'pager', 'webauthn'];
 const SCOPE_MODIFIERS = ['shipping', 'billing'];
 const ROLE_ORDER = ['family', 'given', 'fullName', 'familyKana', 'givenKana', 'fullKana', 'username', 'birthday', 'tel',
@@ -721,22 +719,27 @@ function autocompleteRole(el) {
   return AUTOCOMPLETE_ROLE[field] || null;
 }
 
-const OTHER_PARTY = /配送(?:先|情報|住所)|届け?先|送付先|送り先|請求(?:先|情報|住所)|受取人|子供|子ども|子様|子さま|子さん|家族|保護者|親権者|ご?両親|緊急連絡先|勤務先/;
+const ALWAYS_OTHER_PARTY = /(?:緊急連絡|配送|届け?|送[付り]|請求|勤務)先|受取人|\bemergency[- ]contacts?\b/;
+const OTHER_PARTY = new RegExp(`${ALWAYS_OTHER_PARTY.source}|(?:配送|請求)(?:情報|住所)|子(?:供|ども|様|さ[まん])|家族|保護者|親権者|両親`);
 const PARTY = '(?:shipping|billing|delivery|recipient)';
-const RELATIVE = '(?:(?:legal )?guardian|parent|child(?:ren)?|spouse|emergency contacts?)';
+const RELATIVE = '(?:(?:legal )?guardian|parent|child(?:ren)?|spouse)';
 const PARTY_PHRASE = new RegExp(`^(?:(?:your|the) )?(?:${PARTY}|${RELATIVE})\\b|\\b${PARTY}[^a-z]*$|` +
   `\\b(?:${PARTY}|${RELATIVE})(?:['’]?s)? (?:address|details|info|information|contact|name|first|last|e-?mail|phone|postal|zip|city)\\b|` +
-  `(?:\\b(?:of|for)\\b|[(\\[【/:]|[-–—])\\s*(?:(?:your|the|an?)\\s+)?${RELATIVE}(?:['’]?s)?\\b|\\bemergency contacts?\\b`);
+  `(?:\\b(?:of|for)\\b|[(\\[【/:]|[-–—])\\s*(?:(?:your|the|an?)\\s+)?${RELATIVE}(?:['’]?s)?\\b|\\bemergency[- ]contacts?\\b`);
 const PARTY_ATTRIBUTE = new RegExp(`(?:^|[^a-z0-9])(?:${PARTY}|guardian|parent|spouse|emergency|(?:ship|bill|child)(?:[^a-z0-9]|to))`);
-const REGISTRATION_TITLE = /^(?:新規)?会員登録|^(?:(?:account|member|user) )?(?:sign[ -]?up|create (?:an? |your )?(?:account|profile))|^(?:(?:account|member|user) )?(?:registration|register\b)(?![^(\-–—]*\b(?:shipping|billing|delivery|recipient|address|guardian|parent|child|spouse|emergency))/;
+const REGISTRATION_TITLE = /^(?:新規)?会員登録|^(?:(?:account|member|user) )?(?:sign[ -]?up|create (?:an? |your )?(?:account|profile)|(?:registration|register\b)(?![^(\-–—]*\b(?:shipping|billing|delivery|recipient|address|guardian|parent|child|spouse|emergency)))/;
 const HEADINGS = 'h1, h2, h3, h4, h5, h6, [role=heading]';
 
 const normalized = (text) => String(text || '').normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
+const CAPTION_PREFIX = /^(?:step\s*\d+[:.)]?\s*|\(?\d+[.):]\s*|[*※・]+\s*)/;
 function namesOtherParty(text) {
   const phrase = normalized(text);
-  return OTHER_PARTY.test(phrase.replace(/ /g, '')) || PARTY_PHRASE.test(phrase.replace(/^(?:step\s*\d+[:.)]?\s*|\(?\d+[.):]\s*|[*※・]+\s*)/, ''));
+  return OTHER_PARTY.test(phrase.replace(/ /g, '')) || PARTY_PHRASE.test(phrase.replace(CAPTION_PREFIX, ''));
 }
-const titlesOtherParty = (text) => namesOtherParty(text) && !REGISTRATION_TITLE.test(normalized(text));
+const titlesOtherParty = (text) => {
+  const phrase = normalized(text);
+  return namesOtherParty(phrase) && (ALWAYS_OTHER_PARTY.test(phrase) || !REGISTRATION_TITLE.test(phrase.replace(CAPTION_PREFIX, '')));
+};
 const attributeOfOtherParty = (node) => ['name', 'id'].some((name) =>
   PARTY_ATTRIBUTE.test((node.getAttribute(name) || '').replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase()));
 
