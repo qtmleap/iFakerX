@@ -245,7 +245,7 @@ struct HostHomeView: View {
                 .font(.headline)
                 Text(homeState.subtitle)
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(HostTheme.supportingText)
                     .accessibilityIdentifier("home-status-detail")
             }
             .frame(maxWidth: .infinity, alignment: .leading)

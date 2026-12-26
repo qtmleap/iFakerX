@@ -147,7 +147,7 @@
 "guide-later" = "Later";
 "guide-done" = "I’ve turned it on";
 "guide-setup-title" = "Turn it on in Safari";
-"guide-setup-subtitle" = "Open the Settings app and turn on both switches.";
+"guide-setup-subtitle" = "Open Settings, turn on iFakerX, and allow All Websites.";
 "illustration-autofill-label" = "A signup form filled with a dummy name, kana and address";
 "illustration-setup-label" = "Safari settings with iFakerX turned on and All Websites allowed";
 "illustration-name" = "Name";
@@ -162,7 +162,7 @@
 "home-subtitle-disabled" = "Turn it on in Safari";
 "home-subtitle-unknown" = "Check extension and access";
 "home-subtitle-attention" = "Filling is stopped";
-"home-subtitle-reload" = "Reload to check the current active settings.";
+"home-subtitle-reload" = "Reload to check current settings";
 "overview" = "Overview";
 "overview-default" = "Default behavior";
 "setup-guide" = "Setup guide";

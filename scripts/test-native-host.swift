@@ -129,11 +129,11 @@ require(HostSettingsState(isLoaded: true, errorCode: nil) == .ready, "Loaded set
 for code in ["stale-settings", "native-busy", "native-unavailable", "native-invalid-settings"] {
     require(HostSettingsState(isLoaded: true, errorCode: code) == .reloadNeeded, "A failed change says nothing about the stored settings: " + code)
 }
-for code in ["native-busy", "stale-settings", "native-already-active", "migration-stale", "migration-missing"] {
-    require(HostSettingsState(isLoaded: false, errorCode: code) == .reloadNeeded, "A conflict does not show that settings are unusable: " + code)
+for code in ["native-busy", "stale-settings", "native-already-active", "migration-stale", "migration-missing", "native-unavailable"] {
+    require(HostSettingsState(isLoaded: false, errorCode: code) == .reloadNeeded, "A conflict or ambiguous preparation error does not prove settings are unusable: " + code)
 }
-for code in [nil, "native-unavailable", "native-invalid-settings", "native-settings-absent"] {
-    require(HostSettingsState(isLoaded: false, errorCode: code) == .unavailable, "Unread settings stop filling")
+for code in [nil, "native-invalid-settings", "native-settings-absent"] {
+    require(HostSettingsState(isLoaded: false, errorCode: code) == .unavailable, "Verified unreadable or missing settings stop filling")
 }
 require(HostHomeState.settingsReloadNeeded.title == "home-settings-reload" && HostHomeState.settingsReloadNeeded.subtitle == "home-subtitle-reload"
     && HostHomeState.settingsReloadNeeded.symbol != HostHomeState.settingsAttention.symbol, "A needed reload must not say that filling stopped")

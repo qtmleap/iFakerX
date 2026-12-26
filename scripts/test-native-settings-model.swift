@@ -347,4 +347,22 @@ func exerciseOriginApproval() throws {
     print("Native settings origin approval passed")
 }
 
-try await MainActor.run { try exerciseNativeModel(); try exerciseInputErrors(); try exerciseOriginApproval() }
+@MainActor
+func exerciseMarkerFailure() throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    let store = NativePolicyStore(directory: directory)
+    let saved = try store.prepareForApp()
+    let marker = directory.appendingPathComponent("settings.initialized.v1")
+    try FileManager.default.removeItem(at: marker)
+    try FileManager.default.createDirectory(at: marker, withIntermediateDirectories: true)
+    let runtime = try store.readRuntimeSnapshot()
+    requireModel(runtime == saved, "Runtime policy stays readable even when the initialization marker is inaccessible")
+    let model = NativeSettingsModel(store: store)
+    model.reload()
+    requireModel(model.snapshot == nil && model.errorCode == "native-unavailable", "Marker access failure reports native-unavailable without a loaded snapshot")
+    requireModel(model.settingsState == .reloadNeeded, "Ambiguous preparation failure maps to reloadNeeded rather than unavailable")
+    print("Native settings marker failure passed")
+}
+
+try await MainActor.run { try exerciseNativeModel(); try exerciseInputErrors(); try exerciseOriginApproval(); try exerciseMarkerFailure() }

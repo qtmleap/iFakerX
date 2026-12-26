@@ -112,12 +112,14 @@ enum HostSettingsState: Equatable {
     /// Reading the store failed or found no usable settings, so filling is stopped.
     case unavailable
 
-    /// A busy store or a refused import does not show that the stored settings are unusable, even when none are loaded.
-    private static let conflicts: Set<String> = ["native-busy", "stale-settings", "native-already-active", "migration-stale", "migration-missing"]
+    /// Conflicts, busy stores and ambiguous preparation/IO errors do not prove that stored runtime settings are unusable.
+    private static let nonStopped: Set<String> = [
+        "native-busy", "stale-settings", "native-already-active", "migration-stale", "migration-missing", "native-unavailable"
+    ]
 
     init(isLoaded: Bool, errorCode: String?) {
         if isLoaded { self = errorCode == nil ? .ready : .reloadNeeded }
-        else { self = errorCode.map(Self.conflicts.contains) == true ? .reloadNeeded : .unavailable }
+        else { self = errorCode.map(Self.nonStopped.contains) == true ? .reloadNeeded : .unavailable }
     }
 }
 
