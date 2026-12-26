@@ -8,7 +8,7 @@ import { assembleHostSource } from '../scripts/release/host-assembly.mjs';
 import { STANDALONE_APP_SOURCES } from '../scripts/release/host-sources.mjs';
 import { KEYBOARD_SOURCES } from '../scripts/release/keyboard-contract.mjs';
 import { composeKeyboardHostSource } from '../scripts/release/keyboard-composition.mjs';
-import { composeHmeHostSource } from '../experimental/hme/build.mjs';
+import { composeHmeHostSource } from '../experimental/hme/build.ts';
 import { hostRoot, repositoryRoot } from './helpers/native-sources.js';
 
 // The other native tests build for macOS, where UIKit and iOS branches are skipped. This one checks them for real.

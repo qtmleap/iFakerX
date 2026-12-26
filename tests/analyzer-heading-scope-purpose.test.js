@@ -1,8 +1,8 @@
 // What else on a page says what a form is for: its buttons, its own name, the page title, search forms and later headings.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { scanDocument } from '../extension/analyzer.js';
-import { signupContext } from '../extension/analyzer-signup.js';
+import { scanDocument } from '../extension/src/analyzer.ts';
+import { signupContext } from '../extension/src/analyzer-signup.ts';
 import { ALIAS, EMAIL, FULL_NAME, HME, STANDARD, UNTOUCHED, assertUntouched, detect, fillName, open, refusal, runBundle, withUsername } from './helpers/heading-scope.js';
 
 const REGISTRATION = { title: 'Create account', path: '/register' };

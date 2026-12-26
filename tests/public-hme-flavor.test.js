@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as flavor from '../scripts/release/artifact-flavor.mjs';
-import { composeHmeHostSource } from '../experimental/hme/build.mjs';
-import * as build from '../experimental/hme/build.mjs';
+import { composeHmeHostSource } from '../experimental/hme/build.ts';
+import * as build from '../experimental/hme/build.ts';
 
 const PUBLIC_ARG = 'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) IFAKERX_HME_PUBLIC';
 const settings = (name, { configuration = 'Release', opt = '-O', conditions = 'IFAKERX_HME_PUBLIC' } = {}) =>

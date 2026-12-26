@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { JSDOM } from 'jsdom';
 import { PHONE_DATA } from '../extension/phone-data.js';
-import { PHONE_DATA_TTL_DAYS, generatePhoneCandidate, inspectPhoneData, isPhoneCandidate, validatePhoneData } from '../extension/phone.js';
-import { scanDocument, fillScanned } from '../extension/analyzer.js';
+import { PHONE_DATA_TTL_DAYS, generatePhoneCandidate, inspectPhoneData, isPhoneCandidate, validatePhoneData } from '../extension/src/phone.ts';
+import { scanDocument, fillScanned } from '../extension/src/analyzer.ts';
 
 const payload = JSON.parse(PHONE_DATA.payload);
 const start = Date.parse(payload.asOf + 'T00:00:00+09:00');

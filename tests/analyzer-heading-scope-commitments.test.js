@@ -1,7 +1,7 @@
 // Buttons that check out or place an order, titles that commit to a payment, and what only sounds like either.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { signupContext } from '../extension/analyzer-signup.js';
+import { signupContext } from '../extension/src/analyzer-signup.ts';
 import { EMAIL, HME, REGISTRATION, STANDARD, TITLE, assertPages, form, open, page, runBundle } from './helpers/heading-scope.js';
 
 const titled = text => fields => page(`<h1>${text}</h1>`, form(fields));

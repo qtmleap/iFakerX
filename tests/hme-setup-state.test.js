@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import { composeHmeHostSource } from '../experimental/hme/build.mjs';
+import { composeHmeHostSource } from '../experimental/hme/build.ts';
 import { assembleHostSource } from '../scripts/release/release.mjs';
 import { findExperimentMarkers } from '../scripts/release/artifact-flavor.mjs';
 import { publicSourceFingerprint } from '../scripts/release/public-hme.mjs';

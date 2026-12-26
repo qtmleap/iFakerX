@@ -3,10 +3,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { JSDOM } from 'jsdom';
-import { defaultSettings } from '../extension/site-settings.js';
-import { buildHmeScripts } from '../experimental/hme/build.mjs';
-import { installHmeBackground } from '../experimental/hme/selected-background.js';
-import { installHmePage } from '../experimental/hme/selected-page.js';
+import { defaultSettings } from '../extension/src/site-settings.ts';
+import { buildHmeScripts } from '../experimental/hme/build.ts';
+import { installHmeBackground } from '../experimental/hme/selected-background.ts';
+import { installHmePage } from '../experimental/hme/selected-page.ts';
 import { nameReply } from './helpers/name-reply.js';
 
 const profile = { kind: 'permission-scoped-https' };

@@ -2,10 +2,10 @@
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { JSDOM } from 'jsdom';
-import { fillScanned, scanDocument } from '../../extension/analyzer.js';
-import { signupContext } from '../../extension/analyzer-signup.js';
-import { buildInlineScript } from '../../extension/build.js';
-import { buildHmeScripts } from '../../experimental/hme/build.mjs';
+import { fillScanned, scanDocument } from '../../extension/src/analyzer.ts';
+import { signupContext } from '../../extension/src/analyzer-signup.ts';
+import { buildInlineScript } from '../../extension/build.ts';
+import { buildHmeScripts } from '../../experimental/hme/build.ts';
 import { nameReply } from './name-reply.js';
 
 export const PROFILE = { kind: 'permission-scoped-https' };

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { installBackground } from '../extension/background.js';
-import { createPageSession } from '../extension/page-session.js';
+import { installBackground } from '../extension/src/background.ts';
+import { createPageSession } from '../extension/src/page-session.ts';
 
 const KEY = 'ifakerxSitePolicyV3';
 const ORIGIN = 'http://localhost';

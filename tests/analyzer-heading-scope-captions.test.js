@@ -1,7 +1,7 @@
 // The labels, terms and row headers of a single field that say whose data it is, whatever hides before them.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { belongsToOtherParty } from '../extension/analyzer-ownership.js';
+import { belongsToOtherParty } from '../extension/src/analyzer-ownership.ts';
 import { ALIAS, EMAIL, FULL_NAME, HME, REGISTRATION, STANDARD, TITLE, assertPages, assertUntouched, fillName, form, open, page, runBundle } from './helpers/heading-scope.js';
 
 const NAME = '<input id=name autocomplete=name>', USERNAME = '<input id=username autocomplete=username>';

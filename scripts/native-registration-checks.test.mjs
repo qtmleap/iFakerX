@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { JSDOM, ResourceLoader, VirtualConsole } from 'jsdom';
-import { scanDocument, fillScanned } from '../extension/analyzer.js';
+import { scanDocument, fillScanned } from '../extension/src/analyzer.ts';
 import { SCENARIOS, DEFAULT_URL, DEFAULT_VALUES } from '../tests/fixtures/registration-corpus.js';
 import { buildRegistrationDemo } from './build-registration-demo.mjs';
 import { buildNativeRegistrationChecks } from './build-native-registration-checks.mjs';

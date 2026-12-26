@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { JSDOM } from 'jsdom';
 import { buildRegistrationDemo } from './build-registration-demo.mjs';
-import { createAnalyzerSession } from '../extension/analyzer.js';
+import { createAnalyzerSession } from '../extension/src/analyzer.ts';
 
 test('positive address demos accept one coherent row from every prefecture', async context => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'ifakerx-nationwide-'));

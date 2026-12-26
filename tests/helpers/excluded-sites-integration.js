@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
-import { buildInlineScript } from '../../extension/build.js';
-import { installBackground } from '../../extension/background.js';
+import { buildInlineScript } from '../../extension/build.ts';
+import { installBackground } from '../../extension/src/background.ts';
 
 export const origin = 'http://localhost';
 

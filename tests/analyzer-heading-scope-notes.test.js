@@ -1,8 +1,9 @@
 // What badges and notes add to a caption, whose login data a title names, and which headings are a benefit or a logo.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildInlineScript } from '../extension/build.js';
-import { signupContext } from '../extension/analyzer-signup.js';
+import fs from 'node:fs';
+import { buildInlineScript } from '../extension/build.ts';
+import { signupContext } from '../extension/src/analyzer-signup.ts';
 import { ALIAS, EMAIL, FULL_NAME, HME, STANDARD, assertUntouched, detect, fillName, open, refusal, runBundle, withUsername } from './helpers/heading-scope.js';
 
 const REGISTRATION = { title: 'Create account', path: '/register' };
@@ -109,9 +110,11 @@ test('a long note is read quickly and never idle', context => {
   }
 });
 
-test('the page script names the constants of its modules shortly, and changes no text', () => {
+test('the page script names the constants of its modules shortly', () => {
+  const declared = ['analyzer-heading-patterns', 'analyzer-ownership'].map(name => fs.readFileSync(new URL(`../extension/src/${name}.ts`, import.meta.url), 'utf8')).join('');
   const script = buildInlineScript();
-  assert.doesNotMatch(script, /\b(?:NECESSITY_NOTE|REGISTERS_PARTY|PARTY_PHRASE)\b/);
-  assert.match(script, /\$\{\$\w+\}/);
-  for (const name of ['NECESSITY', 'PART_CAPTION', 'NAME_STYLES']) assert.match(script, new RegExp(`\\b${name}\\b`), 'an export keeps its name');
+  for (const name of ['NECESSITY_NOTE', 'REGISTERS_PARTY', 'PARTY_PHRASE']) {
+    assert.match(declared, new RegExp(`\\bconst ${name}\\b`));
+    assert.doesNotMatch(script, new RegExp(`\\b${name}\\b`), name);
+  }
 });

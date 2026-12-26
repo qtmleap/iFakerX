@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
-import * as analyzer from '../extension/analyzer.js';
-import { createInlineController } from '../extension/inline-controller.js';
-import { installPage } from '../extension/page-controller.js';
+import * as analyzer from '../extension/src/analyzer.ts';
+import { createInlineController } from '../extension/src/inline-controller.ts';
+import { installPage } from '../extension/src/page-controller.ts';
 
 const ORIGIN = 'http://127.0.0.1:8769';
 const POLICY = { origin: ORIGIN, enabled: true, trigger: 'focus', mode: 'confirm', autoApproved: false,

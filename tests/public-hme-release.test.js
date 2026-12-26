@@ -32,13 +32,15 @@ test('public release requires explicit flavor and a readable frozen source root 
 test('public source fingerprint binds actual source and rejects changed inputs before prepared-file access', async context => {
   const directory = await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()), 'public-source-'));
   context.after(() => fs.rm(directory, { recursive: true, force: true }));
-  for (const name of ['extension', 'release', 'experimental/hme', 'scripts/release']) {
+  for (const name of ['extension', 'release', 'experimental/hme', 'scripts/release', 'tsconfig.json']) {
     await fs.cp(path.join(repository, name), path.join(directory, name), { recursive: true });
   }
   const before = await publicSourceFingerprint(directory);
   assert.ok(Object.keys(before).length > 80);
   const config = JSON.parse(await fs.readFile(path.join(directory, 'release/config.json'), 'utf8'));
-  await fs.appendFile(path.join(directory, 'experimental/hme/selected-client.js'), '\nchanged-source');
+  const changed = path.join(directory, 'experimental/hme/selected-client.ts');
+  assert.ok(Object.hasOwn(before, 'experimental/hme/selected-client.ts'));
+  await fs.appendFile(changed, '\nchanged-source');
   await assert.rejects(verifyPublicPrepared({ repositoryRoot: directory, preparedDir: path.join(directory, 'missing'),
     report: { config, publicSourceFingerprint: before } }), /source fingerprint/i);
 });
@@ -50,7 +52,7 @@ const extensionProfile = '66666666-7777-4888-8999-aaaaaaaaaaaa';
 async function publicFixture(context) {
   const root = await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()), 'public-archive-signing-'));
   context.after(() => fs.rm(root, { recursive: true, force: true }));
-  for (const name of ['extension', 'release', 'experimental/hme', 'scripts/release', 'data', 'package.json']) {
+  for (const name of ['extension', 'release', 'experimental/hme', 'scripts/release', 'data', 'package.json', 'tsconfig.json']) {
     await fs.cp(path.join(repository, name), path.join(root, name), { recursive: true });
   }
   const config = JSON.parse(await fs.readFile(path.join(root, 'release/config.json'), 'utf8'));

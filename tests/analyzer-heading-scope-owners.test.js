@@ -1,7 +1,7 @@
 // Whose data a form asks for and what it is for, said by possessives, part captions, groups around it, accessible names and title parts.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { scanDocument } from '../extension/analyzer.js';
+import { scanDocument } from '../extension/src/analyzer.ts';
 import { ALIAS, EMAIL, FULL_NAME, HME, STANDARD, assertUntouched, detect, fillName, open, refusal, runBundle, withUsername } from './helpers/heading-scope.js';
 
 const REGISTRATION = { title: 'Create account', path: '/register' };

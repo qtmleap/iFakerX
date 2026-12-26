@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
-import { countFillable, fillScanned, inspectDocument, scanDocument } from '../extension/analyzer.js';
-import { isConcealed } from '../extension/analyzer-roles.js';
-import { hintConstraint } from '../extension/analyzer-values.js';
-import { createEmailSession } from '../experimental/hme/email-analyzer.js';
-import { generateCandidate } from '../extension/generator.js';
-import { generatePhoneCandidate } from '../extension/phone.js';
+import { countFillable, fillScanned, inspectDocument, scanDocument } from '../extension/src/analyzer.ts';
+import { isConcealed } from '../extension/src/analyzer-roles.ts';
+import { hintConstraint } from '../extension/src/analyzer-values.ts';
+import { createEmailSession } from '../experimental/hme/email-analyzer.ts';
+import { generateCandidate } from '../extension/src/generator.ts';
+import { generatePhoneCandidate } from '../extension/src/phone.ts';
 import { PHONE_DATA } from '../extension/phone-data.js';
 
 const VALUES = { family: '山田', given: '太郎', fullName: '山田 太郎', familyKana: 'ヤマダ', givenKana: 'タロウ', username: 'taro-abc123',

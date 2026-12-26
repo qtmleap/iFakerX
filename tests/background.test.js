@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const background = await import('../extension/background.js').catch(() => ({}));
-const client = await import('../extension/page-session.js').catch(() => ({}));
+const background = await import('../extension/src/background.ts').catch(() => ({}));
+const client = await import('../extension/src/page-session.ts').catch(() => ({}));
 const KEY = 'ifakerxSitePolicyV3';
 const origin = 'http://localhost';
 const profile = { kind: 'debug-local' };

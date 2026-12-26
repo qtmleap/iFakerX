@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import { catalogs } from '../fixtures/locales.js';
 import { JSDOM } from 'jsdom';
 
-export const optionsModule = await import('../../extension/options.js').catch(() => ({}));
+export const optionsModule = await import('../../extension/src/options.ts').catch(() => ({}));
 
 export const optionPath = new URL('../../extension/options.html', import.meta.url);
 

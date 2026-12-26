@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
-import { fillScanned, scanDocument } from '../extension/analyzer.js';
-import { matchesHtmlPattern } from '../extension/analyzer-values.js';
+import { fillScanned, scanDocument } from '../extension/src/analyzer.ts';
+import { matchesHtmlPattern } from '../extension/src/analyzer-values.ts';
 
 const VALUES = { family: '山田', given: '太郎', fullName: '山田 太郎', familyKana: 'ヤマダ', givenKana: 'タロウ',
   fullKana: 'ヤマダ タロウ', username: 'takahashi-abc123', password: 'Zz9!Zz9!Zz9!Zz9!Zz9!' };

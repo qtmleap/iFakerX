@@ -2,11 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { JSDOM } from 'jsdom';
-import { buildContentScript } from '../extension/build.js';
+import { buildContentScript } from '../extension/build.ts';
 
 const root = new URL('../extension/', import.meta.url);
 
-test('committed content.js is in sync with analyzer.js', () => {
+test('committed content.js is in sync with the builder', () => {
   assert.equal(fs.readFileSync(new URL('content.js', root), 'utf8'), buildContentScript());
 });
 
@@ -36,7 +36,7 @@ test('manifest: minimal permissions, loopback hosts only, no remote/inline code'
   const html = fs.readFileSync(new URL('popup.html', root), 'utf8');
   assert.doesNotMatch(html, /<script(?![^>]*\bsrc=)/);
   assert.doesNotMatch(html, /\son\w+=/);
-  for (const filename of ['popup.js', 'generator.js', 'analyzer.js']) {
+  for (const filename of ['src/popup.ts', 'src/generator.ts', 'src/analyzer.ts', 'src/analyzer-patterns.ts']) {
     const source = fs.readFileSync(new URL(filename, root), 'utf8');
     assert.doesNotMatch(source, /localStorage|sessionStorage|storage\.|clipboard|fetch\(|XMLHttpRequest|console\./, filename);
   }

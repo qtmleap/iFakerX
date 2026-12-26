@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { generatePageCandidate } from '../extension/candidate.js';
+import { generatePageCandidate } from '../extension/src/candidate.ts';
 import { settle, basePolicy, connectedPage, install, trustedPageTouch } from './helpers/page-controller.js';
 import { nameReply } from './helpers/name-reply.js';
 import { fixture as authorityFixture, confirmed, origin } from './helpers/site-permissions.js';

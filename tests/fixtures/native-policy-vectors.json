@@ -1,5 +1,5 @@
 {
- "note": "Golden vectors produced from release/location-profile.js and extension/site-settings.js; tests/native-policy.test.js recomputes and compares them.",
+ "note": "Golden vectors produced from release/location-profile.ts and extension/src/site-settings.ts; tests/native-policy.test.js recomputes and compares them.",
  "limits": {
   "maxEntries": 100,
   "maxDocumentBytes": 131072

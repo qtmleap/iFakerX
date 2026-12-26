@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { JSDOM } from 'jsdom';
-import { buildInlineScript } from '../extension/build.js';
-import { buildHmeScripts } from '../experimental/hme/build.mjs';
+import { buildInlineScript } from '../extension/build.ts';
+import { buildHmeScripts } from '../experimental/hme/build.ts';
 import { findExperimentMarkers } from '../scripts/release/artifact-flavor.mjs';
 import { nameReply } from './helpers/name-reply.js';
 
@@ -258,15 +258,19 @@ test('a manual popup fill never adds the undisclosed anonymous email', async () 
   }
 });
 
-test('the HME bundle adds one shared copy of the analyzer modules', () => {
-  const copies = (script, name) => script.split(`function ${name}(`).length - 1;
+test('the HME bundle holds one shared copy of the analyzer modules', () => {
   const standard = buildInlineScript({ profile }), experiment = buildHmeScripts({ profile }).inline;
-  // Only names that a module exports are the same in both, as the standard bundle shortens the others.
-  for (const name of ['hintConstraint', 'isPhoneCandidate']) assert.deepEqual([copies(standard, name), copies(experiment, name)], [1, 2], name);
+  // One string each of the value, phone and role modules, which both parts of the HME script read.
+  for (const text of ['$1-$2-$3', 'not-yet-valid', 'furigana kana']) {
+    assert.deepEqual([standard.split(text).length - 1, experiment.split(text).length - 1], [1, 1], text);
+  }
+  assert.ok(Buffer.byteLength(experiment) <= 240_000);
 });
 
 test('the standard bundle carries no HME markers or wording', () => {
   const script = buildInlineScript({ profile });
   assert.deepEqual(findExperimentMarkers(script), []);
-  assert.doesNotMatch(script, /anonymous email|匿名メール|prepareConfirm|hmeController/i);
+  // The hooks of the address keep their names as properties, so they would show.
+  assert.doesNotMatch(script, /anonymous email|匿名メール|prepareConfirm|captureRegistration|notifyStandardFill/i);
+  assert.match(buildHmeScripts({ profile }).inline, /captureRegistration[\s\S]*notifyStandardFill|notifyStandardFill[\s\S]*captureRegistration/);
 });

@@ -1,8 +1,8 @@
 // Parts of a title, a button or a label that nobody sees or hears: what they may not speak for, and what they do not speak against.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { shownTexts, visibleText } from '../extension/analyzer-dom.js';
-import { signupContext } from '../extension/analyzer-signup.js';
+import { shownTexts, visibleText } from '../extension/src/analyzer-dom.ts';
+import { signupContext } from '../extension/src/analyzer-signup.ts';
 import { ALIAS, EMAIL, HME, STANDARD, TITLE, UNTITLED, assertPages, assertUntouched, detect, form, open, page, runBundle, withUsername } from './helpers/heading-scope.js';
 
 const PLAIN = '<label>Password<input id=password type=password></label>';

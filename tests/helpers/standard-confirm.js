@@ -1,7 +1,7 @@
 import test from 'node:test';
 import { JSDOM } from 'jsdom';
-import * as analyzer from '../../extension/analyzer.js';
-import { createInlineController } from '../../extension/inline-controller.js';
+import * as analyzer from '../../extension/src/analyzer.ts';
+import { createInlineController } from '../../extension/src/inline-controller.ts';
 
 export const VALUES = { family: '山田', given: '太郎', username: 'taro-example', password: 'Private9!PasswordValue' };
 

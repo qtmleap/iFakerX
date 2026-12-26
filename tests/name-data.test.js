@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { NAME_DATA } from '../extension/name-data.js';
-import { NAME_POOLS, generateCandidate } from '../extension/generator.js';
-import { buildBackgroundScript, buildInlineScript } from '../extension/build.js';
+import { NAME_POOLS, generateCandidate } from '../extension/src/generator.ts';
+import { buildBackgroundScript, buildInlineScript } from '../extension/build.ts';
 
 const root = new URL('../', import.meta.url);
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -40,7 +40,9 @@ test('surnames and given names are drawn independently from the complete balance
 });
 
 test('the name dictionary is bundled once, in the background, and never in the page script', () => {
-  const copies = script => script.split('const NAME_DATA = ').length - 1;
+  // The first entry of the dictionary, however the bundler quotes it.
+  const entry = new RegExp(`\\[${NAME_DATA.family[0].map(value => `["'\`]${value}["'\`]`).join(',\\s*')}\\]`, 'g');
+  const copies = script => [...script.matchAll(entry)].length;
   for (const profile of [{ kind: 'debug-local' }, { kind: 'permission-scoped-https' }]) {
     assert.deepEqual([copies(buildBackgroundScript({ profile })), copies(buildInlineScript({ profile }))], [1, 0]);
   }

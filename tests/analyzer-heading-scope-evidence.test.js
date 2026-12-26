@@ -1,7 +1,7 @@
 // What may speak for a registration only when it is seen, and which names of groups, forms and buttons speak against one.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { signupContext } from '../extension/analyzer-signup.js';
+import { signupContext } from '../extension/src/analyzer-signup.ts';
 import { ALIAS, EMAIL, HME, REGISTRATION, STANDARD, TITLE, UNTITLED, assertPages, assertUntouched, detect, form, open, page, runBundle, withUsername } from './helpers/heading-scope.js';
 
 const PLAIN = '<label>Password<input id=password type=password></label>';

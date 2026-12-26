@@ -3,11 +3,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { JSDOM } from 'jsdom';
-import * as analyzer from '../extension/analyzer.js';
-import { buildInlineScript } from '../extension/build.js';
-import { createInlineController } from '../extension/inline-controller.js';
-import { defaultSettings, resolvePolicy } from '../extension/site-settings.js';
-import { buildHmeScripts } from '../experimental/hme/build.mjs';
+import * as analyzer from '../extension/src/analyzer.ts';
+import { buildInlineScript } from '../extension/build.ts';
+import { createInlineController } from '../extension/src/inline-controller.ts';
+import { defaultSettings, resolvePolicy } from '../extension/src/site-settings.ts';
+import { buildHmeScripts } from '../experimental/hme/build.ts';
 import { nameReply } from './helpers/name-reply.js';
 
 const profile = { kind: 'permission-scoped-https' };
@@ -192,7 +192,8 @@ test('with the focus trigger, touching the extra control asks once, and the ordi
 const NAME = '<input id=name autocomplete=name>';
 const MIXED = [['password', PASSWORD, { fillPassword: true }], ['name', NAME, {}]];
 // The page script only trusts real input, which jsdom cannot produce.
-const trusting = buildHmeScripts({ profile }).inline.replaceAll('event?.isTrusted === true', 'true');
+const built = buildHmeScripts({ profile }).inline; // The minifier renames the event, not its property.
+const trusting = built.replace(/(?<![\w$])[\w$]+\?\.isTrusted\s*===\s*(?:!0|true)/g, 'true');
 const touchable = new vm.Script(trusting);
 
 async function touch(run, id) {
@@ -203,7 +204,7 @@ async function touch(run, id) {
 }
 
 test('touching the email of a form with an ordinary field asks once and fills both', async context => {
-  assert.doesNotMatch(trusting, /isTrusted === true/);
+  assert.ok(trusting !== built && !/\?\.isTrusted/.test(trusting));
   for (const [id, field, extra] of MIXED) for (const first of ['email', id]) {
     const run = await open(context, touchable, page(`<input id=email type=email>${field}<input id=other>`), { policy: { trigger: 'focus', ...extra } });
     await touch(run, 'other');

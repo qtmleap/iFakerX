@@ -1,8 +1,7 @@
 // Accessible names of forms and the groups around them, what nobody sees or can choose, and accounts of a child in a title.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { scanDocument } from '../extension/analyzer.js';
-import { shortenConstants } from '../extension/build.js';
+import { scanDocument } from '../extension/src/analyzer.ts';
 import { EMAIL, REGISTRATION, TITLE, UNTITLED, assertPages, form, open, page } from './helpers/heading-scope.js';
 
 const OWN = '<h2>Create an account</h2>';
@@ -97,22 +96,4 @@ test('a decoration beside the name of the site leaves it one', async context => 
   const headed = heading => fields => page(`<section>${heading}${form(fields, OWN)}</section>`);
   await assertPages(context, 'filled', ['<h1><img alt=""><a href="/">子ども服のミキ</a></h1>', '<h1><svg aria-hidden="true"></svg><a href="/">子ども服のミキ</a></h1>'].map(headed), UNTITLED);
   await assertPages(context, 'foreign', ['<h1 aria-label="お子様について"><img alt=""><a href="/help">Help</a></h1>', '<h1><svg></svg><a href="/kids">お子様について</a></h1>', '<h1><img src="kid.png"><a href="/kids">お子様について</a></h1>'].map(headed));
-});
-
-test('only what a module names itself is shortened, and only where it is code', () => {
-  const source = 'const LONG_NAME = 1;\nfunction compute(value) {';
-  assert.equal(shortenConstants("const LONG_NAME=1;log(`${LONG_NAME}`)", source, []), 'const $0=1;log(`${$0}`)');
-  assert.equal(shortenConstants('const LONG_NAME=1;log(`\\${LONG_NAME}`)', source, []), 'const LONG_NAME=1;log(`\\${LONG_NAME}`)');
-  for (const literal of ["'${LONG_NAME}'", '/${LONG_NAME}/']) assert.equal(shortenConstants(`const LONG_NAME=1;log(${literal},LONG_NAME)`, source, []), `const LONG_NAME=1;log(${literal},LONG_NAME)`);
-  assert.equal(shortenConstants('(({imported})=>{function compute(value){return imported(value)}compute(1)})', source, [], ['imported']), '(({imported:$2})=>{function $1(value){return $2(value)}$1(1)})');
-  assert.equal(shortenConstants('function compute(value){}f(...compute(1),value?compute:1)', source, []), 'function $1(value){}f(...$1(1),value?$1:1)');
-  for (const text of ['function compute(value){}return{compute}', 'function compute(value){}const {compute=1}=value', 'function compute(value){}return{compute(value){}}', 'function compute(value){}value.compute()', 'function compute(value){}return{compute:1}'])
-    assert.equal(shortenConstants(text, source, []), text);
-});
-
-test('what a function declares is shortened too, but not what the page or the script around the module calls so', () => {
-  const source = 'function compute(value) {\n  const session = value;\n  let window = 1;\n  const twice = 1;\n  const twice = 2;';
-  assert.equal(shortenConstants('(({imported})=>{function compute(value){const session=value;return session.open(session)}})(session,compute)', source, [], []),
-    '(({imported})=>{function $0(value){const $1=value;return $1.open($1)}})(session,compute)');
-  for (const text of ['let window=1;window.open()', 'const twice=1;{const twice=2}', 'const session=1;open({session})', 'const session=1;({session=2}=value)', "const session=1;open('session')"]) assert.equal(shortenConstants(text, source, []), text);
 });

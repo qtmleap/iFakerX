@@ -4,7 +4,7 @@ Safari-permission-scoped HTTPS beta implementation with separate local-only debu
 Synthetic credentials only; the fixture server is not a real service.
 
 ## Layout
-- `extension/` MV3 Safari Web Extension (plain JS modules). `analyzer.js` is the DOM analyzer; `build.js` generates the
+- `extension/` MV3 Safari Web Extension (TypeScript modules in `extension/src/`). `src/analyzer.ts` is the DOM analyzer; `build.ts` generates the
   private `inline.js` (page suggestions) and `background-entry.js` (authority). Legacy `content.js` is inert.
   **After editing bundled modules run `bun run build`** (tests reject stale bundles).
 - `probe/server.js` loopback fixture (`127.0.0.1:8769`): `/signup`, `/signup-dynamic` (click to mount), `/signup-multistep`, `/login`, `/welcome`.

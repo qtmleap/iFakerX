@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import vm from 'node:vm';
 import { JSDOM } from 'jsdom';
-import * as builder from '../extension/build.js';
+import * as builder from '../extension/build.ts';
 
 const production = { kind: 'permission-scoped-https' };
 const origin = 'https://demo.example';
@@ -213,7 +214,9 @@ test('the production profile rejects the legacy name and unknown profiles; the b
     assert.equal(dom.window.__iFakerXAnalyzer, undefined);
     const background = builder.buildBackgroundScript({ profile: production });
     assert.doesNotMatch(background, /^\s*(import|export)\s/m);
-    assert.match(background, /installBackground\(\)/);
+    assert.doesNotThrow(() => new vm.Script(background));
+    assert.match(background, /ifakerx-page-v4/);
+    assert.doesNotMatch(background, /debug-local|debug-lan/);
     assert.match(background, /permission-scoped-https/);
   } finally { dom.window.close(); }
 });

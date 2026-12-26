@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createHmeSelectedClient, validSelectedAlias } from '../experimental/hme/selected-client.js';
+import { createHmeSelectedClient, validSelectedAlias } from '../experimental/hme/selected-client.ts';
 
 const revision = '11111111-1111-4111-8111-111111111111';
 const catalogRevision = '33333333-3333-4333-8333-333333333333';

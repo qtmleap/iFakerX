@@ -1,6 +1,6 @@
 import test, { beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { loadAddressCandidate, resetAddressCache } from '../extension/address-data.js';
+import { loadAddressCandidate, resetAddressCache } from '../extension/src/address-data.ts';
 
 const BASE = 'safari-web-extension://own/';
 const runtime = { getURL: (relative) => `${BASE}${relative}` };

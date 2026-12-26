@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { generateCandidate, normalizePasswordPolicy, DEFAULT_PASSWORD_POLICY } from '../extension/generator.js';
-import { canonicalJson, defaultSettings, resolvePolicy, validateSettings } from '../extension/site-settings.js';
+import { generateCandidate, normalizePasswordPolicy, DEFAULT_PASSWORD_POLICY } from '../extension/src/generator.ts';
+import { canonicalJson, defaultSettings, resolvePolicy, validateSettings } from '../extension/src/site-settings.ts';
 
 const CLASSES = ['digits', 'lowercase', 'uppercase', 'symbols'];
 const PATTERNS = { digits: /[0-9]/, lowercase: /[a-z]/, uppercase: /[A-Z]/, symbols: /[^A-Za-z0-9]/ };

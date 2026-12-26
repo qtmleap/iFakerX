@@ -15,15 +15,17 @@ export async function createLanExtension({ address, port, outputDirectory, assig
   const sourceDirectory = fileURLToPath(new URL('../extension/', import.meta.url));
   await cp(sourceDirectory, outputDirectory, { recursive: true, errorOnExist: true, force: false });
   await writeFile(join(outputDirectory, 'package.json'), '{"private":true,"type":"module"}\n');
-  const profilePath = join(outputDirectory, 'location-profile.js');
+  const profilePath = join(outputDirectory, 'src/location-profile.ts');
   const profile = { kind: 'debug-lan', origin: `http://${address}:${port}` };
   const source = replaceOnce(await readFile(profilePath, 'utf8'), /export const PROFILE = Object\.freeze\([^\n]+\);/,
     `export const PROFILE = Object.freeze(${JSON.stringify(profile)});`);
   await writeFile(profilePath, source);
-  const { buildContentScript, buildInlineScript, buildBackgroundScript } = await import(pathToFileURL(join(outputDirectory, 'build.js')).href);
-  await writeFile(join(outputDirectory, 'content.js'), buildContentScript());
-  await writeFile(join(outputDirectory, 'inline.js'), buildInlineScript({ profile }));
-  await writeFile(join(outputDirectory, 'background-entry.js'), buildBackgroundScript({ profile }));
+  const builder = await import(pathToFileURL(join(outputDirectory, 'build.ts')).href);
+  await writeFile(join(outputDirectory, 'content.js'), builder.buildContentScript());
+  await writeFile(join(outputDirectory, 'inline.js'), builder.buildInlineScript({ profile }));
+  await writeFile(join(outputDirectory, 'background-entry.js'), builder.buildBackgroundScript({ profile }));
+  await writeFile(join(outputDirectory, 'popup.js'), builder.buildPopupScript({ profile }));
+  await writeFile(join(outputDirectory, 'options.js'), builder.buildOptionsScript({ profile }));
   const manifestPath = join(outputDirectory, 'manifest.json');
   const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
   manifest.name = `${manifest.name} LAN Test`;

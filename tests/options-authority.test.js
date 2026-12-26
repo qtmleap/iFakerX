@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { catalogs } from './fixtures/locales.js';
 import { JSDOM } from 'jsdom';
-import { initializeOptions } from '../extension/options.js';
+import { initializeOptions } from '../extension/src/options.ts';
 
 const base = { version: 3, scopeConfirmed: true, excludedOrigins: [], siteOverrides: [] };
 

@@ -1,8 +1,8 @@
 // What stands before, beside or around a caption and must not mask what it says: hidden parts, other notes, a login, and hidden text in graphics.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { callTexts, shownTexts } from '../extension/analyzer-dom.js';
-import { signupContext } from '../extension/analyzer-signup.js';
+import { callTexts, shownTexts } from '../extension/src/analyzer-dom.ts';
+import { signupContext } from '../extension/src/analyzer-signup.ts';
 import { ALIAS, EMAIL, HME, REGISTRATION, STANDARD, TITLE, UNTITLED, assertPages, assertUntouched, detect, form, open, page, runBundle, withUsername } from './helpers/heading-scope.js';
 
 const PLAIN = '<label>Password<input id=password type=password></label>';

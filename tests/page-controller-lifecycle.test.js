@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import * as analyzer from '../extension/analyzer.js';
-import { generateCandidate, NAME_STYLES } from '../extension/generator.js';
+import * as analyzer from '../extension/src/analyzer.ts';
+import { generateCandidate, NAME_STYLES } from '../extension/src/generator.ts';
 import { origin, MARKUP, settle, basePolicy, allowed, stubAnalyzer, deferred, features, open, stubSession, connectedPage, install, trustedPageTouch } from './helpers/page-controller.js';
 
 for (const moment of ['generation', 'scan', 'fill']) test(`manual ${moment} rejects a changed semantic evidence key`, async context => {
