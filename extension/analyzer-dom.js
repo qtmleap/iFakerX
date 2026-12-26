@@ -2,29 +2,47 @@
 export const normalized = (text) => String(text || '').normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
 
 const isMuted = (node) => node.getAttribute?.('aria-hidden') === 'true' || node.hasAttribute?.('hidden');
-// The name of an element by its label or content, with what the graphics in it are called where they stand, apart from the words beside them, and without
-// what is hidden from it. Elements that follow each other are words of their own.
-function spoken(node, skips = isMuted) {
-  if (node.nodeType === 3) return node.data;
-  const name = node.getAttribute?.('aria-label') || node.getAttribute?.('alt') || (/^(?:svg|br)$/.test(node.localName) && `${node.textContent} `);
-  return name ? ` ${name} ` : [...node.childNodes].filter((child) => !skips(child))
-    .map((child) => (child.nodeType === 1 && [1, 8].includes(child.previousSibling?.nodeType) ? ' ' : '') + spoken(child, skips)).join('');
-}
 const GRAPHICS = 'img, svg, [role="img"]';
-// What is in an element, in order, without what is skipped. A part with neither a word nor a graphic, such as a path, is left out before anybody looks at it.
-const within = (el, skips) => [...el.childNodes].filter((node) => (node.textContent || node.matches?.(GRAPHICS) || node.querySelector?.(GRAPHICS)) && !skips(node)).flatMap((node) => [node, ...within(node, skips)]);
-const written = (el, skips) => within(el, skips).map((node) => node.nodeType === 3 ? node.data : '').join('');
-// Whether a part of what is seen is not. It only looks at the part itself, as whoever asks comes from the element down and leaves out what is in a hidden part.
-const isUnshown = (node, labelled) => inClosedDetails(node, node.parentNode) || (node.nodeType === 1 && (node.matches('[hidden], [inert]') || (isMuted(node) && (!labelled || node.localName === 'svg')) || isHidden(node, styleOf(node))));
+// An answer about each node that is found once, as the parts of an element are asked for again by each graphic they are in.
+function once(compute) {
+  const results = new Map();
+  return (node) => {
+    if (!results.has(node)) results.set(node, compute(node));
+    return results.get(node);
+  };
+}
+// What is in an element, in order, without what is skipped, and the text of that. A part with neither a word nor a graphic, such as a path, is left out before anybody looks at it.
+function reader(skips) {
+  const holds = once((node) => node.nodeType === 3 ? !!node.data : !!node.matches?.(GRAPHICS) || [...node.childNodes].some(holds));
+  const parts = once((node) => [...node.childNodes].filter((child) => holds(child) && !skips(child)));
+  const written = once((node) => node.nodeType === 3 ? node.data : parts(node).map(written).join(''));
+  return { parts, written };
+}
+// Whether a part of what is seen is not. It only looks at the part itself, as whoever asks comes from the element down and leaves out what is in a hidden part. The title of a graphic
+// names it, although no browser has to draw it.
+const isUnshown = (node, labelled) => inClosedDetails(node, node.parentNode) || (node.nodeType === 1 && (node.matches('[hidden], [inert]') || (isMuted(node) && (!labelled || node.localName === 'svg')) || (!node.matches('svg title') && isHidden(node, styleOf(node)))));
 // The text of an element that is seen, without what nobody sees or hears in it. A label of its own speaks for the letters in it that are only seen.
-const shownText = (el) => written(el, (node) => isUnshown(node, el.hasAttribute('aria-label')));
+const shownText = (el) => reader((node) => isUnshown(node, el.hasAttribute('aria-label'))).written(el);
 export const visibleText = (el) => !el.children.length || isUnseen(el) ? el.textContent : shownText(el);
 // What it is called and shows by itself, by its name first and as its bare text last. `shown` leaves out what nobody sees.
 // A graphic that is hidden no less than the element is, such as a decoration, has no name.
 function ownTexts(el, shown) {
-  const skips = shown ? (node) => isUnshown(node) : isMuted, graphics = within(el, skips).filter((node) => node.matches?.(GRAPHICS));
-  return [...[el, ...graphics].flatMap((node) => [spoken(node, skips), node.getAttribute('alt')]),
-    el.localName === 'input' ? el.value : shown ? shownText(el) : written(el, (node) => node.localName === 'svg' && !graphics.includes(node))];
+  const skips = once(shown ? (node) => isUnshown(node) : isMuted), { parts, written } = reader(skips), graphics = new Set();
+  const collect = (node) => parts(node).forEach((part) => {
+    if (part.matches?.(GRAPHICS)) graphics.add(part);
+    collect(part);
+  });
+  collect(el);
+  // The name of an element by its label or content, with what the graphics in it are called where they stand, apart from the words beside them, and without
+  // what is hidden from it. Elements that follow each other are words of their own. What is seen of a graphic is read part by part, as its text may be hidden too.
+  const spoken = once((node) => {
+    if (node.nodeType === 3) return node.data;
+    const name = node.getAttribute?.('aria-label') || node.getAttribute?.('alt') || (/^(?:svg|br)$/.test(node.localName) && `${shown ? written(node) : node.textContent} `);
+    return name ? ` ${name} ` : [...node.childNodes].filter((child) => !skips(child))
+      .map((child) => (child.nodeType === 1 && [1, 8].includes(child.previousSibling?.nodeType) ? ' ' : '') + spoken(child)).join('');
+  });
+  return [...[el, ...graphics].flatMap((node) => [spoken(node), node.getAttribute('alt')]),
+    el.localName === 'input' ? el.value : !shown ? reader((node) => node.localName === 'svg' && !graphics.has(node)).written(el) : el.hasAttribute('aria-label') ? shownText(el) : written(el)];
 }
 export const labelledNodes = (el) => (el.getAttribute('aria-labelledby')?.match(/\S+/g) ?? []).map((id) => el.ownerDocument.getElementById(id)).filter(Boolean);
 // What the elements named by `aria-labelledby` say, one by one and, when there are several, as the one name they make up, heard or seen.

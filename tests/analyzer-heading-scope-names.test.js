@@ -109,3 +109,10 @@ test('only what a module names itself is shortened, and only where it is code', 
   for (const text of ['function compute(value){}return{compute}', 'function compute(value){}const {compute=1}=value', 'function compute(value){}return{compute(value){}}', 'function compute(value){}value.compute()', 'function compute(value){}return{compute:1}'])
     assert.equal(shortenConstants(text, source, []), text);
 });
+
+test('what a function declares is shortened too, but not what the page or the script around the module calls so', () => {
+  const source = 'function compute(value) {\n  const session = value;\n  let window = 1;\n  const twice = 1;\n  const twice = 2;';
+  assert.equal(shortenConstants('(({imported})=>{function compute(value){const session=value;return session.open(session)}})(session,compute)', source, [], []),
+    '(({imported})=>{function $0(value){const $1=value;return $1.open($1)}})(session,compute)');
+  for (const text of ['let window=1;window.open()', 'const twice=1;{const twice=2}', 'const session=1;open({session})', 'const session=1;({session=2}=value)', "const session=1;open('session')"]) assert.equal(shortenConstants(text, source, []), text);
+});

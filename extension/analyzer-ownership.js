@@ -1,5 +1,5 @@
 // Whose data a control asks for, said by its labels, the groups around it and the heading over it.
-import { callTexts, ineligibleReason, isUnseen, labelledNames, shownTexts } from './analyzer-dom.js';
+import { allTexts, callTexts, ineligibleReason, isUnseen, labelledNames, shownTexts } from './analyzer-dom.js';
 import { NECESSITY, PLACE, blockBeside, captionSubject, formHeadings, hasFields, headingRank, holdsOnly, isBrand, isDataField, isPartCaption, isRegistrationCaption, isStepCaption, joined, legends, memo,
   precedes, readPage, takesData } from './analyzer-headings.js';
 
@@ -53,7 +53,7 @@ const JP_APART = `別途、?ご?${JP_MAKE}`;
 const JP_NOT = 'では?(?:(?:あり|ござい)ません|な)';
 const JP_MUST = `必要(?:で[すごあ]|と|にな)|必須(?!${JP_NOT})`;
 // That the registration itself has to be made may be said in more ways.
-const JP_NEEDED = `(?:登録|作成|入力)(?:する|し|の)?[はが]?(?:${JP_MUST}|必要(?:が(?:(?:あり|ござい)ま(?!せん)|ある)|[)\\]】、。,.!?]|$)|な(?:ければ(?=[ない]|.{0,12}ません)|いと))`;
+const JP_NEEDED = `(?:登録|作成|入力)(?:する|し|の)?[はが]?(?:${JP_MUST}|必要(?:が(?:(?:あり|ござい)ま(?!せん)|ある)|[)\\]】、。,.!?]|$)|な(?:ければ(?=[ない]|.{0,12}(?:ません|(?:でき|出来|使え)ない))|いと))`;
 // That the account may be changed offers none.
 const JP_EDIT = '(?:変更|編集|更新)';
 const JP_OFFER = `(?<!${JP_EDIT}(?:する(?:こと|事)|して)?[がはも]?)(?:(?:でき|出来)(?!ません|な)|いただけ|頂け)|${JP_MAKE}(?:[・や]${JP_EDIT})?[はがも]?(?:でき|出来|不?可)|作れ|不要|任意|無料|対象外|必須${JP_NOT}|必要[はが]?(?:な[いし]|ありません)|[要い]り?ません|` +
@@ -147,9 +147,9 @@ export const namesWithin = (form) => [...form.querySelectorAll(GROUPS)].flatMap(
 // for its fields, unless it says nothing else over a choice. A caption of a step or a part ends nothing but earlier fields.
 function headingParts(form) {
   const cache = { page: readPage(form.ownerDocument) };
-  const headings = formHeadings(form, true, true, cache);
+  const headings = formHeadings(form, true, true, cache), textsOf = (heading) => memo(cache, 'texts', heading, () => allTexts(heading));
   const grouped = legends(form, cache.page).some(titlesOtherParty) || namesAround(form, cache.page).some(titlesOtherParty);
-  if (grouped || !headings.some((heading) => callTexts(heading).some(titlesOtherParty))) return { cache, grouped, parts: [] };
+  if (grouped || !headings.some((heading) => textsOf(heading).some(titlesOtherParty))) return { cache, grouped, parts: [] };
   const titles = new Set(formHeadings(form, false, true, cache));
   const fields = [...form.elements].filter(isDataField);
   // The ranks of the visible benefits in each block beside the form. A heading in no such block shares its own with none.
@@ -157,7 +157,7 @@ function headingParts(form) {
   for (const heading of headings) if (callTexts(heading).some((text) => BENEFIT.test(captionSubject(joined(text)))) && !isUnseen(heading)) benefits(heading).add(headingRank(heading));
   const isPanel = (heading) => !form.contains(heading) && callTexts(heading).every(isOffer) && benefits(heading).has(headingRank(heading));
   const parts = headings.map((heading, index) => {
-    const texts = callTexts(heading), owner = texts.some(statesOtherOwner);
+    const texts = textsOf(heading), owner = texts.some(statesOtherOwner);
     const holds = (node) => takesData(node, cache) || (form.contains(node) && hasFields(node, cache) && (!owner || (texts.some(isAlone) && [...node.querySelectorAll('select, [type=radio]')].some((control) => precedes(heading, control, cache) && !isUnseen(control)))));
     let block = ineligibleReason(heading) ? null : heading.parentElement;
     while (block && !holds(block)) block = block.parentElement;
@@ -168,8 +168,8 @@ function headingParts(form) {
 }
 
 // A heading covers what follows it, up to the end of the block that holds its fields or the next heading of its rank.
-// `scan` keeps the headings of each form while the page is read once, so it must not outlive a write.
-function underForeignHeading(el, scan = new Map()) {
+// `scan` keeps the headings of each form, and what the captions of its groups say, while the page is read once, so it must not outlive a write.
+function underForeignHeading(el, scan) {
   const { form } = el;
   if (!form) return false;
   if (!scan.has(form)) scan.set(form, headingParts(form));
@@ -185,13 +185,13 @@ function underForeignHeading(el, scan = new Map()) {
 }
 
 // True when a control, a group around it or the heading over it asks for the data of a recipient, payer or relative.
-export function belongsToOtherParty(el, scan) {
+export function belongsToOtherParty(el, scan = new Map()) {
   if (attributeOfOtherParty(el) || namesOf(el).some(namesOtherParty)) return true;
   if (el.form && (attributeOfOtherParty(el.form) || namesOf(el.form, false).some(titlesOtherParty))) return true;
   for (let node = el.parentElement; node && node !== el.form; node = node.parentElement) {
     const caption = node.localName === 'tr' ? node.querySelector(':scope > th') :
       node.localName === 'dd' ? node.previousElementSibling : node.querySelector(':scope > legend');
-    if ([...namesOf(node, false), ...(caption ? callTexts(caption) : [])].some(titlesOtherParty)) return true;
+    if (namesOf(node, false).some(titlesOtherParty) || (caption && memo(scan, 'captions', caption, () => allTexts(caption).some(titlesOtherParty)))) return true;
     if (node.localName === 'fieldset' && attributeOfOtherParty(node)) return true;
   }
   return underForeignHeading(el, scan);
