@@ -6,21 +6,39 @@ function replaceCount(source, pattern, replacement, count, description) {
   return source.replace(pattern, typeof replacement === 'function' ? replacement : () => replacement);
 }
 
+function buildConfigOwners(projectText) {
+  const listOwners = new Map();
+  for (const match of projectText.matchAll(/([A-F0-9]{24}) \/\* [^\n]+ \*\/ = \{\n\t\t\tisa = PBXNativeTarget;([\s\S]*?)\n\t\t\};/g)) {
+    const body = match[2];
+    const listId = body.match(/buildConfigurationList = ([A-F0-9]{24})/)?.[1];
+    const name = body.match(/\bname = (?:"([^"]+)"|([^;\s]+));/);
+    if (listId && (name?.[1] || name?.[2])) listOwners.set(listId, `PBXNativeTarget "${name[1] || name[2]}"`);
+  }
+  const configOwners = new Map();
+  for (const match of projectText.matchAll(/([A-F0-9]{24}) \/\* ([^\n]+) \*\/ = \{\n\t\t\tisa = XCConfigurationList;\n\t\t\tbuildConfigurations = \(([\s\S]*?)\n\t\t\t\);/g)) {
+    const owner = listOwners.get(match[1]) || match[2];
+    for (const entry of match[3].matchAll(/([A-F0-9]{24})/g)) configOwners.set(entry[1], owner);
+  }
+  return configOwners;
+}
+
 export function patchProject(projectText, input) {
   const config = validateConfig(input);
+  const configOwners = buildConfigOwners(projectText);
   let configurations = 0;
   let targetConfigurations = 0;
   let appConfigurations = 0;
   let extensionConfigurations = 0;
-  let output = projectText.replace(/([A-F0-9]{24}) \/\* ([^\n]+) \*\/ = \{\n\t\t\tisa = XCBuildConfiguration;\n\t\t\tbuildSettings = \{([\s\S]*?)\n\t\t\t\};\n\t\t\tname = (Debug|Release);\n\t\t\};/g, (block, identifier, title) => {
+  let output = projectText.replace(/([A-F0-9]{24}) \/\* ([^\n]+) \*\/ = \{\n\t\t\tisa = XCBuildConfiguration;(?:\n\t\t\tbaseConfigurationReference = [^;]+;)?\n\t\t\tbuildSettings = \{([\s\S]*?)\n\t\t\t\};\n\t\t\tname = (Debug|Release);\n\t\t\};/g, (block, identifier, title) => {
     configurations += 1;
     let updated = replaceCount(block, /IPHONEOS_DEPLOYMENT_TARGET = [^;]+;/g, `IPHONEOS_DEPLOYMENT_TARGET = ${config.minimumOS};`, 1, 'deployment');
-    if (!title.includes('PBXNativeTarget')) return updated;
+    const owner = title.includes('PBXNativeTarget') ? title : (configOwners.get(identifier) || title);
+    if (!owner.includes('PBXNativeTarget')) return updated;
     targetConfigurations += 1;
-    const extension = title.includes(`"${config.appName} Extension"`);
+    const extension = owner.includes(`"${config.appName} Extension"`);
     if (extension) extensionConfigurations += 1;
     else {
-      if (!title.includes(`"${config.appName}"`)) throw new Error('Unsupported project target name');
+      if (!owner.includes(`"${config.appName}"`)) throw new Error(`Unsupported project target name: ${owner}`);
       appConfigurations += 1;
       updated = replaceCount(updated, /INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = [^;]+;/g, 'INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait";', 1, 'iPhone orientation');
     }
@@ -33,7 +51,7 @@ export function patchProject(projectText, input) {
     const entitlements = `${config.appName}${extension ? ' Extension/Extension' : '/App'}.entitlements`;
     return replaceCount(updated, /CODE_SIGN_STYLE = Automatic;/g, `CODE_SIGN_STYLE = Automatic;\n\t\t\t\tCODE_SIGN_ENTITLEMENTS = ${JSON.stringify(entitlements)};\n\t\t\t\tDEVELOPMENT_TEAM = ${config.teamId};${encryption}`, 1, 'automatic signing');
   });
-  if (configurations !== 6 || targetConfigurations !== 4 || appConfigurations !== 2 || extensionConfigurations !== 2) throw new Error('Unsupported project template configuration counts');
+  if (configurations !== 6 || targetConfigurations !== 4 || appConfigurations !== 2 || extensionConfigurations !== 2) throw new Error(`Unsupported project template configuration counts (total=${configurations}, target=${targetConfigurations}, app=${appConfigurations}, ext=${extensionConfigurations})`);
   const identifiers = ['FACADE000000000000000001', 'FACADE000000000000000002', 'FACADE000000000000000003', 'FACADE000000000000000004'];
   if (identifiers.some((identifier) => output.includes(identifier)) || output.includes('PrivacyInfo.xcprivacy')) throw new Error('Unexpected existing privacy project entries');
   output = replaceCount(output, /\/\* End PBXBuildFile section \*\//g,
