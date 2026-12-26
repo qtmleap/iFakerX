@@ -1,24 +1,36 @@
 // What an element is called, and whether anybody sees or can use it.
 export const normalized = (text) => String(text || '').normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
 
+const isMuted = (node) => node.getAttribute?.('aria-hidden') === 'true' || !!node.hasAttribute?.('hidden');
 // The name of an element by its label or content, with what the graphics in it are called where they stand, apart from the words beside them, and without
 // what is hidden from it. Elements that follow each other are words of their own.
-function spoken(node) {
+function spoken(node, skips = isMuted) {
   if (node.nodeType === 3) return node.data;
   const name = node.getAttribute?.('aria-label') || node.getAttribute?.('alt') || (/^(?:svg|br)$/.test(node.localName) && `${node.textContent} `);
-  return name ? ` ${name} ` : [...node.childNodes].filter((child) => child.getAttribute?.('aria-hidden') !== 'true')
-    .map((child) => (child.nodeType === 1 && [1, 8].includes(child.previousSibling?.nodeType) ? ' ' : '') + spoken(child)).join('');
+  return name ? ` ${name} ` : [...node.childNodes].filter((child) => !skips(child))
+    .map((child) => (child.nodeType === 1 && [1, 8].includes(child.previousSibling?.nodeType) ? ' ' : '') + spoken(child, skips)).join('');
 }
-// What it is called and shows by itself, by its name first and as its bare text last.
-const ownTexts = (el) => [...[el, ...el.querySelectorAll('img, svg, [role="img"]')].flatMap((node) => [spoken(node), node.getAttribute('alt')]), el.localName === 'input' ? el.value : el.textContent];
+const written = (node, skips) => node.nodeType === 3 ? node.data : [...node.childNodes].filter((child) => !skips(child)).map((child) => written(child, skips)).join('');
+const isUnshown = (node, labelled) => node.nodeType === 1 && (isUnseen(node) || (isMuted(node) && (!labelled || node.localName === 'svg')));
+// The text of an element that is seen itself, without what nobody sees or hears in it. A label of its own speaks for the letters in it that are only seen.
+export const visibleText = (el) => !el.children.length || isUnseen(el) ? el.textContent : written(el, (node) => isUnshown(node, el.hasAttribute('aria-label')));
+// Whether a part of the element is hidden no more than that is itself. A graphic that is, such as a decoration, has no name.
+const HIDES = '[aria-hidden="true"], [hidden]';
+const isShared = (node, el) => node.closest(HIDES) === el.closest(HIDES);
+// What it is called and shows by itself, by its name first and as its bare text last. `shown` leaves out what nobody sees.
+const ownTexts = (el, shown) => [...[el, ...el.querySelectorAll('img, svg, [role="img"]')].filter((node) => isShared(node, el) && !(shown && node !== el && isUnseen(node)))
+  .flatMap((node) => [spoken(node, shown ? isUnshown : isMuted), node.getAttribute('alt')]),
+el.localName === 'input' ? el.value : shown ? visibleText(el) : written(el, (node) => node.localName === 'svg' && !isShared(node, el))];
 export const labelledNodes = (el) => (el.getAttribute('aria-labelledby')?.match(/\S+/g) ?? []).map((id) => el.ownerDocument.getElementById(id)).filter(Boolean);
 // What the elements named by `aria-labelledby` say, one by one and, when there are several, as the one name they make up, heard or seen.
-export function labelledNames(el, read = ownTexts) {
+export function labelledNames(el, read = (node) => ownTexts(node)) {
   const names = labelledNodes(el).map((node) => [read(node)].flat());
   return [...names.flat(), ...(names.length > 1 ? [0, -1].map((at) => names.map((texts) => texts.at(at)).join(' ')) : [])];
 }
-// What a link or button is called, by its accessible names and to the eye.
-export const callTexts = (call) => [...new Set([...labelledNames(call), ...ownTexts(call)].map(normalized).filter(Boolean))];
+const textsOf = (call, shown) => [...new Set([...labelledNames(call), ...ownTexts(call, shown)].map(normalized).filter(Boolean))];
+// What a link or button is called, by its accessible names and to the eye, and what is shown of that, which alone may speak for a registration.
+export const callTexts = (call) => textsOf(call);
+export const shownTexts = (call) => textsOf(call, true);
 
 export function hiddenReason(el) {
   const win = el.ownerDocument.defaultView;

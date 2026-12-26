@@ -105,6 +105,7 @@ test('only what a module names itself is shortened, and only where it is code', 
   assert.equal(shortenConstants('const LONG_NAME=1;log(`\\${LONG_NAME}`)', source, []), 'const LONG_NAME=1;log(`\\${LONG_NAME}`)');
   for (const literal of ["'${LONG_NAME}'", '/${LONG_NAME}/']) assert.equal(shortenConstants(`const LONG_NAME=1;log(${literal},LONG_NAME)`, source, []), `const LONG_NAME=1;log(${literal},LONG_NAME)`);
   assert.equal(shortenConstants('(({imported})=>{function compute(value){return imported(value)}compute(1)})', source, [], ['imported']), '(({imported:$2})=>{function $1(value){return $2(value)}$1(1)})');
+  assert.equal(shortenConstants('function compute(value){}f(...compute(1),value?compute:1)', source, []), 'function $1(value){}f(...$1(1),value?$1:1)');
   for (const text of ['function compute(value){}return{compute}', 'function compute(value){}const {compute=1}=value', 'function compute(value){}return{compute(value){}}', 'function compute(value){}value.compute()', 'function compute(value){}return{compute:1}'])
     assert.equal(shortenConstants(text, source, []), text);
 });

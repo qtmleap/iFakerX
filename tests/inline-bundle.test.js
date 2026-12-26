@@ -113,7 +113,7 @@ test('page scripts stay small and carry no name pools', () => {
   assert.match(builder.buildBackgroundScript(), tuple, 'the pattern recognizes a pool entry');
   // The HME script carries its own analyzer copy, so its budget is larger.
   for (const [script, limit] of [[builder.buildInlineScript(), 150_000], [fs.readFileSync(new URL('../extension/inline.js', import.meta.url), 'utf8'), 150_000],
-    [builder.buildInlineScript({ profile: production }), 150_000], [buildHmeScripts({ profile: production }).inline, 250_000]]) {
+    [builder.buildInlineScript({ profile: production }), 150_000], [buildHmeScripts({ profile: production }).inline, 240_000]]) {
     assert.ok(Buffer.byteLength(script) < limit, `${Buffer.byteLength(script)} bytes`);
     assert.doesNotMatch(script, tuple);
     assert.doesNotMatch(script, /NAME_DATA|NAME_POOLS|pickName/);

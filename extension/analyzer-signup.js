@@ -1,12 +1,12 @@
-import { callTexts, hiddenReason, ineligibleReason, isConcealed, labelledNodes, normalized } from './analyzer-dom.js';
+import { callTexts, hiddenReason, ineligibleReason, isConcealed, labelledNodes, normalized, shownTexts } from './analyzer-dom.js';
 import { CHANGE, CHANGES, CONTROLS, HEADINGS, JP_CHANGE, NAV_FOOTER, NECESSITY, NOTE, PART_CAPTION, RESTORE, advertises, applicableForm, captionSubject, formHeadings, imagesOf, isAside, isData, isField, isIdleNote, isLinked,
   isRegistrationAction, isStepCaption, isTitle, joined, lastingTitles, legends, memo, opens, precedes, readPage, registers, registrationText, withoutNecessity } from './analyzer-headings.js';
 import { labelTexts, namesAround, namesOf, namesWithin, registersOther, tails, textKey } from './analyzer-ownership.js';
 import { autocompleteTokens, controlIneligibleReason, isScoped, resolveRole } from './analyzer-roles.js';
 import { controlFits, hintConstraint } from './analyzer-values.js';
 
-// The label of a password that exists already, by its key.
-const CURRENT = /^(?:enter)?(?:your)?(?:current|old|existing|previous)password|^(?:現在|今(?!後|回|すぐ)|旧|以前|これまで)[^新]*パスワード/;
+// The label of a password that exists already, by its key. One that was not used before, or is another than that, is new.
+const CURRENT = /^(?:please,?)?(?:enter|type|confirm)?(?:your|the)?(?:current|old|existing|previous)password|^password[(-](?:current|old|existing)|^(?:現|今(?!後|回|すぐ|から)|旧|古い|変更前|前回?の|以前|これまで)(?:(?!新|ない|異な|違う|別の).)*?パスワード(?!とは?(?:異|違|別))|^パスワード[(-]?(?:現|旧|古い|変更前)/;
 // `fresh` are the new passwords of the registrant, `marked` all of them. One for shipping or billing tells nothing about the form.
 export function passwordSignals(form) {
   let current = false;
@@ -14,7 +14,7 @@ export function passwordSignals(form) {
   for (const el of form.elements) {
     if (el.localName !== 'input' || el.type !== 'password') continue;
     const tokens = autocompleteTokens(el) || [];
-    if (tokens.includes('current-password') || labelTexts(el).some((text) => CURRENT.test(textKey(text)))) current = true;
+    if (tokens.includes('current-password') || [...namesOf(el), ...[...el.labels].flatMap(callTexts)].some((text) => CURRENT.test(textKey(text).replace(/^[^\p{L}]+/u, '')))) current = true;
     else if (tokens.includes('new-password')) marked.push(el);
   }
   return { current, marked, fresh: marked.filter((el) => !isScoped(el)) };
@@ -26,27 +26,32 @@ const NEGATIVE = new RegExp('^(?:(?:log|sign)[ -]?in\\b(?! (?:details|info|crede
   '(?:(?:your|my) )?account (?:settings|preferences|security|recovery)\\b|security settings\\b|(?:edit|update|manage|delete|recover)(?: (?:your|the|my))?(?: (?:user|member|personal|security|log[ -]?in|sign[ -]?in))? (?:account|profile|password|credentials|settings|log[ -]?in|sign[ -]?in)\\b|(?:アカウント|会員|メンバー|ユーザー?|プロフィール)(?:登録)?(?:情報|内容)?(?:の?設定|[のを]?(?:編集|変更|更新|削除|復旧(?!用)))|(?:アカウント|会員)の?退会|アカウント[のを]?(?:回復|復元)(?!用)|' + RESTORE + '\\b|' +
   'ご?(?:登録|お客様|個人)(?:情報|内容)[のを]?ご?(?:編集|変更|更新)|退会の?お?手続)');
 
-const MARKS = '[-–—:/|・ *※]*';
-const BADGE = new RegExp(`^${MARKS}(?:${NECESSITY.source}[-–—:/|・., *※、。!]*)*`);
+const MARKS = '[-–—:/|・., *※、。!]*';
+const BADGE = new RegExp(`^${MARKS}(?:${NECESSITY.source}${MARKS})*`);
 // The notes a caption opens with, before any word of its own.
-const LEADING = /^(?:[-–—:/|・., *※、。!]|[([【][^)\]】]*[)\]】]?)*/;
-// Such a note that says of its first words, and not of others beside them, that a registration does not need them. What else is free or not needed waives none.
-const WAIVED = /^(?:[^ ・,.、。:/|(!必–—-]*(?:(?<!送料|会員登録)(?:不要|[な無]し)|手数料無料|必要[はが]?(?:ありま|[な無][しい]))|(?:\w|[ -](?=\w))* not (?:required|needed|necessary))/;
+const LEADING = new RegExp(`^${MARKS}(?:[([【][^)\\]】]*[)\\]】]?${MARKS})*`);
+// The parts of such a note, and one that says of all its words that a registration does not need them. What else is free or not needed waives none.
+const PARTS = / ?(?:[・,.、。:;/|(!?–—]|-(?!\w)) ?| (?=[^ -~]|-)/;
+const WAIVED = /^(?:[^必]*(?:(?<!送料|会員登録)(?:不要|[な無]し)|手数料無料|必要で?[はが]?(?:(?:あり|ござい)ません|[な無][しい]))(?:です)?|(?:\w|[ -](?=\w))* not (?:required|needed|necessary))$/;
 // Expects a caption without its step number. A badge, as `(Required)`, says nothing, and a bracketed word before the caption is one of its own. A note beside the first words only counts when it
 // speaks of a change: with these words, by itself, or on the account or the data they name. A login before something else, as `log in to update`, is none.
 // To ask politely is to ask, unless it is for later.
 function negativeText(text) {
   const notes = [], before = isIdleNote(text) ? [] : [text.replace(/^登録後に?、? ?/, '')];
-  const badged = ` ${text.replace(BADGE, '')}`, bare = (part) => captionSubject(joined(part).replace(BADGE, '')).replace(polite, '');
-  const caption = badged.replace(NOTE, ''), start = LEADING.exec(badged)[0].length, polite = isIdleNote(caption) ? '' : /^please /;
+  const badged = ` ${text.replace(BADGE, '')}`, caption = badged.replace(NOTE, ''), start = LEADING.exec(badged)[0].length;
+  const bare = (part) => {
+    const said = captionSubject(joined(part).replace(BADGE, ''));
+    return isIdleNote(said) ? said : said.replace(/^please,? /, '');
+  };
   const whole = badged.replace(NOTE, (_, inner, behind, at) => {
     const note = captionSubject(inner ?? behind);
     // To set up login data is part of a registration, but not to set up an account.
     if (note === '設定') return note;
     if (isIdleNote(note)) return '';
-    const changes = CHANGES.test(note);
+    const changes = CHANGES.test(note), parts = note.split(PARTS).filter(Boolean), asked = parts.filter((said) => !WAIVED.test(said));
     if (changes) notes.push(note);
-    else if (at < start && !WAIVED.test(note)) before.push(note);
+    // A request is one wherever it stands, but not one to those who have an account.
+    else if (at < start || /^please\b(?!.*\b(?:if|already)\b)/.test(note)) before.push(...asked.length < parts.length ? asked : [note]);
     return changes ? ` ${note} ` : '';
   });
   const part = bare(withoutNecessity(joined(caption)));
@@ -70,6 +75,12 @@ function isMasthead(header, form, cache) {
   const names = titles.map((title) => callTexts(title).map(captionSubject).some(negativeText));
   return titles.length > 1 && (titles.every(isLinked) || (openingTitles(form, cache).some(registers) &&
     (!!header.querySelector(`nav, [role="navigation"]${names[0] ? '' : ', a, [role="link"]'}`) || names.every(Boolean))));
+}
+
+// The name of what is around a registration may offer a login too, but nothing else.
+function offersLogin(text) {
+  const rest = text.replace(/(?:log|sign)[ -]?in\b|(?:ログ|サイン)イン/g, '|');
+  return rest !== text && !CHANGES.test(text) && !rest.split(/\b(?:and|or|to|for)\b|または|して|[-–—・/|,、&:(]/).some((part) => negativeText(part.trim()));
 }
 
 // The headings before or in the form, and those the page names it by. Any may speak against a registration, but only a title that is seen for one.
@@ -143,7 +154,7 @@ function formContext(form, forms, doc, page) {
   const { headings, outer, positiveHeadings } = scopedHeadings(form, page);
   const evidence = formActions(form, page), submitters = evidence.filter((action) => action.submits);
   // A button that nobody sees registers nothing, but may speak against it.
-  const seen = evidence.filter((action) => !isConcealed(action.control));
+  const seen = evidence.filter((action) => !isConcealed(action.control)).map((action) => ({ ...action, texts: shownTexts(action.control) }));
   const title = normalized(doc.title), pageSubject = captionSubject(title), unique = forms.length === 1;
   const pathname = doc.location.pathname;
   const paths = [form.getAttribute('action'), ...submitters.flatMap(({ control }) => control.getAttribute('formaction') ?? [])]
@@ -160,12 +171,13 @@ function formContext(form, forms, doc, page) {
   const submitted = submitters.flatMap((action) => action.texts).map(captionSubject);
   // What else a form offers does not speak against it when its submit button registers.
   const registersHere = seen.some((action) => action.submits && action.texts.map(captionSubject).some(isRegistrationAction));
-  // The page and what is around the form may be about more than it, as may a step that sets a password.
-  const broader = [titlePurpose, ...outer.map(captionSubject)];
+  // The page may be about more than the form, as may a step that sets a password, and what is around the form may offer a login too.
+  const registersBoth = registrationHeading && registersHere, around = outer.map(captionSubject);
   const payment = controls.some((control) => !hiddenReason(control) && autocompleteTokens(control)?.some((token) => token.startsWith('cc-')));
   const negative = signals.current || purposes.some(negativeText) || (registersHere ? submitted : evidence.flatMap((action) => action.texts.map(captionSubject))).some(negativeText) ||
     [title, ...evidence.flatMap((action) => action.link ? [] : action.texts)].some(registersOther) || payment ||
-    (([...purposes, ...submitted, ...broader].some(setsPassword) || broader.some(negativeText)) && !(registrationHeading && registersHere)) ||
+    around.some((text) => setsPassword(text) || (negativeText(text) && !(registersBoth && offersLogin(text)))) ||
+    (([titlePurpose, ...purposes, ...submitted].some(setsPassword) || negativeText(titlePurpose)) && !registersBoth) ||
     paths.some((path) => /(?:^|\/)(?:log[_-]?in|sign[_-]?in|checkout|payments?|reset[_-]?password|password[_-]?reset)(?:[/.]|$)|\/passwords?\/(?:reset|change)(?:[/.]|$)/i.test(path));
   const passwords = controls.filter((control) => control.type === 'password');
   const paired = passwords.length === 2 && !confirmationPassword(passwords[0]) && confirmationPassword(passwords[1]);
