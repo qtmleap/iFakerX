@@ -162,7 +162,7 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
-      # Not `bun run test:hme`: its 20 s per-test timeout is too short for a cold Swift module cache.
+      # Not `bun run test:hme`: its 60 s per-test timeout is too short for a cold Swift module cache.
       - name: HME tests
         run: node --test --test-timeout=600000 tests/hme-*.test.js tests/native-hme.test.js
 

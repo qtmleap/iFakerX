@@ -1,3 +1,5 @@
+import { callTexts, hiddenReason, ineligibleReason, labelledNames, labelledNodes, lockReason, normalized } from './analyzer-dom.js';
+
 export const HEADINGS = 'h1, h2, h3, h4, h5, h6, [role="heading"]';
 export const NAV_FOOTER = 'nav, footer, [role="navigation"], [role="contentinfo"]';
 const MAIN = 'main, [role="main"]';
@@ -35,7 +37,6 @@ const CALL = new RegExp('^(?:(?:今すぐ|まずは)?(?:無料で?|新規|会員
 const NO_CALL = new RegExp('\\b(?:with|via) (?:(?:your|an?|my) )?(?:google|apple|facebook|meta|github|gitlab|microsoft|twitter|x|line|yahoo|amazon|linkedin|discord|slack|rakuten|sso|saml|passkey|e-?mail|phone)\\b|' +
   '\\b(?:using|terms|policy|guide|help)\\b|[^料分秒]で(?:新規|会員|無料)*登録|規約|流れ|方法|手順|について|とは|済み|ガイド|ヘルプ|メルマガ|の(?:メリット|特典|条件|ご?案内)');
 
-export const normalized = (text) => String(text || '').normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
 // Japanese words of a name in several parts, without the spaces between them.
 export const joined = (text) => normalized(text).replace(/([ぁ-ヿ一-鿿]) (?=[ぁ-ヿ一-鿿])/g, '$1');
 // A note behind the first words of a caption, in brackets or after a mark.
@@ -43,8 +44,9 @@ export const NOTE = /(?!^)(?:[([【]([^)\]】]*)[)\]】]?|※(.*))/g;
 // What is done to login data or an account that exists. An advice not to forget it is no recovery.
 export const JP_CHANGE = '変更|編集|更新|再[設発登作通取]|(?:復旧|回復|復元)(?!用)|リセット|忘れ(?!な|ず)|削除|解除|退会';
 export const CHANGE = '(?:reset|chang|updat|edit|recover|forgot|delet)';
-export const CHANGES = new RegExp(`${JP_CHANGE}|(?:アカウント|会員|プロフィール)(?:情報)?の?設定|\\b(?:${CHANGE}|restore (?:(?:your|the|my) )?account|` +
-  `manage (?:(?:your|the|my) )?(?:(?:user|member|personal|log[ -]?in|sign[ -]?in) )?(?:account|profile|password|credentials|settings|log[ -]?in|sign[ -]?in))|^(?:(?:your|my) )?(?:(?:account|security) )*(?:settings|preferences|security)(?:[.!]|$)`);
+export const RESTORE = '(?:recovering|restor(?:e|ing)) (?:access to )?(?:(?:your|the|my) )?account';
+export const CHANGES = new RegExp(`${JP_CHANGE}|(?:アカウント|会員|プロフィール)(?:情報)?の?設定|\\b(?:${CHANGE}|${RESTORE}|` +
+  `manage (?:(?:your|the|my) )?(?:(?:user|member|personal|security|log[ -]?in|sign[ -]?in) )?(?:account|profile|password|credentials|settings|log[ -]?in|sign[ -]?in))|^(?:(?:your|my) )?(?:(?:account|security) )*(?:settings|preferences|security)(?:[.!]|$)`);
 // A note that something cannot be changed, or that news are sent, offers no change.
 const NO_CHANGE = /(?:変更|編集|更新)(?:は?不可|.{0,5}(?:でき|出来)ません)|\bcan(?:not| not|['’]t) be (?:changed|edited|updated|modified)\b|\b(?:for|send|get|receive|e-?mail|order|news)(?: (?!password|log|sign)\w+){0,2} updates\b(?! (?:to|of)\b)/g;
 // One about what the data serves, about later or about a change elsewhere asks for nothing, unless it offers a change on this page. Who forgot
@@ -55,7 +57,7 @@ const ANYTIME = /いつでも|\balways\b|any ?time/;
 const ELSEWHERE = /マイページ(?:から|で|に)|(?:合わ?せ|連絡|知らせ)(?:$|[、。]|くだ|下さ|から|へ|フォーム|窓口)|\b(?:in|from|via) (?:(?:your|the|my) )?(?:\w+ )?(?:account|profile|settings|dashboard)\b|\bcontact (?:us|support)\b/;
 const NOW = /今すぐ|この(?:ページ|画面|フォーム)|\b(?:now|this (?:page|form|screen))\b/;
 const HERE = /こちら|ここ|下記|以下(?:の|から)|\b(?:here|below)\b/;
-const RECOVERS = /再[設発]|復旧|(?:回復|復元)(?!用)|リセット|忘れ(?!な|ず)|\b(?:reset|recover|forgot|restore (?:(?:your|the|my) )?account)/;
+const RECOVERS = /再[設発]|復旧|(?:回復|復元)(?!用)|リセット|忘れ(?!な|ず)|\b(?:reset|recover|forgot|restor(?:e|ing) .*\baccount)/;
 // A recovery at a later time is an offer for then, and without such words a request.
 const PERMITS = /(?:再[設発]|復旧|回復|復元|リセット).*(?:でき|出来|可能)|\b(?:can|able)\b.*\b(?:reset|recover|restore)/;
 // Where a note goes on to something else. A condition or topic before a comma belongs to what follows.
@@ -100,24 +102,6 @@ export function memo(cache, kind, node, compute) {
   return results.get(node);
 }
 
-export function hiddenReason(el) {
-  const win = el.ownerDocument.defaultView;
-  if (el.type === 'hidden' || el.closest('[hidden]')) return 'hidden';
-  for (let node = el; node; node = node.parentElement) if (win.getComputedStyle(node).display === 'none') return 'hidden';
-  const visibility = win.getComputedStyle(el).visibility;
-  if (visibility === 'hidden' || visibility === 'collapse') return 'hidden';
-  return null;
-}
-
-const lockReason = (el) => el.disabled || el.closest('fieldset[disabled]') ? 'disabled' : el.readOnly ? 'readonly' : el.closest('[inert]') ? 'inert' : null;
-export const ineligibleReason = (el) => hiddenReason(el) || lockReason(el);
-export const inClosedDetails = (el, node) => node.localName === 'details' && !node.open && node !== el && !node.querySelector(':scope > summary')?.contains(el);
-// True for what no visitor sees or can use, such as a benefit or a choice in a closed part of the page.
-export function isUnseen(el) {
-  for (let node = el; node; node = node.parentElement) if (inClosedDetails(el, node) || parseFloat(el.ownerDocument.defaultView.getComputedStyle(node).opacity) === 0) return true;
-  return !!ineligibleReason(el);
-}
-
 const headingsIn = (node) => [...node.querySelectorAll(HEADINGS)];
 const headingsFrom = (node) => node.matches(HEADINGS) ? [node, ...headingsIn(node)] : headingsIn(node);
 const visible = (heading) => !hiddenReason(heading);
@@ -137,7 +121,7 @@ export const headingRank = (heading) => Number(/^\s*(\d+)\s*$/.exec(heading.getA
 // heading follows, and one that names the form is no logo. A link beside what the heading shows, such as one for help, makes none.
 const PAGE_LINK = 'a[href]:not([href^="#"])';
 export function isBrand(heading, form, cache) {
-  if (headingRank(heading) !== 1 || form.contains(heading) || labelledNames(form, (node) => node).includes(heading)) return false;
+  if (headingRank(heading) !== 1 || form.contains(heading) || labelledNodes(form).includes(heading)) return false;
   const words = hasWords(heading.textContent), links = [...heading.querySelectorAll(PAGE_LINK)], section = heading.closest(SECTION);
   const graphics = (node) => node.querySelectorAll('img, svg').length, shown = graphics(heading);
   // A graphic beside the link that is marked as a decoration says nothing.
@@ -196,16 +180,6 @@ export function opens(heading, form, cache) {
   const start = form.contains(heading) ? firstField(form, cache) : form;
   return !start || precedes(heading, start, cache);
 }
-
-// What the elements named by `aria-labelledby` say, one by one and, when there are several, as the one name they make up.
-export function labelledNames(el, read = (node) => node.textContent) {
-  const names = (el.getAttribute('aria-labelledby') || '').split(/\s+/).map((id) => el.ownerDocument.getElementById(id)).filter(Boolean).map(read);
-  return names.length > 1 ? [...names, names.map((name) => Array.isArray(name) ? name[0] ?? '' : name).join(' ')] : names;
-}
-// What a link or button is called, to the eye and by its accessible names.
-export const callTexts = (call) => [call.localName === 'input' ? call.value : call.textContent, call.getAttribute('aria-label'), call.getAttribute('alt'),
-  ...labelledNames(call), ...[...call.querySelectorAll('img')].map((image) => image.alt),
-  ...[...call.querySelectorAll('svg[aria-label], [role="img"][aria-label]')].map((image) => image.getAttribute('aria-label'))].map(normalized).filter(Boolean);
 
 // True for a link within the page to the form, a part of it or a block around it. A block with the link itself is only the page.
 function leadsTo(form, call) {

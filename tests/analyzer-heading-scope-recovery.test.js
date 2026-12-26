@@ -25,7 +25,7 @@ test('a badge set off by a slash or a bar hides no reset', async context => {
   await assertPages(context, 'filled', ['Required / Your details', '必須 / 基本情報'].map(captioned), UNTITLED);
 });
 
-test('every bracket a heading opens with is read, unless a registration title follows', async context => {
+test('every bracket a heading opens with is read, unless it waives what it names', async context => {
   await assertPages(context, 'refused', ['【重要】【ログイン】', '(All fields required) (Login)', '【ログイン】', '【ログイン】お客様情報', '【重要】 - 【ログイン】お客様情報'].map(captioned));
   await assertPages(context, 'filled', ['【お支払い不要】新規会員登録', '【ログイン不要】会員登録', '【決済手数料無料】会員登録', '【期間限定】【お支払い不要】会員登録', '(Payment not required) Create an account',
     'Create an account (Already have an account? Login)'].map(titled));
@@ -50,4 +50,11 @@ test('many brackets and marks before a caption are read quickly', context => {
     assert.equal(signupContext(document).ok, true, text.slice(0, 40));
     assert.ok(performance.now() - start < 700, `${performance.now() - start} ms ${text.slice(0, 40)}`);
   }
+});
+
+test('credentials, the password and the account are managed or recovered by more words', async context => {
+  const captioned = text => fields => page(TITLE, form(fields, `<h2>${text}</h2>`));
+  await assertPages(context, 'refused', ['Reset your credentials', 'Change your credentials', 'Forgot credentials', 'パスワードの回復', 'パスワードを復元', 'パスワード復旧', 'Manage your password', 'Manage the account', 'Manage your security settings',
+    'Manage your login', 'Restore access to your account', 'Restoring the account', 'Your details (restore access to your account)', 'Your details (manage your security settings)'].map(captioned));
+  await assertPages(context, 'filled', ['Manage your bookings', 'パスワード回復用メールアドレス'].map(captioned), UNTITLED);
 });

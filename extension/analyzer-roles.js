@@ -1,6 +1,7 @@
-import { NECESSITY, formHeadings, headingRank, hiddenReason, inClosedDetails, ineligibleReason, normalized } from './analyzer-headings.js';
+import { hiddenReason, ineligibleReason, isConcealed, normalized } from './analyzer-dom.js';
+import { NECESSITY, formHeadings, headingRank } from './analyzer-headings.js';
 import { belongsToOtherParty, labelTexts, registersOther, tails, textKey } from './analyzer-ownership.js';
-export { formHeadings, headingRank, hiddenReason, ineligibleReason, labelTexts, registersOther, tails, textKey };
+export { formHeadings, headingRank, hiddenReason, ineligibleReason, isConcealed, labelTexts, registersOther, tails, textKey };
 
 const ROLE_TEXT = {
   family: '姓 氏 苗字 名字 姓(漢字) lastname familyname surname'.split(' '),
@@ -167,63 +168,6 @@ export function resolveRole(el) {
   const emailText = isEmailText(el);
   return { ...resolved, emailLabel: emailText || (isTextInput(el) && isEmailLabel(el.getAttribute('placeholder'))),
     ...(resolved.role === 'username' && (emailText || mentionsEmail(el)) ? { email: true } : {}) };
-}
-
-const OFF_SCREEN = -500;
-const pixels = (value) => /%\s*$/.test(value) ? 0 : parseFloat(value) || 0;
-
-// The declared shift by transforms. Browsers report a matrix here, whatever the page wrote.
-function translation(style) {
-  const [, kind, list] = /(matrix3d|matrix|translate(?:3d|X|Y)?)\(([^)]*)\)/i.exec(style.transform) ?? [];
-  const values = (list ?? '').split(',').map(pixels);
-  const [x = 0, y = 0] = kind === 'matrix' ? values.slice(4) : kind === 'matrix3d' ? values.slice(12) :
-    /y$/i.test(kind ?? '') ? [0, values[0]] : values;
-  const [alongX = 0, alongY = 0] = (style.translate || '').split(' ').map(pixels);
-  return [x + alongX, y + alongY];
-}
-
-function offScreen(el, style) {
-  const positioned = ['absolute', 'fixed', 'relative'].includes(style.position);
-  const [x, y] = translation(style);
-  const before = [x, y, pixels(style.marginLeft), pixels(style.marginTop), ...(positioned ? [pixels(style.left), pixels(style.top)] : [])];
-  const beyond = [-x, ...(positioned ? [pixels(style.right)] : [])];
-  if (![...before, ...beyond].some((shift) => shift <= OFF_SCREEN)) return false;
-  // A slider may shift a wide track while its current slide stays on screen. Without layout the declared position decides.
-  const { width, height, left, right, bottom } = el.getBoundingClientRect();
-  const { scrollX, scrollY, innerWidth } = el.ownerDocument.defaultView;
-  return !(width > 0 && height > 0 && right + scrollX > 0 && bottom + scrollY > 0 && left < innerWidth);
-}
-
-function clippedAway(style) {
-  const sides = /^inset\(([^)]*?)(?:\s+round\b[^)]*)?\)/.exec(style.clipPath || style.webkitClipPath || '')?.[1].trim().split(/\s+/);
-  if (sides) {
-    const [first, second = first, third = first, fourth = second] = sides.map((side) => /%$/.test(side) ? parseFloat(side) : 0);
-    if (first + third >= 100 || second + fourth >= 100) return true;
-  }
-  const [top, right, bottom, left] = (/^rect\(([^)]*)\)$/.exec(style.clip)?.[1] ?? '').split(/[\s,]+/).map(parseFloat);
-  return ['absolute', 'fixed'].includes(style.position) && (bottom <= top || right <= left);
-}
-
-// True for a container that cuts off its content on an axis where it has no room. The overflow of the page itself does not.
-function cutsOff(node, style) {
-  if (['body', 'html'].includes(node.localName)) return false;
-  return [[style.overflowX, [style.width, style.maxWidth], style.paddingLeft, style.paddingRight],
-    [style.overflowY, [style.height, style.maxHeight], style.paddingTop, style.paddingBottom]].some(([overflow, sizes, ...paddings]) =>
-    ['hidden', 'clip'].includes(overflow || style.overflow) &&
-    sizes.some((size) => !/%$/.test(size) && parseFloat(size) <= 1) && paddings.every((padding) => pixels(padding) <= 1));
-}
-
-// Rendered but invisible, as in a bot trap. Declared styles decide: a zero-size rectangle may only mean there is no layout yet.
-export function isConcealed(el) {
-  const win = el.ownerDocument.defaultView;
-  const unreachable = el.getAttribute('tabindex') === '-1' || !!el.closest('[aria-hidden="true"]');
-  for (let node = el; node; node = node.parentElement) {
-    const style = win.getComputedStyle(node);
-    if (parseFloat(style.opacity) === 0 || style.contentVisibility === 'hidden' || clippedAway(style) || inClosedDetails(el, node)) return true;
-    if (offScreen(el, style)) return true;
-    if (node === el ? unreachable && (parseFloat(style.width) <= 1 || parseFloat(style.height) <= 1) : cutsOff(node, style)) return true;
-  }
-  return false;
 }
 
 // Only for controls read or filled: concealed headings, buttons and payment fields still count against a form.
