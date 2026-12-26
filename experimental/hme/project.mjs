@@ -41,7 +41,7 @@ export function patchHmeProject(projectText) {
   const groupMatches = [...output.matchAll(/([A-F0-9]{24}) \/\* ([^\n]+) \*\/ = \{\n\t\t\tisa = PBXGroup;\n\t\t\tchildren = \(([\s\S]*?)\n\t\t\t\);/g)].filter((match) => match[3].includes(groupAnchor));
   if (groupMatches.length !== 1 || !/\/\* Main\.html \*\//.test(groupMatches[0][3])) throw new Error(`Unsupported project template: host resources group count ${groupMatches.length}, expected 1`);
   output = output.replace(groupMatches[0][0], () => groupMatches[0][0].replace(groupAnchor, () => `${groupAnchor}\n\t\t\t\t${IDS.variant} /* ExperimentalHme.strings */,`));
-  const phaseMatches = [...output.matchAll(/([A-F0-9]{24}) \/\* Resources \*\/ = \{\n\t\t\tisa = PBXResourcesBuildPhase;\n\t\t\tfiles = \(([\s\S]*?)\n\t\t\t\);/g)].filter((match) => match[2].includes(buildAnchor));
+  const phaseMatches = [...output.matchAll(/([A-F0-9]{24}) \/\* Resources \*\/ = \{\n\t\t\tisa = PBXResourcesBuildPhase;[\s\S]*?\n\t\t\tfiles = \(([\s\S]*?)\n\t\t\t\);/g)].filter((match) => match[2].includes(buildAnchor));
   if (phaseMatches.length !== 1 || !phaseMatches[0][2].includes('/* Main.html in Resources */')) throw new Error(`Unsupported project template: app resources phase count ${phaseMatches.length}, expected 1`);
   output = output.replace(phaseMatches[0][0], () => phaseMatches[0][0].replace(buildAnchor, () => `${buildAnchor}\n\t\t\t\t${IDS.buildFile} /* ExperimentalHme.strings in Resources */,`));
   return output;
