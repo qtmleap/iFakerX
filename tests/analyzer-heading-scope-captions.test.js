@@ -36,8 +36,8 @@ test('a label says whose data its field asks for by all that it shows', async co
 
 test('a label of the registrant stays theirs, whatever is hidden in it or may be chosen beside it', async context => {
   for (const label of [`${HIDDEN}Section </span>Your name`, '<svg><path d="M0 0"/></svg>Your name', 'Your name<select><option>Guardian<option>Child</select>', 'Your name<datalist><option>Guardian name</datalist>'])
-    await assertFields(context, wrapped(label, NAME), { name: FULL_NAME });
-  await assertFields(context, `<label aria-label="Your name"><select><option>Guardian<option>Child</select>${NAME}</label>`, { name: FULL_NAME });
+    await assertFields(context, associated(label, NAME), { name: FULL_NAME });
+  await assertFields(context, `<label for=name aria-label="Your name"><select><option>Guardian<option>Child</select>${NAME}</label>`, { name: FULL_NAME });
 });
 
 test('a benefit that is hidden in a heading makes shipping beside it none', async context => {
