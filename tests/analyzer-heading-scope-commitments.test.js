@@ -46,3 +46,11 @@ test('a payment that is said over and over is read in linear time', async contex
     for (const script of [STANDARD, HME]) await assertQuick(async () => assert.notEqual((await runBundle(context, script, markup, 'auto', REGISTRATION)).username, ''), said);
   }
 });
+
+test('repeated phone words on split inputs are read in linear time', async context => {
+  const base = `<input id=username autocomplete=username>${EMAIL}<input type=password autocomplete=new-password>`;
+  for (const said of [`${'携帯電話番号'.repeat(30)}X`, `${'mobilephone'.repeat(30)}X`, `${'携帯電話番号'.repeat(5_000)}X`]) {
+    const markup = page(TITLE, form(`${base}<label for=t1>${said}</label><input id=t1 maxlength=3><input id=t2 maxlength=4><input id=t3 maxlength=4>`));
+    for (const script of [STANDARD, HME]) await assertQuick(async () => assert.notEqual((await runBundle(context, script, markup, 'auto', REGISTRATION)).username, ''), said);
+  }
+});

@@ -41,7 +41,7 @@ const POSTAL_SUFFIXES = [['1', '2'], ['0', '1'], ['a', 'b'], ['first', 'last'], 
 // A control this long can hold a whole postal code, so numbered names may mean two addresses.
 const WHOLE_POSTAL_LENGTH = 7;
 
-const PHONE_WORD = '(?:お?電話(?:番号)?|携帯(?:電話)?(?:番号)?|telephone(?:number)?|(?:mobile)?phone(?:number)?|mobile(?:number)?|tel)';
+const PHONE_WORD = '(?:お?電話(?:番号)?|携帯(?:番号)?|telephone(?:number)?|phone(?:number)?|mobile(?:number)?|tel)';
 const PHONE_TEXT = new RegExp(`^${PHONE_WORD}`);
 const PHONE_LABEL = new RegExp(`^${PHONE_WORD}*[(]?の?(?:[前中後]?[34]桁|[123]|[-ー−‐–―])?[)]?$`);
 const PHONE_STEM = /(?:^|-)(?:tel|telephone|phone|mobile|keitai|denwa)(?:-?(?:no|num|number|bangou?))?$/;
