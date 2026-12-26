@@ -20,6 +20,19 @@ test('a heading in brackets is read as one', async context => {
   await assertPages(context, 'filled', ['【ログイン情報】', '【重要】ログイン情報', '(You can change your password later)'].map(captioned), UNTITLED);
 });
 
+test('a payment or a login in brackets before a registration title is one, unless it is waived', async context => {
+  const headed = title => fields => page(`<h1>${title}</h1>`, form(fields));
+  await assertPages(context, 'refused', ['[Checkout] Create an account', '【お支払い】会員登録', '【決済】会員登録', '【購入手続き】新規会員登録', '【ログイン】新規会員登録', '(Login) Create an account',
+    '【お支払い・送料無料】会員登録', '(Checkout - free shipping) Create an account', '【購入手続き（登録不要）】会員登録'].map(headed));
+  await assertPages(context, 'filled', ['【お支払い不要】新規会員登録', '【ログイン不要】会員登録', '【決済手数料無料】会員登録', '(Payment not required) Create an account', '【ログイン情報】会員登録', '【お支払い方法の登録不要】会員登録'].map(headed));
+  await assertPages(context, 'filled', ['【お支払い不要】お客様情報'].map(captioned), UNTITLED);
+});
+
+test('a badge that ends like a sentence hides no reset', async context => {
+  await assertPages(context, 'refused', ['Required. Reset password', 'Required, Reset password', '必須。パスワードの再設定', '必須、パスワードの再設定'].map(captioned));
+  await assertPages(context, 'filled', ['Required. Your details'].map(captioned), UNTITLED);
+});
+
 test('a note asks for a change in the clause that names it, whatever the others say', async context => {
   await assertPages(context, 'refused', ['Login details (Reset your password, you can always change it later)', 'Login details (Manage your account. Always use a strong password.)', 'Login details (Account settings. Always keep your password safe.)',
     'Your details (Edit profile. Always keep it current.)', 'Login details (Password change. Always use a strong password.)', 'ログイン情報（パスワード変更。いつでもログインできます）', 'ログイン情報（アカウントの設定。いつでも変更できます）',

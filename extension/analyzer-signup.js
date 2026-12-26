@@ -1,7 +1,7 @@
-import { CHANGE, CHANGES, CONTROLS, HEADINGS, JP_CHANGE, NAV_FOOTER, NECESSITY, NOTE, PART_CAPTION, advertises, applicableForm, callTexts, captionSubject, formHeadings, hiddenReason, imagesOf, ineligibleReason, isAside, isData, isField,
-  isIdleNote, isLinked, isRegistrationAction, isStepCaption, isTitle, joined, labelledNames, lastingTitles, legends, memo, normalized, opens, precedes, readPage, registers, registrationText,
-  withoutNecessity } from './analyzer-headings.js';
-import { labelTexts, registersOther, tails, textKey } from './analyzer-ownership.js';
+import { callTexts, hiddenReason, ineligibleReason, labelledNames, labelledNodes, normalized } from './analyzer-dom.js';
+import { CHANGE, CHANGES, CONTROLS, HEADINGS, JP_CHANGE, NAV_FOOTER, NECESSITY, NOTE, PART_CAPTION, RESTORE, advertises, applicableForm, captionSubject, formHeadings, imagesOf, isAside, isData, isField, isIdleNote, isLinked,
+  isRegistrationAction, isStepCaption, isTitle, joined, lastingTitles, legends, memo, opens, precedes, readPage, registers, registrationText, withoutNecessity } from './analyzer-headings.js';
+import { labelTexts, namesAround, registersOther, tails, textKey } from './analyzer-ownership.js';
 import { autocompleteTokens, controlIneligibleReason, isScoped, resolveRole } from './analyzer-roles.js';
 import { controlFits, hintConstraint } from './analyzer-values.js';
 
@@ -19,22 +19,23 @@ export function passwordSignals(form) {
 }
 
 const NEGATIVE = new RegExp('^(?:(?:log|sign)[ -]?in\\b(?! (?:details|info|credentials|id\\b)(?!.*\\b' + CHANGE + '))|ログイン(?! ?(?:情報|id|用|パスワード)(?!.*(?:' + JP_CHANGE + ')))|' +
-  '(?:reset|change|update|edit|recover|forgot(?:ten)?)(?: (?!password)[\\w-]+){0,3} (?:password\\b|(?:log|sign)[ -]?in (?:details|info|credentials|id\\b))|create (?:a |your )?new password\\b|password (?:reset|recovery|change)\\b|' +
-  '(?:新しい|(?:メールアドレス|id)[・と/])?パスワード[のを]?(?:再[設発登作通取]|変更|リセット|お?忘れ(?!な|ず))|新しいパスワード[のを](?:設定|入力|登録)|お?支払[いう]|決済|購入手続き|checkout\\b|payment\\b|pay now\\b|' +
-  '(?:(?:your|my) )?account (?:settings|preferences|security|recovery)\\b|security settings\\b|(?:edit|update|manage|delete|recover)(?: (?:your|my))?(?: (?:user|member|personal|log[ -]?in|sign[ -]?in))? (?:account|profile|credentials)\\b|(?:アカウント|会員|メンバー|ユーザー?|プロフィール)(?:登録)?(?:情報|内容)?(?:の?設定|[のを]?(?:編集|変更|更新|削除|復旧(?!用)))|(?:アカウント|会員)の?退会|アカウント[のを]?(?:回復|復元)(?!用)|(?:recovering|restor(?:e|ing)) (?:your |my )?account\\b|' +
+  '(?:reset|change|update|edit|recover|forgot(?:ten)?)(?: (?!password)[\\w-]+){0,3} (?:(?:password|credentials)\\b|(?:log|sign)[ -]?in (?:details|info|credentials|id\\b))|create (?:a |your )?new password\\b|password (?:reset|recovery|change)\\b|' +
+  '(?:新しい|(?:メールアドレス|id)[・と/])?パスワード[のを]?(?:再[設発登作通取]|変更|リセット|お?忘れ(?!な|ず)|(?:復旧|回復|復元)(?!用))|新しいパスワード[のを](?:設定|入力|登録)|お?支払[いう]|決済|購入手続き|checkout\\b|payment\\b|pay now\\b|' +
+  '(?:(?:your|my) )?account (?:settings|preferences|security|recovery)\\b|security settings\\b|(?:edit|update|manage|delete|recover)(?: (?:your|the|my))?(?: (?:user|member|personal|security|log[ -]?in|sign[ -]?in))? (?:account|profile|password|credentials|settings|log[ -]?in|sign[ -]?in)\\b|(?:アカウント|会員|メンバー|ユーザー?|プロフィール)(?:登録)?(?:情報|内容)?(?:の?設定|[のを]?(?:編集|変更|更新|削除|復旧(?!用)))|(?:アカウント|会員)の?退会|アカウント[のを]?(?:回復|復元)(?!用)|' + RESTORE + '\\b|' +
   'ご?(?:登録|お客様|個人)(?:情報|内容)[のを]?ご?(?:編集|変更|更新)|退会の?お?手続)');
 
 const MARKS = '[-–—:/|・ *※]*';
-const BADGE = new RegExp(`^${MARKS}(?:${NECESSITY.source}${MARKS})*`);
+const BADGE = new RegExp(`^${MARKS}(?:${NECESSITY.source}[-–—:/|・., *※、。!]*)*`);
 // The notes a caption opens with, before any word of its own.
 const LEADING = /^(?:[-–—:/|・ *※]|[([【][^)\]】]*[)\]】]?)*/;
+// Such a note about what a registration does not need. What is free beside a payment, such as its shipping, or a payment without a registration waives none.
+const WAIVED = /(?<!送料|[(・、](?:会員)?登録)(?:不要|無料)|なし|無し|\b(?:not (?:required|needed|necessary)|no (?:payment|card|fees?)|free$)/;
 // Expects a caption without its step number. A badge, as `(Required)`, says nothing, and a bracketed word before the caption is one of its own. A note beside the first words only counts when it
 // speaks of a change: with these words, by itself, or on the account or the data they name. A login before something else, as `log in to update`, is none.
 function negativeText(text) {
   const notes = [], before = isIdleNote(text) ? [] : [text.replace(/^登録後に?、? ?/, '')];
   const badged = ` ${text.replace(BADGE, '')}`, bare = (part) => captionSubject(joined(part).replace(BADGE, ''));
-  // Before the title of a registration such a note only says what that needs.
-  const caption = badged.replace(NOTE, ''), start = registrationText(bare(caption)) ? 0 : LEADING.exec(badged)[0].length;
+  const caption = badged.replace(NOTE, ''), start = LEADING.exec(badged)[0].length;
   const whole = badged.replace(NOTE, (_, inner, behind, at) => {
     const note = captionSubject(inner ?? behind);
     // To set up login data is part of a registration, but not to set up an account.
@@ -42,7 +43,7 @@ function negativeText(text) {
     if (isIdleNote(note)) return '';
     const changes = CHANGES.test(note);
     if (changes) notes.push(note);
-    else if (at < start) before.push(note);
+    else if (at < start && !WAIVED.test(note)) before.push(note);
     return changes ? ` ${note} ` : '';
   });
   const part = bare(withoutNecessity(joined(caption)));
@@ -79,14 +80,14 @@ function scopedHeadings(form, page) {
     const header = heading.closest(HEADER);
     return !(header && !header.contains(form) && memo(cache, 'masthead', header, () => isMasthead(header, form, cache)));
   };
-  const named = labelledNames(form, (node) => node).filter((node) => node.matches?.(HEADINGS) && !ineligibleReason(node));
+  const named = labelledNodes(form).filter((node) => node.matches?.(HEADINGS) && !ineligibleReason(node));
   const around = formHeadings(form, true, true, cache).filter((heading) => (form.contains(heading) || leads(heading)) && !ineligibleReason(heading));
   const lasting = lastingTitles(around.filter((heading) => !form.contains(heading) && before(heading)).concat(openingTitles(form, cache)), form);
   const titles = formHeadings(form, false, false, cache).filter((heading) => registers(heading) && !ineligibleReason(heading) &&
     lasting.has(heading) && !advertises(heading, form, cache));
   const texts = (names) => [...new Set(names.map(normalized).filter(Boolean))];
   return { headings: texts([...around.concat(named).flatMap(callTexts), ...legends(form, page, true), ...labelTexts(form, false),
-    ...labelledNames(form, (node) => ineligibleReason(node) ? [] : callTexts(node)).flat()]),
+    ...labelledNames(form, (node) => ineligibleReason(node) ? '' : callTexts(node)), ...namesAround(form, page)]),
     positiveHeadings: texts(titles.concat(named.filter(registers)).map((heading) => heading.textContent)) };
 }
 

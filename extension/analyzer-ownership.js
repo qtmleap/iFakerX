@@ -1,6 +1,7 @@
 // Whose data a control asks for, said by its labels, the groups around it and the heading over it.
-import { NECESSITY, PLACE, blockBeside, callTexts, captionSubject, formHeadings, hasFields, headingRank, holdsOnly, ineligibleReason, isBrand, isDataField, isPartCaption, isRegistrationCaption,
-  isStepCaption, isUnseen, joined, labelledNames, legends, memo, precedes, readPage, takesData } from './analyzer-headings.js';
+import { callTexts, ineligibleReason, isUnseen, labelledNames } from './analyzer-dom.js';
+import { NECESSITY, PLACE, blockBeside, captionSubject, formHeadings, hasFields, headingRank, holdsOnly, isBrand, isDataField, isPartCaption, isRegistrationCaption, isStepCaption, joined, legends, memo,
+  precedes, readPage, takesData } from './analyzer-headings.js';
 
 // Only annotations made up entirely of these format words are dropped; the script they ask for (カナ, ふりがな, 漢字) stays.
 const NEED = '(?:必須|任意)';
@@ -46,8 +47,12 @@ const JP_FOR = '様?(?:の方|用)?';
 const JP_PARALLEL = '(?:配送情報|配送住所|請求情報|請求住所|電話番号|お?名前|氏名|メールアドレス)';
 // Data that the title says is not needed is not asked for. A waiver of only a part of it (建物名のみ不要) still asks for the rest.
 const JP_WAIVED = `(?!(?:情報|id|名)?(?:・${JP_PARALLEL})?(?:の?ご?(?:入力|登録|作成))?[はがの]?不要)`;
-// An account that may be created, here or elsewhere, or need not be, is an offer.
-const JP_OFFERED = '(?![もは](?:(?!必須|入力(?!は?不要))[^。.!]){0,40}(?:でき|出来|作れ|可|いただけ|頂け|不要|任意|必要(?:は|が)?(?:な[いし]|ありません)|[要い]り?ません|こちら(?:から)?(?:[)\\]】]|$)))';
+// An account that may be created, here, later or elsewhere, or need not be, is an offer. The clause about it must say so, and none may ask for it.
+const JP_MAKE = '(?:作成|登録|追加|設定|発行|利用)';
+const JP_NEEDED = '必要(?:です|と|にな)|必須(?!では?(?:あり|ござい|な))|入力(?!は?(?:不要|任意))';
+const JP_OFFER = `(?:でき|出来)(?!ません|な)|${JP_MAKE}[はがも]?(?:でき|出来|不?可)|作れ|いただけ|頂け|不要|任意|無料|対象外|必須で|必要[はが]?(?:な[いし]|ありません)|[要い]り?ません|` +
+  `別途${JP_MAKE}|登録後(?!の|に?変更)|マイページ[かでに]|こちら(?:から)?(?:[)\\]】]|$)`;
+const JP_OFFERED = `(?![もは](?!(?:(?!別途${JP_MAKE})[^。.!はも]){0,40}(?:${JP_NEEDED}))(?:(?!(?<=す|る|だ|い)が)[^、。,.!?;]){0,40}(?:${JP_OFFER}))`;
 const JP_ALWAYS = new RegExp(`${JP_DESTINATION}|${JP_DATA}${JP_WAIVED}|(?:${JP_KIN})様?の?(?:ご?(?:連絡先|住所|(?:基本|個人|会員|登録|ユーザー?|アカウント|ログイン)?情報)|アカウント${JP_OFFERED}|(?:ログイン|ユーザー?)?(?:id|名(?![義札入簿]))|プロフィール|生年月日|(?:ログイン)?パスワード|暗証番号|ニックネーム|お?(?:氏名|名前|電話(?:番号)?)|メール(?:アドレス)?)${JP_WAIVED}|` +
   `(?:[([【/:]|[-–—])[おご]?(?:${JP_KIN})${JP_FOR}(?=[)\\]】]|$)`);
 // Whose data a field asks for. These only count as a scope: a registration title may mention them for other reasons.
@@ -111,12 +116,13 @@ const attributeOfOtherParty = (node) => ['name', 'id'].some((name) =>
   PARTY_ATTRIBUTE.test((node.getAttribute(name) || '').replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase()));
 
 // The labels of a node, with what the elements that name it show and are called.
-const namesOf = (node, includePlaceholder) => [...labelTexts(node, includePlaceholder), ...labelledNames(node, callTexts).flat()];
-// The names of the groups and regions around the form that hold no other.
-function namesAround(form, page) {
+const namesOf = (node, includePlaceholder) => [...labelTexts(node, includePlaceholder), ...labelledNames(node, callTexts)];
+// The names of the groups, regions and dialogs around the form that hold no other.
+const GROUPS = 'fieldset, section, dialog, [role="group"], [role="region"], [role="dialog"], [role="alertdialog"]';
+export function namesAround(form, page) {
   const names = [];
   for (let node = form.parentElement; node; node = node.parentElement) {
-    if (node.matches('[role="group"], [role="region"]') && holdsOnly(node, form, page)) names.push(...namesOf(node, false));
+    if (node.matches(GROUPS) && holdsOnly(node, form, page)) names.push(...namesOf(node, false));
   }
   return names;
 }
