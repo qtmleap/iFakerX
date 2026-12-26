@@ -4,6 +4,9 @@ import { matchesHtmlPattern } from '../../extension/src/analyzer-patterns.ts';
 import type { FormControl } from '../../extension/src/analyzer-types.ts';
 import type { EmailFillResult, EmailForm, EmailInspection, EmailScan, EmailSession, HmeFailure, OwnEventDispatcher, RegistrationInspector } from './types.ts';
 
+// The page script loads the analyzer through this module only, see build.ts.
+export { controlIneligibleReason, describe } from '../../extension/src/analyzer-roles.ts';
+
 /** What one scan keeps until the fill that answers it. */
 interface ScanWatch {
   token: EmailScan;

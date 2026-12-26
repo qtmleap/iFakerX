@@ -1,5 +1,4 @@
-import { controlIneligibleReason, describe } from '../../extension/src/analyzer-roles.ts';
-import { createEmailSession } from './email-analyzer.ts';
+import { controlIneligibleReason, createEmailSession, describe } from './email-analyzer.ts';
 import { createRegistrationAdapter } from './registration-adapter.ts';
 import { validSelectedAlias } from './selected-client.ts';
 import type { FillResult, FormControl, ScanResult, SkippedField } from '../../extension/src/analyzer-types.ts';

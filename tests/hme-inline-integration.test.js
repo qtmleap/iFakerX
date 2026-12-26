@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
-import { JSDOM } from 'jsdom';
+import { JSDOM, ResourceLoader } from 'jsdom';
 import { buildInlineScript } from '../extension/build.ts';
 import { buildHmeScripts } from '../experimental/hme/build.ts';
 import { findExperimentMarkers } from '../scripts/release/artifact-flavor.mjs';
@@ -15,11 +15,12 @@ const profile = { kind: 'permission-scoped-https' };
 const origin = 'https://signup.example.org';
 const policy = { origin, enabled: true, excluded: false, trigger: 'load', mode: 'confirm', autoApproved: false, nameStyle: 'any', fillPassword: true, fillTel: false };
 
-async function run(script, { enabled = false, approved = true, prefilled = false, passwordAttributes = {}, language = 'en', mode = 'confirm', trigger = 'load', manual = false, validate = false, onConfirm, startHidden = false, holdEligibility = false, scenario } = {}) {
+async function run(script, { enabled = false, approved = true, prefilled = false, passwordAttributes = {}, language = 'en', mode = 'confirm', trigger = 'load', manual = false, validate = false, onConfirm, startHidden = false, holdEligibility = false, onWindow, scenario } = {}) {
   const dom = new JSDOM('<!doctype html><title>Create account</title><form><h1>Create account</h1><input id=email type=email><input id=name autocomplete=name><input id=password type=password autocomplete=new-password><button>Create account</button></form>', { url: origin + '/register', runScripts: 'outside-only', pretendToBeVisual: true });
   const window = dom.window;
   for (const [key, value] of Object.entries(passwordAttributes)) window.document.getElementById('password').setAttribute(key, value);
   if (prefilled) window.document.querySelector('#email').value = 'existing@example.org';
+  onWindow?.(window);
   const requests = [], events = [], confirmations = [], held = [];
   const setVisibility = value => {
     Object.defineProperty(window.document, 'visibilityState', { configurable: true, value });
@@ -264,7 +265,56 @@ test('the HME bundle holds one shared copy of the analyzer modules', () => {
   for (const text of ['$1-$2-$3', 'not-yet-valid', 'furigana kana']) {
     assert.deepEqual([standard.split(text).length - 1, experiment.split(text).length - 1], [1, 1], text);
   }
-  assert.ok(Buffer.byteLength(experiment) <= 240_000);
+  assert.ok(Buffer.byteLength(experiment) <= 140_000);
+});
+
+// The analyzer compiles many patterns as its modules are evaluated, so a page without any has not evaluated it.
+function countPatterns(window) {
+  const counter = { count: 0 }, counted = kind => (...args) => { counter.count += 1; return Reflect[kind](...args); };
+  window.RegExp = new Proxy(window.RegExp, { construct: counted('construct'), apply: counted('apply') });
+  return counter;
+}
+
+test('a refused page never evaluates the analyzer of the HME bundle', async context => {
+  const script = buildHmeScripts({ profile }).inline, form = '<form><input type=email><input type=password autocomplete=new-password></form>';
+  const resources = Object.assign(new ResourceLoader(), { fetch: () => Promise.resolve(Buffer.from(form)) });
+  const top = dom => dom.window;
+  const subframe = async ({ window: { document } }) => {
+    const frame = Object.assign(document.createElement('iframe'), { src: `${origin}/frame` });
+    await new Promise(resolve => { frame.addEventListener('load', resolve); document.body.append(frame); });
+    assert.equal(frame.contentWindow.location.href, `${origin}/frame`);
+    return frame.contentWindow;
+  };
+  for (const [label, url, target] of [['not HTTPS', 'http://signup.example.org/', top], ['credentials', 'https://user:pass@signup.example.org/', top],
+    ['a subframe', origin, subframe],
+    ['started before', origin, dom => Object.assign(dom.window, { __iFakerXInlineStarted: true })]]) {
+    const dom = new JSDOM(form, { url, resources, runScripts: 'outside-only', pretendToBeVisual: true });
+    context.after(() => dom.window.close());
+    const window = await target(dom), counter = countPatterns(window), started = window.__iFakerXInlineStarted, connected = [];
+    // The script survives a failing connection, so a call is recorded instead of thrown.
+    window.browser = { runtime: { id: 'unit', onMessage: event(), connect: ({ name }) => { connected.push(name); throw new Error('denied'); } } };
+    window.eval(script);
+    for (let index = 0; index < 5; index++) await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual([connected, counter.count, window.__iFakerXInlineStarted], [[], 0, started], label);
+  }
+});
+
+test('an allowed page connects both ports before the analyzer is evaluated, then recognizes the registration', async () => {
+  let counter;
+  const connected = [];
+  const result = await run(buildHmeScripts({ profile }).inline, { enabled: true, onWindow: window => {
+    counter = countPatterns(window);
+    let browser;
+    Object.defineProperty(window, 'browser', { get: () => browser, set: value => {
+      const { connect } = value.runtime;
+      value.runtime.connect = options => { connected.push([options.name, counter.count]); return connect(options); };
+      browser = value;
+    } });
+  } });
+  assert.deepEqual(connected, [['ifakerx-hme-v1', 0], ['ifakerx-page-v4', 0]]);
+  assert.ok(counter.count > 0, 'The counter sees the analyzer');
+  assert.equal(result.email, 'fixture.alias@icloud.com');
+  assert.ok(result.name && result.password);
 });
 
 test('the standard bundle carries no HME markers or wording', () => {

@@ -260,7 +260,7 @@ test('the bundle with the anonymous address holds the heading rules once', () =>
   for (const text of [':scope > summary', 'vetoApart', '保護者|親権者|両親|家族|配偶者', 'furigana kana']) {
     for (const script of [standard, inline]) assert.equal(script.split(text).length, 2, text);
   }
-  assert.ok(Buffer.byteLength(inline) <= 240_000 && Buffer.byteLength(standard) <= 150_000);
+  assert.ok(Buffer.byteLength(inline) <= 140_000 && Buffer.byteLength(standard) <= 125_000);
 });
 
 const NO_TITLES = ['会員登録がお済みの方', '会員登録のメリット', 'Registration guide', 'Registration terms', 'Sign up now for our newsletter', 'Register for the webinar', 'Register your product', 'Register guardian'];
