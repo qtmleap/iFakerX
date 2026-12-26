@@ -10,11 +10,6 @@ const NEW = '<input id=password type=password autocomplete=new-password>';
 const HIDDEN = ['style="display:none"', 'style="opacity:0"', 'hidden'];
 const headed = text => fields => page(`<h1>${text}</h1>`, form(fields));
 const captioned = text => fields => page(TITLE, form(fields, `<h2>${text}</h2>`));
-const quickly = (document, limit = 700) => {
-  const start = performance.now(), { ok } = signupContext(document);
-  assert.ok(performance.now() - start < limit, `${performance.now() - start} ms`);
-  return ok;
-};
 
 test('a hidden part before a heading masks no owner', async context => {
   const headings = ['<h1><span HOW>Step </span>Register your child</h1>', '<h1><span HOW>Step </span>Child registration</h1>', '<h2><span HOW>Create an account</span> Child</h2>', '<h2><span HOW>Create an account free</span> Shipping address</h2>'];
@@ -56,10 +51,16 @@ test('a payment or a withdrawal in the name around a registration refuses it in 
   await assertPages(context, 'filled', ['Sign up / Log in', 'Log in or sign up', 'ログイン・会員登録', '会員登録（お支払い不要）', 'Sign up – no payment required', '会員登録・パスワード設定', 'ログイン情報の設定'].map(name => around(name)), UNTITLED);
 });
 
-test('a long name around a registration is read quickly', context => {
-  for (const name of ['close ', 'お支払い不要・', 'log in or ', 'no payment, ', '登録すると', 'not ']) {
-    assert.equal(typeof quickly(open(context, around(`Log in or sign up ${name.repeat(20000)}`)(EMAIL + NEW), REGISTRATION).window.document), 'boolean', name);
-  }
+test('a long name around a registration is read to its end, and asks for no more looks than a short one', context => {
+  // Counted, as a time depends on what else runs. A name that took forever would run into the time limit of the test.
+  const looks = name => {
+    const { window } = open(context, around(`Log in or sign up ${name}`)(EMAIL + NEW), REGISTRATION), { getComputedStyle } = window;
+    let count = 0;
+    window.getComputedStyle = element => { count += 1; return getComputedStyle.call(window, element); };
+    assert.equal(typeof signupContext(window.document).ok, 'boolean');
+    return count;
+  };
+  for (const name of ['close ', 'お支払い不要・', 'log in or ', 'no payment, ', '登録すると', 'not ', 'ログイン', 'login ']) assert.equal(looks(name.repeat(20000)), looks(name), name);
 });
 
 const drawn = (graphic, words = '') => fields => page(TITLE, `<form>${fields}<button>${graphic}${words}</button></form>`);

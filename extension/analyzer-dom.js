@@ -18,16 +18,18 @@ function reader(skips) {
   const written = once((node) => node.nodeType === 3 ? node.data : parts(node).map(written).join(''));
   return { parts, written };
 }
+// The choices of a list in an element are none of its words.
+const isChoices = (node) => /^(?:select|datalist)$/.test(node.localName);
 // Whether a part of what is seen is not. It only looks at the part itself, as whoever asks comes from the element down and leaves out what is in a hidden part. The title of a graphic
 // names it, although no browser has to draw it.
 const isUnshown = (node, labelled) => inClosedDetails(node, node.parentNode) || (node.nodeType === 1 && (node.matches('[hidden], [inert]') || (isMuted(node) && (!labelled || node.localName === 'svg')) || (!node.matches('svg title') && isHidden(node, styleOf(node)))));
 // The text of an element that is seen, without what nobody sees or hears in it. A label of its own speaks for the letters in it that are only seen.
-const shownText = (el) => reader((node) => isUnshown(node, el.hasAttribute('aria-label'))).written(el);
+const shownText = (el) => reader((node) => isChoices(node) || isUnshown(node, el.hasAttribute('aria-label'))).written(el);
 export const visibleText = (el) => !el.children.length || isUnseen(el) ? el.textContent : shownText(el);
 // What it is called and shows by itself, by its name first and as its bare text last. `shown` leaves out what nobody sees.
 // A graphic that is hidden no less than the element is, such as a decoration, has no name.
 function ownTexts(el, shown) {
-  const skips = once(shown ? (node) => isUnshown(node) : isMuted), { parts, written } = reader(skips), graphics = new Set();
+  const skips = once((node) => isChoices(node) || (shown ? isUnshown(node) : isMuted(node))), { parts, written } = reader(skips), graphics = new Set();
   const collect = (node) => parts(node).forEach((part) => {
     if (part.matches?.(GRAPHICS)) graphics.add(part);
     collect(part);
@@ -42,7 +44,7 @@ function ownTexts(el, shown) {
       .map((child) => (child.nodeType === 1 && [1, 8].includes(child.previousSibling?.nodeType) ? ' ' : '') + spoken(child)).join('');
   });
   return [...[el, ...graphics].flatMap((node) => [spoken(node), node.getAttribute('alt')]),
-    el.localName === 'input' ? el.value : !shown ? reader((node) => node.localName === 'svg' && !graphics.has(node)).written(el) : el.hasAttribute('aria-label') ? shownText(el) : written(el)];
+    el.localName === 'input' ? el.value : !shown ? reader((node) => isChoices(node) || (node.localName === 'svg' && !graphics.has(node))).written(el) : el.hasAttribute('aria-label') ? shownText(el) : written(el)];
 }
 export const labelledNodes = (el) => (el.getAttribute('aria-labelledby')?.match(/\S+/g) ?? []).map((id) => el.ownerDocument.getElementById(id)).filter(Boolean);
 // What the elements named by `aria-labelledby` say, one by one and, when there are several, as the one name they make up, heard or seen.
