@@ -15,14 +15,11 @@ struct HmeSiteRulesSection: View {
                     .accessibilityIdentifier("hme-excluded-empty")
             }
             ForEach(model.excludedOrigins, id: \.self) { origin in
-                HStack {
-                    Text(origin).textSelection(.enabled)
-                    Spacer()
-                    Button(role: .destructive) { deleting = origin } label: { Image(systemName: "trash") }
-                        .buttonStyle(.borderless)
-                        .accessibilityLabel(HmeStrings.text("hme-excluded-delete") + " " + origin)
-                        .accessibilityIdentifier("hme-excluded-delete-\(origin)")
-                }
+                Text(origin)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                    .swipeActions(edge: .trailing, allowsFullSwipe: false) { deleteButton(origin) }
+                    .contextMenu { deleteButton(origin) }
             }
             Button(HmeStrings.text("hme-excluded-add")) { adding = true }
                 .disabled(!model.canEditSiteRules || model.excludedOrigins.count >= NativeHmeStore.maxExcludedOrigins)
@@ -33,6 +30,11 @@ struct HmeSiteRulesSection: View {
         } footer: {
             if model.siteRulesErrorCode != nil { HmeSiteRulesError(model: model) } else { Text(HmeStrings.text("hme-excluded-note")) }
         }
+    }
+
+    private func deleteButton(_ origin: String) -> some View {
+        Button(role: .destructive) { deleting = origin } label: { Label(HmeStrings.text("hme-excluded-delete"), systemImage: "trash") }
+            .accessibilityIdentifier("hme-excluded-delete-\(origin)")
     }
 }
 
@@ -51,6 +53,7 @@ struct HmeSiteRuleAddSheet: View {
     @ObservedObject var model: HmeSettingsModel
     @Binding var isPresented: Bool
     @State private var origin = ""
+    @AppStorage("hostAppearance") private var appearance = HostAppearance.system.rawValue
     private var inputMessageKey: String? {
         guard let code = model.siteRulesInputErrorCode else { return nil }
         return ["duplicate-origin": "hme-excluded-duplicate", "site-limit": "hme-excluded-limit"][code] ?? "hme-excluded-invalid"
@@ -91,6 +94,8 @@ struct HmeSiteRuleAddSheet: View {
                 }
             }
         }
+        .tint(HostTheme.accent)
+        .preferredColorScheme(HostAppearance(rawValue: appearance)?.colorScheme)
     }
 }
 #endif

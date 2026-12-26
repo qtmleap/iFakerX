@@ -9,7 +9,6 @@ test('native settings lists read-only addresses and an Apple setup action', asyn
   const model = await native('HmeSettingsModel');
   const source = await read('../experimental/hme/native/HmeSettingsView.swift');
   assert.match(source, /Toggle\(HmeStrings\.text\("hme-switch"\)/);
-  assert.match(source, /accessibilityIdentifier\("hme-selected-address"\)/);
   assert.match(source, /\.sheet\(/);
   assert.match(source, /NavigationStack/);
   assert.match(source, /ToolbarItem\(placement: \.cancellationAction\)/);
@@ -25,9 +24,12 @@ test('native settings lists read-only addresses and an Apple setup action', asyn
   assert.doesNotMatch(mainView, /TextField|onDelete/);
   assert.match(mainView, /ForEach\(model\.entries, id: \\\.id\) \{ entry in\s*HmeAliasRow\(model: model, entry: entry, deleting: \$deletingAlias\)/);
   assert.match(mainView, /Button \{ model\.select\(entry\.id\) \}[\s\S]*?\.buttonStyle\(\.plain\)[\s\S]*?\.accessibilityIdentifier\("hme-alias-select-\\\(entry\.address\)"\)/);
-  assert.match(mainView, /Button\(role: \.destructive\) \{ deleting = entry \}[\s\S]*?\.buttonStyle\(\.borderless\)[\s\S]*?\.accessibilityIdentifier\("hme-alias-delete-\\\(entry\.address\)"\)/);
+  assert.match(mainView, /\.accessibilityAddTraits\(selected \? \.isSelected : \[\]\)/, 'the selected row is the only statement of the selected address');
+  assert.match(mainView, /\.swipeActions\(edge: \.trailing, allowsFullSwipe: false\) \{ deleteButton \}\s*\.contextMenu \{ deleteButton \}/);
+  assert.match(mainView, /Button\(role: \.destructive\) \{ deleting = entry \}[^\n]*\s*\.accessibilityIdentifier\("hme-alias-delete-\\\(entry\.address\)"\)/);
   assert.match(mainView, /HmeSiteRulesSection\(model: model, deleting: \$deletingOrigin\)/);
-  assert.match(mainView, /Text\(address\)/);
+  assert.match(mainView, /Text\(entry\.address\)/);
+  assert.match(mainView, /if model\.selectedAddress == nil \{\s*Text\(HmeStrings\.text\("hme-no-addresses"\)\)/);
   assert.match(mainView, /"hme-setup" : "hme-add"/);
   assert.doesNotMatch(source, /\bTextField\(/);
   assert.doesNotMatch(source, /onChange\(of: scenePhase\) \{ _,/);
@@ -148,6 +150,8 @@ test('per-site exclusions have their own section and add sheet', async () => {
   const source = await native('HmeSiteRulesView');
   const [section, sheet] = source.split('struct HmeSiteRuleAddSheet: View');
   assert.match(section, /ForEach\(model\.excludedOrigins, id: \\\.self\)/);
+  assert.match(section, /\.swipeActions\(edge: \.trailing, allowsFullSwipe: false\) \{ deleteButton\(origin\) \}\s*\.contextMenu \{ deleteButton\(origin\) \}/, 'a full swipe cannot delete');
+  assert.match(section, /Button\(role: \.destructive\) \{ deleting = origin \}/, 'the row action only asks');
   assert.match(section, /\.accessibilityIdentifier\("hme-excluded-delete-\\\(origin\)"\)/);
   assert.match(section, /\.disabled\(!model\.canEditSiteRules \|\| model\.excludedOrigins\.count >= NativeHmeStore\.maxExcludedOrigins\)\s*\.accessibilityIdentifier\("hme-excluded-add"\)/);
   assert.equal(sheet.split('TextField(').length, 2);
@@ -170,6 +174,13 @@ test('deleting an address or an excluded site asks first and names the item', as
     assert.ok(alert.includes(`.accessibilityIdentifier("${identifier}")`), identifier);
     assert.ok(alert.includes(`message: { ${item} in Text(${message}) }`), message);
     assert.equal((settings + rules).split(call).length, 2, `${call} runs only from its confirmation`);
+  }
+});
+
+test('HME sheets keep the brand tint and the selected appearance', async () => {
+  for (const [name, count] of [['HmeSettingsView', 1], ['HmeSiteRulesView', 1]]) {
+    const source = await native(name);
+    assert.equal(source.split('.tint(HostTheme.accent)\n        .preferredColorScheme(HostAppearance(rawValue: appearance)?.colorScheme)').length, count + 1, name);
   }
 });
 

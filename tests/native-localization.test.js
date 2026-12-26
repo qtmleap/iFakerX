@@ -9,6 +9,15 @@ import { hostSourceFiles } from './helpers/native-sources.js';
 
 const host = fileURLToPath(new URL('../release/host/', import.meta.url));
 
+test('shipped Japanese text calls the list 除外サイト and never ホワイトリスト', () => {
+  for (const file of ['release/host/ja.lproj/Localizable.strings', 'release/host/Main.html', 'release/keyboard/host-locales/ja.strings',
+    'experimental/hme/locales/ja.lproj/ExperimentalHme.strings', 'extension/_locales/ja/messages.json']) {
+    const text = fs.readFileSync(path.join(host, '../..', file), 'utf8');
+    assert.doesNotMatch(text, /ホワイトリスト/, file);
+    assert.match(text, /除外サイト/, file);
+  }
+});
+
 test('native English and Japanese resources provide usable application labels', { skip: process.platform !== 'darwin' }, () => {
   for (const language of ['en', 'ja']) {
     assert.ok(fs.existsSync(path.join(host, `${language}.lproj/Localizable.strings`)), `${language} native resources are missing`);
@@ -24,7 +33,7 @@ test('native English and Japanese resources provide usable application labels', 
     const fixture = path.join(directory, 'main.swift');
     fs.writeFileSync(fixture, `import Foundation
 let root = Bundle(path: CommandLine.arguments[1])!
-let expected = ["en": ["home": "Home", "settings": "Settings", "excluded-sites": "Excluded sites", "site-behavior": "Site behavior", "home-autofill": "iFakerX", "home-on": "Enabled", "home-off": "Disabled", "home-check-settings": "Check Safari settings"], "ja": ["home": "ホーム", "settings": "設定", "excluded-sites": "ホワイトリスト", "site-behavior": "動作設定", "home-autofill": "iFakerX", "home-on": "有効", "home-off": "無効", "home-check-settings": "Safariの設定を確認"]]
+let expected = ["en": ["home": "Home", "settings": "Settings", "excluded-sites": "Excluded sites", "site-behavior": "Site behavior", "home-autofill": "iFakerX", "home-on": "Enabled", "home-off": "Disabled", "home-check-settings": "Check Safari settings"], "ja": ["home": "ホーム", "settings": "設定", "excluded-sites": "除外サイト", "site-behavior": "動作設定", "home-autofill": "iFakerX", "home-on": "有効", "home-off": "無効", "home-check-settings": "Safariの設定を確認"]]
 for (language, labels) in expected {
     let localized = Bundle(path: root.path(forResource: language, ofType: "lproj")!)!
     for (key, value) in labels {
@@ -32,8 +41,8 @@ for (language, labels) in expected {
         precondition(HostStrings.text(key, bundle: root, preferredLanguages: [language]) == value, "App lookup must use the requested language")
     }
 }
-for (language, value) in ["en": "Extension is enabled. Allow website access in Safari settings.", "ja": "機能拡張はオンです。Webサイトの許可はSafari設定で確認できます。"] {
-    precondition(HostStrings.text("home-extension-enabled", bundle: root, preferredLanguages: [language]) == value)
+for (language, value) in ["en": "Check website access", "ja": "サイトの許可も確認"] {
+    precondition(HostStrings.text("home-subtitle-enabled", bundle: root, preferredLanguages: [language]) == value, "An enabled extension must not claim website access")
 }
 precondition(Bundle.preferredLocalizations(from: root.localizations, forPreferences: ["fr-FR"]).first == "en")
 precondition(HostStrings.text("settings", bundle: root, preferredLanguages: ["fr-FR"]) == "Settings", "Unsupported language must fall back to English")
@@ -59,6 +68,7 @@ print("Native localizations passed")
       assert.deepEqual(placeholders(dictionaries[0][key]), placeholders(dictionaries[1][key]), `Placeholder mismatch: ${key}`);
     }
     const [english, japanese] = dictionaries.map(entries => Object.values(entries).join('\n'));
+    assert.doesNotMatch(japanese, /ホワイトリスト/, 'The app calls the list 除外サイト everywhere');
     assert.doesNotMatch(english, /privacy is protected/i, 'An enabled extension does not prove protection');
     assert.doesNotMatch(japanese, /保護されています/, 'An enabled extension does not prove protection');
     for (const file of hostSourceFiles('app').concat(hostSourceFiles('settings'))) {

@@ -198,7 +198,7 @@ test('NativePolicy.swift models the optional strict passwordPolicy contract (sta
   const views = readHostGroup('settings');
   assert.match(views, /Stepper\(value: \$policy\.length, in: NativePasswordPolicy\.lengthRange\)/);
   assert.match(views, /protectLastClass: true/);
-  assert.match(views, /!passwordPolicy\.hasClass/, 'site editor rejects saving all classes off');
+  assert.match(views, /\(!site\.fillPassword \|\| passwordPolicy\.hasClass\)/, 'site editor rejects saving all classes off while passwords are filled');
   assert.match(views, /passwordPolicy: behavior\.passwordPolicy\)/, 'new sites copy the effective default policy');
   for (const language of ['en', 'ja']) {
     const strings = fs.readFileSync(new URL(`../release/host/${language}.lproj/Localizable.strings`, import.meta.url), 'utf8');

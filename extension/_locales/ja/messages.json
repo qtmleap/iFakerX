@@ -1,6 +1,6 @@
 {
   "extension_description": {
-    "message": "Safariで許可したHTTPSサイトの入力補助。ホワイトリストでは実行せず、生成候補やパスワードは保存しません。"
+    "message": "Safariで許可したHTTPSサイトの入力補助。除外サイトでは実行せず、生成候補やパスワードは保存しません。"
   },
   "extension_description_local_test": {
     "message": "ローカル検証用の使い捨てフォーム入力補助。サイト別設定のみ保存、入力候補は保存しません。"
@@ -12,10 +12,10 @@
     "message": "ベータ"
   },
   "popup_note": {
-    "message": "Safariで許可したページに入力します。ホワイトリストに登録したサイトでは停止します。送信はしません。"
+    "message": "Safariで許可したページに入力します。除外サイトでは停止します。送信はしません。"
   },
   "popup_open_settings": {
-    "message": "サイト設定・ホワイトリスト"
+    "message": "サイト設定・除外サイト"
   },
   "popup_policy_summary": {
     "message": "名前: $NAMES$ · パスワード: $PASSWORD$ · 電話: $TEL$",
@@ -68,7 +68,7 @@
     "message": "入力できます"
   },
   "popup_status_excluded": {
-    "message": "ホワイトリスト・停止中"
+    "message": "除外サイト・停止中"
   },
   "popup_status_unavailable": {
     "message": "利用できません"
@@ -271,7 +271,7 @@
     "message": "このサイトはSafariで許可されていないか、ページが対象外です。Safariで許可してページを再読み込みしてください。"
   },
   "reason_site_excluded": {
-    "message": "ホワイトリストで停止中"
+    "message": "除外サイトで停止中"
   },
   "reason_settings_unavailable": {
     "message": "設定を読み込めないため停止しています。iFakerXアプリで確認してください。"
@@ -418,10 +418,10 @@
     "message": "ページが値を変更または消去しました"
   },
   "options_title": {
-    "message": "サイト設定・ホワイトリスト"
+    "message": "サイト設定・除外サイト"
   },
   "options_intro": {
-    "message": "Safariで許可したサイトの登録フォームを補助します。ホワイトリストでは動作しません。パスワードと電話番号は、設定で選んだ場合だけ入力します。"
+    "message": "Safariで許可したサイトの登録フォームを補助します。除外サイトでは動作しません。パスワードと電話番号は、設定で選んだ場合だけ入力します。"
   },
   "options_open_app": {
     "message": "iFakerXを開く"
@@ -430,7 +430,7 @@
     "message": "iFakerXアプリで管理します"
   },
   "options_readonly_guidance": {
-    "message": "この画面は現在の設定を表示するだけです。動作・サイト別設定・ホワイトリストの変更は、この端末のiFakerXアプリで行います。"
+    "message": "この画面は現在の設定を表示するだけです。動作・サイト別設定・除外サイトの変更は、この端末のiFakerXアプリで行います。"
   },
   "options_readonly_reload": {
     "message": "アプリで設定を変更したあとは、開いているSafariのページを再読み込みしてください。"
@@ -439,7 +439,7 @@
     "message": "Safariのアクセス"
   },
   "options_access_1": {
-    "message": "iFakerXが動作するのは、Safariの機能拡張設定で許可したサイトです。この画面からSafariの許可を付けたり外したりすることはありません。ホワイトリストを変更しても、Safariの許可は変わりません。"
+    "message": "iFakerXが動作するのは、Safariの機能拡張設定で許可したサイトです。この画面からSafariの許可を付けたり外したりすることはありません。除外サイトを変更しても、Safariの許可は変わりません。"
   },
   "options_access_2": {
     "message": "製品版はHTTPSサイトのみ、検証版はlocalhost・127.0.0.1または指定のLANページだけが対象です。サブドメインや別ポートは別のサイトとして扱います。"
@@ -451,16 +451,16 @@
     "message": "旧バージョンの設定が残っていますが、引き継ぎません。必要な入力方式は下で設定し直してください。"
   },
   "options_exclude_heading": {
-    "message": "ホワイトリスト"
+    "message": "除外サイト"
   },
   "options_exclude_hint": {
     "message": "実行しないサイトの一覧です。登録したサイトでは、Safariで許可していても入力補助を動かしません。一覧が空でも、Safariで許可した対象サイトで動作します。"
   },
   "options_exclude_empty": {
-    "message": "ホワイトリストは空です。"
+    "message": "除外サイトはありません。"
   },
   "options_exclude_unavailable": {
-    "message": "ホワイトリストを読み込めないため、すべてのサイトで停止しています。"
+    "message": "除外サイトを読み込めないため、すべてのサイトで停止しています。"
   },
   "options_exclude_label": {
     "message": "実行しないサイトの URL"
@@ -469,13 +469,13 @@
     "message": "パス・クエリー・fragment は保存しません。ユーザー情報・ワイルドカード・末尾ドットは使えません。最大 100 件。追加・削除してもサイト別の入力方式は変わりません。"
   },
   "options_exclude_add": {
-    "message": "ホワイトリストに追加"
+    "message": "除外サイトに追加"
   },
   "options_sites_heading": {
     "message": "サイト別の入力方式（任意）"
   },
   "options_sites_hint": {
-    "message": "ページ表示時に確認して入力します。ホワイトリストでは動作しません。"
+    "message": "ページ表示時に確認して入力します。除外サイトでは動作しません。"
   },
   "options_sites_empty": {
     "message": "サイト別の設定はありません。"
@@ -538,16 +538,16 @@
     "message": "設定の初期化"
   },
   "options_reset_text": {
-    "message": "ホワイトリストとサイト別の設定を消去し、初期状態へ戻します。Safariの許可は変わりません。不正な設定や読み込みエラーからの復旧にも使えます。"
+    "message": "除外サイトとサイト別の設定を消去し、初期状態へ戻します。Safariの許可は変わりません。不正な設定や読み込みエラーからの復旧にも使えます。"
   },
   "options_reset": {
     "message": "設定を初期化"
   },
   "badge_excluded": {
-    "message": "ホワイトリスト・実行しない"
+    "message": "除外サイト・実行しない"
   },
   "badge_override_excluded": {
-    "message": "ホワイトリストで停止中（この設定は実行されません）"
+    "message": "除外サイトで停止中（この設定は実行されません）"
   },
   "badge_out_of_scope": {
     "message": "この検証版では実行対象外"
@@ -562,7 +562,7 @@
     "message": "編集"
   },
   "aria_delete_exclusion": {
-    "message": "$ORIGIN$ をホワイトリストから削除",
+    "message": "$ORIGIN$ を除外サイトから削除",
     "placeholders": {
       "origin": {
         "content": "$1"
@@ -671,10 +671,10 @@
     "message": "設定できるサイトは100件までです。"
   },
   "err_duplicate_exclusion": {
-    "message": "同じサイトがホワイトリストにあります。"
+    "message": "同じサイトは除外サイトに追加済みです。"
   },
   "err_limit_exclusion": {
-    "message": "ホワイトリストに登録できるサイトは100件までです。"
+    "message": "除外サイトに追加できるのは100件までです。"
   },
   "saved_plain": {
     "message": "保存済み。"

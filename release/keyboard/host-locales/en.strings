@@ -6,4 +6,4 @@
 "keyboard-full-access" = "Full Access is not required.";
 "keyboard-open-settings" = "Open Settings";
 "keyboard-limitations" = "Password fields and apps that block custom keyboards are not supported.";
-"keyboard-whitelist-note" = "The Safari whitelist does not apply to keyboard input.";
+"keyboard-whitelist-note" = "Excluded sites in Safari do not apply to keyboard input.";

@@ -5,8 +5,8 @@ export const POLICY_SOURCES = Object.freeze(['Policy/NativePolicyCore.swift', 'P
   'Policy/NativeMigrationModels.swift', 'Policy/NativePolicyIO.swift', 'Policy/NativePolicyStore.swift', 'Policy/NativePolicyBridge.swift']);
 export const SETTINGS_SOURCES = Object.freeze(['Settings/NativeSettingsModel.swift', 'Settings/NativePolicyNotice.swift',
   'Settings/NativeExcludedSitesView.swift', 'Settings/NativeSiteBehaviorsView.swift', 'Settings/NativeDefaultsEditor.swift']);
-export const APP_SOURCES = Object.freeze(['App/HostModels.swift', 'App/HostAppLinks.swift', 'App/ViewController.swift', 'App/HostComponents.swift', 'App/HostAboutView.swift',
-  'App/HostGuideView.swift', 'App/HostRootView.swift']);
+export const APP_SOURCES = Object.freeze(['App/HostModels.swift', 'App/HostAppLinks.swift', 'App/HostTheme.swift', 'App/ViewController.swift', 'App/HostComponents.swift', 'App/HostAboutView.swift',
+  'App/HostGuideIllustrations.swift', 'App/HostGuideView.swift', 'App/HostRootView.swift']);
 export const EXTENSION_SOURCES = Object.freeze(['SafariWebExtensionHandler.swift']);
 export const HOST_SOURCE_TARGETS = Object.freeze({
   app: Object.freeze([...POLICY_SOURCES, ...SETTINGS_SOURCES, ...APP_SOURCES]),

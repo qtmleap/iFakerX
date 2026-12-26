@@ -2,43 +2,34 @@ import XCTest
 import UIKit
 
 extension NativeHostFlowTests {
-    /// The simulator decides which status Safari reports, so each run attaches the branch it checked.
-    func testGuideFailedFallbackBehavior() {
+    /// Setting up later is always offered on first run, and never presents the extension as enabled.
+    func testGuideCanAlwaysBeDeferredWithoutClaimingActivation() {
         continueAfterFailure = false
         defer { app.terminate() }
         for language in ["en", "ja"] {
             launch(language, guide: true)
-            let next = app.buttons["guide-next"]
-            let skip = app.buttons["guide-skip-fallback"]
-            XCTAssertTrue(next.waitForExistence(timeout: 20))
-            XCTAssertFalse(skip.exists, "The introduction must not offer the fallback")
-            let intro = next.frame
-            next.tap()
+            let later = app.buttons["guide-later"]
+            XCTAssertTrue(app.buttons["guide-next"].waitForExistence(timeout: 20))
+            waitForGuidePage(1)
+            XCTAssertTrue(later.isHittable)
+            XCTAssertEqual(later.label, language == "ja" ? "あとで" : "Later")
+            app.swipeLeft()
+            waitForGuidePage(2)
+            XCTAssertTrue(later.isHittable)
+            assertGuideSetupState(language)
             let status = app.staticTexts["guide-extension-status"]
-            let manual = app.switches["guide-manual-enabled"]
-            let settled = expectation(for: NSPredicate { _, _ in
-                manual.exists || status.exists && status.label != (language == "ja" ? "確認中" : "Checking extension")
-            }, evaluatedWith: app)
-            wait(for: [settled], timeout: 15)
-            let skippable = language == "ja" ? ["機能拡張はオフ", "状態を確認できません"] : ["Extension is off", "Extension status unavailable"]
-            let offered = !manual.exists && skippable.contains(status.label)
-            note("guide-fallback-branch-\(language)", "offered=\(offered) status=\(manual.exists ? "manual" : status.label)")
-            guard offered else {
-                XCTAssertFalse(skip.exists, "Only a disabled extension or a failed status check may offer to set up later")
-                continue
-            }
-            XCTAssertTrue(skip.waitForExistence(timeout: 5))
-            XCTAssertTrue(skip.isHittable)
-            XCTAssertEqual(skip.label, language == "ja" ? "あとで設定" : "Set up later")
-            XCTAssertFalse(next.isEnabled, "Setting up later must not enable the regular path")
-            XCTAssertEqual(next.frame, intro, "The fallback must not move the primary action")
-            capture("guide-fallback-\(language)")
-            skip.tap()
+            let observed = status.exists ? status.label : "unobservable"
+            note("guide-later-status-\(language)", observed)
+            let enabled = observed == (language == "ja" ? "機能拡張はオン" : "Extension is on")
+            capture("guide-later-\(language)")
+            later.tap()
             assertGuideDismissed()
-            XCTAssertTrue(app.staticTexts["extension-status"].waitForExistence(timeout: 10))
+            let home = app.staticTexts["extension-status"]
+            XCTAssertTrue(home.waitForExistence(timeout: 10))
+            if !enabled { XCTAssertNotEqual(home.label, language == "ja" ? "有効" : "Enabled", "Deferring must not claim activation") }
             launch(language, guide: nil)
-            XCTAssertTrue(app.staticTexts["extension-status"].waitForExistence(timeout: 10), "Skipping must complete the guide for later launches")
-            XCTAssertFalse(next.exists)
+            XCTAssertTrue(app.staticTexts["extension-status"].waitForExistence(timeout: 10), "Deferring must persist for later launches")
+            XCTAssertFalse(app.buttons["guide-next"].exists)
         }
     }
 
@@ -71,7 +62,7 @@ extension NativeHostFlowTests {
         XCTAssertTrue(secondRow.isSelected)
         XCTAssertFalse(firstRow.isSelected)
         capture("hme-two-aliases")
-        reveal(firstRow, under: hmeBar)
+        reveal(firstRow, under: hmeBar, searchingUp: true)
         firstRow.tap()
         assertSelectedHmeAlias(first)
         XCTAssertTrue(firstRow.isSelected)
@@ -80,12 +71,11 @@ extension NativeHostFlowTests {
         openHmeSettings("en")
         assertSelectedHmeAlias(first)
         XCTAssertTrue(secondRow.exists, "Both addresses must survive a relaunch")
-        let delete = app.buttons["hme-alias-delete-\(second)"]
-        reveal(delete, under: hmeBar)
-        delete.tap()
+        reveal(secondRow, under: hmeBar)
+        swipeToDelete("hme-alias-delete-\(second)")
         answerDeletion("hme-alias-delete-confirm", naming: second, cancel: true)
-        XCTAssertTrue(secondRow.exists, "Cancelling must keep the address")
-        delete.tap()
+        XCTAssertTrue(secondRow.waitForExistence(timeout: 5), "Cancelling must keep the address")
+        swipeToDelete("hme-alias-delete-\(second)")
         answerDeletion("hme-alias-delete-confirm", naming: second)
         XCTAssertTrue(secondRow.waitForNonExistence(timeout: 5))
         XCTAssertTrue(firstRow.exists)
@@ -104,10 +94,10 @@ extension NativeHostFlowTests {
     }
 
     private func assertSelectedHmeAlias(_ address: String) {
-        let selected = app.staticTexts["hme-selected-address"]
-        reveal(selected, under: hmeBar, searchingUp: true)
-        let changed = expectation(for: NSPredicate(format: "label == %@", address), evaluatedWith: selected)
-        wait(for: [changed], timeout: 5)
+        let row = app.buttons["hme-alias-select-\(address)"]
+        reveal(row, under: hmeBar, searchingUp: true)
+        let selected = expectation(for: NSPredicate(format: "selected == true"), evaluatedWith: row)
+        wait(for: [selected], timeout: 5)
     }
 
     private func assertHmeSiteExclusion(_ site: String) {
@@ -134,11 +124,10 @@ extension NativeHostFlowTests {
         XCTAssertFalse(app.descendants(matching: .any)["hme-excluded-error"].firstMatch.exists)
 
         openHmeSettings("en")
-        let delete = app.buttons["hme-excluded-delete-\(site)"]
-        reveal(delete, under: hmeBar)
+        reveal(app.staticTexts[site], under: hmeBar)
         XCTAssertTrue(app.staticTexts[site].exists, "The excluded site must survive a relaunch")
         capture("hme-excluded-persisted")
-        delete.tap()
+        swipeToDelete("hme-excluded-delete-\(site)")
         answerDeletion("hme-excluded-delete-confirm", naming: site)
         XCTAssertTrue(app.staticTexts[site].waitForNonExistence(timeout: 5))
         XCTAssertTrue(add.isEnabled)
@@ -150,13 +139,13 @@ extension NativeHostFlowTests {
             continueAfterFailure = true
             for identifier in identifiers {
                 openHmeSettings("en") // Relaunching discards leftover sheets and starts every search at the top.
-                let delete = app.buttons[identifier]
+                let row = deletionRow(identifier)
                 let end = app.buttons["hme-excluded-add"]
-                if scrollTo(delete, under: hmeBar, orReach: end) {
-                    delete.tap()
+                if scrollTo(row, under: hmeBar, orReach: end) {
+                    swipeToDelete(identifier)
                     answerDeletion(identifier.hasPrefix("hme-alias-") ? "hme-alias-delete-confirm" : "hme-excluded-delete-confirm")
                 } else { XCTAssertTrue(end.exists, "Cleanup could not search the whole list for \(identifier)") }
-                XCTAssertTrue(delete.waitForNonExistence(timeout: 5), "Cleanup could not remove \(identifier)")
+                XCTAssertTrue(row.waitForNonExistence(timeout: 5), "Cleanup could not remove \(identifier)")
             }
             app.terminate()
         }

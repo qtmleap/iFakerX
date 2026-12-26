@@ -37,5 +37,5 @@ test('all host keyboard strings have Japanese and English values', async () => {
     assert.ok(Object.values(dictionary).every(value => value.trim().length > 0));
   }
   assert.match(dictionaries[0]['keyboard-limitations'], /secure|password/i);
-  assert.match(dictionaries[1]['keyboard-whitelist-note'], /ホワイトリスト/);
+  assert.match(dictionaries[1]['keyboard-whitelist-note'], /除外サイト/);
 });

@@ -6,7 +6,9 @@ extension NativeHostFlowTests {
         continueAfterFailure = false
         defer { app.terminate(); XCUIDevice.shared.orientation = .portrait }
         launch("ja", appearance: "ダーク")
-        tapTab("tab-whitelist", fallback: "ホワイトリスト")
+        tapTab("tab-whitelist", fallback: "除外サイト")
+        XCTAssertTrue(app.navigationBars["除外サイト"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "ホワイトリスト")).firstMatch.exists)
         let orientations: [UIDeviceOrientation] = isPad ? [.portrait, .landscapeLeft] : [.portrait]
         for orientation in orientations {
             rotateSettings(orientation)
@@ -20,12 +22,7 @@ extension NativeHostFlowTests {
             XCTAssertEqual(footer.label, "これらのサイトではiFakerXは動作しません。")
             let empty = app.staticTexts["登録されたサイトはありません。"]
             XCTAssertGreaterThanOrEqual(footer.frame.minY, empty.frame.maxY)
-            if isPad {
-                let list = app.descendants(matching: .any).matching(identifier: "excluded-list").firstMatch
-                XCTAssertTrue(list.exists)
-                XCTAssertLessThanOrEqual(list.frame.width, 642)
-                XCTAssertEqual(list.frame.midX, app.windows.firstMatch.frame.midX, accuracy: 3)
-            }
+            XCTAssertTrue(app.buttons["excluded-empty-add"].isHittable, "The empty state offers the same action")
             capture("whitelist-ready-\(orientation.rawValue)")
             add.tap()
             XCTAssertTrue(app.textFields["excluded-origin"].waitForExistence(timeout: 5))
@@ -39,15 +36,17 @@ extension NativeHostFlowTests {
         for language in ["en", "ja"] {
             launch(language, guide: true)
             XCTAssertTrue(app.buttons["guide-next"].waitForExistence(timeout: 20))
-            for step in 1...3 {
+            for page in 1...2 {
+                waitForGuidePage(page)
+                XCTAssertTrue(app.buttons["guide-later"].isHittable)
                 assertGuideFits()
-                capture("setup-\(language)-\(step)")
-                if step < 3 { app.buttons["guide-next"].tap() }
+                capture("setup-\(language)-\(page)")
+                if page == 1 { app.buttons["guide-next"].tap() }
             }
-            app.buttons["guide-next"].tap()
+            // The second page's primary action leaves for Safari settings unless the extension is already on.
+            app.buttons["guide-later"].tap()
             assertGuideDismissed()
             XCTAssertTrue(app.staticTexts["extension-status"].waitForExistence(timeout: 10))
-            XCTAssertFalse(app.buttons["guide-next"].exists)
         }
     }
 
@@ -59,15 +58,18 @@ extension NativeHostFlowTests {
             launch(language, guide: true)
             XCTAssertTrue(app.buttons["guide-next"].waitForExistence(timeout: 20))
             XCTAssertFalse(app.buttons["guide-close"].exists)
-            for step in 1...3 {
+            for page in 1...2 {
+                waitForGuidePage(page)
                 assertPadGuideGrouping()
-                capture("centered-\(language)-\(step)-portrait")
+                capture("centered-\(language)-\(page)-portrait")
                 rotate(.landscapeLeft)
+                waitForGuidePage(page)
                 assertPadGuideGrouping()
-                capture("centered-\(language)-\(step)-landscape")
+                capture("centered-\(language)-\(page)-landscape")
                 rotate(.portrait)
-                app.buttons["guide-next"].tap()
+                if page == 1 { app.buttons["guide-next"].tap() }
             }
+            app.buttons["guide-later"].tap()
             assertGuideDismissed()
             openGuideFromSettings(language)
             XCTAssertTrue(app.buttons["guide-close"].waitForExistence(timeout: 5))
@@ -81,12 +83,12 @@ extension NativeHostFlowTests {
     func assertPadGuideGrouping() {
         assertGuideFits()
         let action = app.buttons["guide-next"].frame
-        let lastText = app.staticTexts["guide-last-text"].frame
+        let lastText = guideText("guide-last-text").frame
         let window = app.windows.firstMatch.frame
         XCTAssertGreaterThanOrEqual(action.minY - lastText.maxY, 10)
         XCTAssertLessThanOrEqual(action.width, 480)
         XCTAssertEqual(action.midX, window.midX, accuracy: 2)
-        if window.height > window.width {
+        if window.height > window.width && !app.buttons["guide-close"].exists {
             XCTAssertGreaterThan(action.maxY, window.height * 0.85, "The action must use the shared bottom footer")
         }
     }
@@ -97,18 +99,17 @@ extension NativeHostFlowTests {
         for language in ["en", "ja"] {
             launch(language, guide: true, largeText: true)
             XCTAssertTrue(app.buttons["guide-next"].waitForExistence(timeout: 20))
-            XCTAssertGreaterThan(app.staticTexts["guide-title"].frame.height, 70, "The accessibility category must affect rendered text")
-            for step in 1...3 {
+            XCTAssertGreaterThan(guideText("guide-title").frame.height, 70, "The accessibility category must affect rendered text")
+            for page in 1...2 {
+                waitForGuidePage(page)
                 assertAccessibleGuide()
-                capture("accessibility-\(language)-\(step)-portrait")
+                XCTAssertTrue(app.buttons["guide-later"].isHittable)
+                capture("accessibility-\(language)-\(page)-portrait")
                 rotate(.landscapeLeft)
-                if UIDevice.current.userInterfaceIdiom == .pad && step == 3 && app.windows.firstMatch.frame.height <= 900 {
-                    XCTAssertTrue(app.scrollViews.allElementsBoundByIndex.contains { $0.isHittable }, "Large iPad text in landscape must exercise the scroll fallback")
-                }
                 assertAccessibleGuide()
-                capture("accessibility-\(language)-\(step)-landscape")
+                capture("accessibility-\(language)-\(page)-landscape")
                 rotate(.portrait)
-                if step < 3 { app.buttons["guide-next"].tap() }
+                if page == 1 { app.buttons["guide-next"].tap() }
             }
         }
     }
@@ -126,7 +127,7 @@ extension NativeHostFlowTests {
         origin.typeText("https://EXAMPLE.org/path")
         app.buttons["excluded-save"].tap()
         XCTAssertTrue(app.staticTexts["https://example.org"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["reload-needed"].exists)
+        assertReloadToastDismissesItself()
         capture("native-excluded-saved")
         launch()
         tapTab("tab-whitelist", fallback: "Excluded sites")
@@ -158,16 +159,15 @@ extension NativeHostFlowTests {
         XCTAssertEqual(app.switches["site-phone"].value as? String, "0")
         capture("native-site-relaunched")
         assertMovingAutomaticSiteAsksAgain()
-        app.buttons["site-delete-https://moved.example.org"].tap()
+        swipeToDelete("site-delete-https://moved.example.org")
         answerDeletion("site-delete-confirm", naming: "https://moved.example.org")
         XCTAssertTrue(app.buttons["site-row-https://moved.example.org"].waitForNonExistence(timeout: 5))
         leaveSettingsDestination()
         tapTab("tab-whitelist", fallback: "Excluded sites")
-        let delete = app.buttons["excluded-delete-https://example.org"]
-        delete.tap()
+        swipeToDelete("excluded-delete-https://example.org")
         answerDeletion("excluded-delete-confirm", naming: "https://example.org", cancel: true)
-        XCTAssertTrue(delete.exists, "Cancelling must keep the site")
-        delete.tap()
+        XCTAssertTrue(app.staticTexts["https://example.org"].waitForExistence(timeout: 5), "Cancelling must keep the site")
+        swipeToDelete("excluded-delete-https://example.org")
         answerDeletion("excluded-delete-confirm", naming: "https://example.org")
         XCTAssertTrue(app.staticTexts["https://example.org"].waitForNonExistence(timeout: 5))
     }

@@ -19,9 +19,12 @@ for input in ["https://settings", "ifakerx://settings", "jp.qleap.ifakerx://othe
 }
 var firstRun = HostNavigation(completed: false)
 firstRun.openSettings()
-require(!firstRun.completed && firstRun.step == .intro && firstRun.tab == .home, "mandatory guide remains")
-firstRun.advance(); firstRun.advance(); firstRun.advance()
+require(!firstRun.completed && firstRun.step == .welcome && firstRun.tab == .home, "mandatory guide remains")
+firstRun.advance(); firstRun.advance()
 require(firstRun.completed && firstRun.step == nil && firstRun.tab == .settings, "pending route follows guide completion")
+var later = HostNavigation(completed: false)
+later.openSettings(); later.deferSetup()
+require(later.completed && later.step == nil && later.tab == .settings, "pending route follows a deferred guide")
 var warm = HostNavigation(completed: true)
 warm.tab = .whitelist
 warm.openSettings()

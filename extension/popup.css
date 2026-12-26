@@ -5,7 +5,9 @@
   --muted: #52525b;
   --border: #d4d4d8;
   --surface: #f4f4f5;
-  --accent: #0759a1;
+  --accent: #4f46e5;
+  --accent-hover: #4338ca;
+  --button-bg: #4f46e5;
   --button-text: #ffffff;
   --ready: #166534;
   --error: #a31d27;
@@ -17,8 +19,10 @@
     --muted: #a1a1aa;
     --border: #3f3f46;
     --surface: #18181b;
-    --accent: #91c7ff;
-    --button-text: #14212e;
+    --accent: #818cf8;
+    --accent-hover: #4f46e5;
+    --button-bg: #5b52f0;
+    --button-text: #ffffff;
     --ready: #86efac;
     --error: #ffadb3;
   }
@@ -27,7 +31,9 @@
 [hidden] { display: none !important; }
 body {
   margin: 0 auto;
-  width: 320px;
+  width: 100%;
+  min-width: 300px;
+  max-width: 400px;
   background: var(--bg);
   color: var(--text);
   font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Hiragino Sans", system-ui, sans-serif;
@@ -44,20 +50,21 @@ header { display: flex; align-items: flex-start; justify-content: space-between;
 button {
   min-height: 44px;
   padding: 8px 14px;
-  border: 1px solid var(--accent);
-  border-radius: 6px;
-  background: var(--accent);
+  border: 1px solid var(--button-bg);
+  border-radius: 12px;
+  background: var(--button-bg);
   color: var(--button-text);
   font: inherit;
   font-weight: 600;
   cursor: pointer;
 }
-button.secondary { background: var(--bg); color: var(--accent); }
+button:not(.secondary):hover:not(:disabled) { border-color: var(--accent-hover); background: var(--accent-hover); }
+button.secondary { border-color: var(--accent); background: var(--bg); color: var(--accent); }
 button:disabled, input:disabled, select:disabled { opacity: .5; cursor: default; }
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 .actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 
-#result { padding: 8px 10px; border-radius: 6px; background: var(--surface); color: var(--text); }
+#result { padding: 8px 10px; border-radius: 12px; background: var(--surface); color: var(--text); }
 #result[data-error="true"] { color: var(--error); }
 #scan-skipped { margin: 4px 0 0; padding-inline-start: 18px; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 #scan-skipped:empty { display: none; }
@@ -83,7 +90,7 @@ select {
   min-height: 44px;
   padding: 6px 10px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: 12px;
   background: var(--bg);
   color: var(--text);
   font: inherit;
