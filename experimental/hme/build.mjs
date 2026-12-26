@@ -70,16 +70,17 @@ export function buildHmeScripts({ profile = { kind: 'permission-scoped-https' },
   const background = replaceOnce(buildBackgroundScript({ profile }), 'background.installBackground();',
     `const hmeRuntime = ${browserModule('experimental/hme/selected-background.js', repositoryRoot)};\nhmeRuntime.installHmeBackground({browserApi: globalThis.browser, installStandard: browserApi => background.installBackground({browserApi, profile: locationProfile.PROFILE})});`);
   const anchor = 'Promise.resolve(page.installPage({ document, browserApi: globalThis.browser, isAllowedLocation, createSession: session.createPageSession,\nloadFeatures })).catch(() => {});';
-  // The standard and HME parts share one copy of the stateless heading and role modules, which keeps the page script within its budget.
+  // The standard and HME parts share one copy of the stateless heading, ownership and role modules, which keeps the page script within its budget.
   const standard = buildInlineScript({ profile });
-  const [start, end] = ['const analyzerHeadings = ', 'const analyzerSplit = '].map(marker => standard.indexOf(marker));
+  const [start, end] = ['const heads=', 'const splits='].map(marker => standard.indexOf(marker));
   if (start < 0 || end < start) throw new Error('Unsupported HME assembly anchor');
   const sharedRoles = replaceOnce(standard.slice(0, start) + standard.slice(end), 'const loadFeatures = () => {',
-    `const analyzerHeadings = ${browserModule('extension/analyzer-headings.js', repositoryRoot)};\nconst analyzerRoles = ${
-      browserModule('extension/analyzer-roles.js', repositoryRoot, { 'extension/analyzer-headings.js': 'analyzerHeadings' })};\nconst loadFeatures = () => {`);
+    `const heads = ${browserModule('extension/analyzer-headings.js', repositoryRoot)};\nconst owners = ${
+      browserModule('extension/analyzer-ownership.js', repositoryRoot, { 'extension/analyzer-headings.js': 'heads' })};\nconst roles = ${
+      browserModule('extension/analyzer-roles.js', repositoryRoot, { 'extension/analyzer-headings.js': 'heads', 'extension/analyzer-ownership.js': 'owners' })};\nconst loadFeatures = () => {`);
   const inline = replaceOnce(sharedRoles, anchor,
     `const {hmePage, hmeAnalyzer} = ${browserModule({ hmePage: 'experimental/hme/selected-page.js', hmeAnalyzer: 'extension/analyzer-signup.js' }, repositoryRoot,
-      { 'extension/analyzer-headings.js': 'analyzerHeadings', 'extension/analyzer-roles.js': 'analyzerRoles' })};
+      { 'extension/analyzer-headings.js': 'heads', 'extension/analyzer-ownership.js': 'owners', 'extension/analyzer-roles.js': 'roles' })};
 const hmeController = (() => {
   try { return hmePage.installHmePage({document, browserApi: globalThis.browser, inspectRegistration: hmeAnalyzer.signupContext}); }
   catch { return {captureRegistration: () => null, notifyStandardFill: () => {}, prepareConfirm: ({defaultMessage}) => defaultMessage, prepareEmailFill: async () => null, reportEmails: scan => scan}; }

@@ -1,4 +1,5 @@
-import { autocompleteTokens, hiddenReason, labelTexts, textKey } from './analyzer-roles.js';
+import { labelTexts, textKey } from './analyzer-ownership.js';
+import { autocompleteTokens, hiddenReason } from './analyzer-roles.js';
 
 // Detects one value spread over consecutive controls: a 3+4 postal code, or a birthday as year, month and day.
 // A group is only reported when every control has its own unambiguous part; anything unclear is left alone.
