@@ -1,4 +1,4 @@
-import { callTexts, hiddenReason, ineligibleReason, isConcealed, labelledNodes, normalized, shownTexts } from './analyzer-dom.js';
+import { allTexts, hiddenReason, ineligibleReason, isConcealed, labelledNodes, normalized, shownTexts } from './analyzer-dom.js';
 import { CHANGE, CHANGES, CONTROLS, HEADINGS, JP_CHANGE, NAV_FOOTER, NECESSITY, NOTE, PART_CAPTION, RESTORE, advertises, applicableForm, captionSubject, formHeadings, imagesOf, isAside, isData, isField, isIdleNote, isLinked,
   isRegistrationAction, isStepCaption, isTitle, joined, lastingTitles, legends, memo, opens, precedes, readPage, registers, registrationText, withoutNecessity } from './analyzer-headings.js';
 import { labelTexts, namesAround, namesOf, namesWithin, registersOther, tails, textKey } from './analyzer-ownership.js';
@@ -14,7 +14,7 @@ export function passwordSignals(form) {
   for (const el of form.elements) {
     if (el.localName !== 'input' || el.type !== 'password') continue;
     const tokens = autocompleteTokens(el) || [];
-    if (tokens.includes('current-password') || [...namesOf(el), ...[...el.labels].flatMap(callTexts)].some((text) => CURRENT.test(textKey(text).replace(/^[^\p{L}]+/u, '')))) current = true;
+    if (tokens.includes('current-password') || [...namesOf(el), ...[...el.labels].flatMap(allTexts)].some((text) => CURRENT.test(textKey(text).replace(/^[^\p{L}]+/u, '')))) current = true;
     else if (tokens.includes('new-password')) marked.push(el);
   }
   return { current, marked, fresh: marked.filter((el) => !isScoped(el)) };
@@ -31,8 +31,9 @@ const BADGE = new RegExp(`^${MARKS}(?:${NECESSITY.source}${MARKS})*`);
 // The notes a caption opens with, before any word of its own.
 const LEADING = new RegExp(`^${MARKS}(?:[([【][^)\\]】]*[)\\]】]?${MARKS})*`);
 // The parts of such a note, and one that says of all its words that a registration does not need them. What else is free or not needed waives none.
-const PARTS = / ?(?:[・,.、。:;/|(!?–—]|-(?!\w)) ?| (?=[^ -~]|-)/;
-const WAIVED = /^(?:[^必]*(?:(?<!送料|会員登録)(?:不要|[な無]し)|手数料無料|必要で?[はが]?(?:(?:あり|ござい)ません|[な無][しい]))(?:です)?|(?:\w|[ -](?=\w))* not (?:required|needed|necessary))$/;
+const PARTS = / ?(?:[・,.、。:;/|(!–—]|-(?!\w)) ?| (?=[^ -~]|-)/;
+// One that says of another that it is necessary, or comes first, waives nothing.
+const WAIVED = /^(?!.*(?:して(?!いただ|頂|おく|い)|(?<!今)後|の上|(?<!not )(?:required|needed|necessary|mandatory)\b))(?:[^必]*(?:(?<!送料|会員登録)(?:不要|[な無]し)|手数料無料|必要で?[はが]?(?:(?:あり|ござい)ません|[な無][しい]))(?:です)?|(?:\w|[ -](?=\w))* not (?:required|needed|necessary))$/;
 // Expects a caption without its step number. A badge, as `(Required)`, says nothing, and a bracketed word before the caption is one of its own. A note beside the first words only counts when it
 // speaks of a change: with these words, by itself, or on the account or the data they name. A login before something else, as `log in to update`, is none.
 // To ask politely is to ask, unless it is for later.
@@ -51,7 +52,7 @@ function negativeText(text) {
     const changes = CHANGES.test(note), parts = note.split(PARTS).filter(Boolean), asked = parts.filter((said) => !WAIVED.test(said));
     if (changes) notes.push(note);
     // A request is one wherever it stands, but not one to those who have an account.
-    else if (at < start || /^please\b(?!.*\b(?:if|already)\b)/.test(note)) before.push(...asked.length < parts.length ? asked : [note]);
+    else if (at < start || /^please\b(?!.*\b(?:if|already)\b)/.test(note)) before.push(...asked.length < parts.length ? [] : [note], ...asked);
     return changes ? ` ${note} ` : '';
   });
   const part = bare(withoutNecessity(joined(caption)));
@@ -72,15 +73,17 @@ const openingTitles = (form, cache) => memo(cache, 'opening', form, () => visibl
 // and they only name other pages, or come with links and do not open with another purpose. Any other header may be the title of the form.
 function isMasthead(header, form, cache) {
   const titles = visibleTitles(header);
-  const names = titles.map((title) => callTexts(title).map(captionSubject).some(negativeText));
+  const names = titles.map((title) => allTexts(title).map(captionSubject).some(negativeText));
   return titles.length > 1 && (titles.every(isLinked) || (openingTitles(form, cache).some(registers) &&
     (!!header.querySelector(`nav, [role="navigation"]${names[0] ? '' : ', a, [role="link"]'}`) || names.every(Boolean))));
 }
 
+// What a login may lead to that is no registration, wherever the name says so.
+const BEYOND = /\b(?:pay(?:ing|ments?)?\b|check[ -]?out|purchas|billing|settings|preferences|security|withdraw|new password|(?:close|cancel|deactivate) .*account)|支払|決済|購入|レジ[にへ]|会計|精算|設定|退会|解約|新しいパスワード/;
 // The name of what is around a registration may offer a login too, but nothing else.
 function offersLogin(text) {
   const rest = text.replace(/(?:log|sign)[ -]?in\b|(?:ログ|サイン)イン/g, '|');
-  return rest !== text && !CHANGES.test(text) && !rest.split(/\b(?:and|or|to|for)\b|または|して|[-–—・/|,、&:(]/).some((part) => negativeText(part.trim()));
+  return rest !== text && !CHANGES.test(text) && !BEYOND.test(rest) && !rest.split(/\b(?:and|or|to|for|then|with|before|after)\b|または|して|後に|と|[-–—・/|,、&:(]/).some((part) => negativeText(part.trim()));
 }
 
 // The headings before or in the form, and those the page names it by. Any may speak against a registration, but only a title that is seen for one.
@@ -101,7 +104,7 @@ function scopedHeadings(form, page) {
   const titles = formHeadings(form, false, false, cache).filter((heading) => registers(heading) && !ineligibleReason(heading) &&
     lasting.has(heading) && !advertises(heading, form, cache));
   const texts = (names) => [...new Set(names.map(normalized).filter(Boolean))];
-  return { headings: texts([...around.concat(named).flatMap(callTexts), ...legends(form, page, true), ...namesOf(form, false), ...namesWithin(form)]),
+  return { headings: texts([...around.concat(named).flatMap(allTexts), ...legends(form, page, true), ...namesOf(form, false), ...namesWithin(form)]),
     outer: texts(namesAround(form, page)), positiveHeadings: texts(titles.concat(named.filter((heading) => registers(heading) && !isConcealed(heading))).map((heading) => heading.textContent)) };
 }
 
@@ -109,7 +112,7 @@ function scopedHeadings(form, page) {
 function formActions(form, page) {
   return [...form.elements, ...imagesOf(form, page), ...form.querySelectorAll('a')]
     .filter((control) => control.matches('button, input[type=submit], input[type=button], input[type=image], a') && !ineligibleReason(control))
-    .map((control) => ({ control, texts: callTexts(control), link: control.localName === 'a', submits: !!control.form && /^(?:submit|image)$/.test(control.type) }));
+    .map((control) => ({ control, texts: allTexts(control), link: control.localName === 'a', submits: !!control.form && /^(?:submit|image)$/.test(control.type) }));
 }
 
 // The path of an address that the form or a button of it sends to. form.action would be the control in a form containing <input name="action">.
@@ -131,11 +134,9 @@ function adjacentHint(control) {
     let sibling = container.nextSibling;
     while (sibling && (sibling.nodeType === 8 || (sibling.nodeType === 3 && !sibling.textContent.trim()))) sibling = sibling.nextSibling;
     if (!sibling) continue;
-    let text;
-    if (sibling.nodeType === 3) text = sibling.textContent;
-    else if (sibling.nodeType === 1 && !ineligibleReason(sibling) &&
-      !sibling.matches('script, style, template, input, select, textarea, button, a') && !sibling.children.length) text = sibling.textContent;
-    if (text && normalized(text)) hints.push(normalized(text));
+    const text = normalized(sibling.nodeType === 3 || (sibling.nodeType === 1 && !ineligibleReason(sibling) &&
+      !sibling.matches('script, style, template, input, select, textarea, button, a') && !sibling.children.length) ? sibling.textContent : '');
+    if (text) hints.push(text);
   }
   return hints.length === 1 ? hints[0] : '';
 }

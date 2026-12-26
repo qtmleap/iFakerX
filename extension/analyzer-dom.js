@@ -1,7 +1,7 @@
 // What an element is called, and whether anybody sees or can use it.
 export const normalized = (text) => String(text || '').normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
 
-const isMuted = (node) => node.getAttribute?.('aria-hidden') === 'true' || !!node.hasAttribute?.('hidden');
+const isMuted = (node) => node.getAttribute?.('aria-hidden') === 'true' || node.hasAttribute?.('hidden');
 // The name of an element by its label or content, with what the graphics in it are called where they stand, apart from the words beside them, and without
 // what is hidden from it. Elements that follow each other are words of their own.
 function spoken(node, skips = isMuted) {
@@ -10,42 +10,47 @@ function spoken(node, skips = isMuted) {
   return name ? ` ${name} ` : [...node.childNodes].filter((child) => !skips(child))
     .map((child) => (child.nodeType === 1 && [1, 8].includes(child.previousSibling?.nodeType) ? ' ' : '') + spoken(child, skips)).join('');
 }
-const written = (node, skips) => node.nodeType === 3 ? node.data : [...node.childNodes].filter((child) => !skips(child)).map((child) => written(child, skips)).join('');
-const isUnshown = (node, labelled) => node.nodeType === 1 && (isUnseen(node) || (isMuted(node) && (!labelled || node.localName === 'svg')));
-// The text of an element that is seen itself, without what nobody sees or hears in it. A label of its own speaks for the letters in it that are only seen.
-export const visibleText = (el) => !el.children.length || isUnseen(el) ? el.textContent : written(el, (node) => isUnshown(node, el.hasAttribute('aria-label')));
-// Whether a part of the element is hidden no more than that is itself. A graphic that is, such as a decoration, has no name.
-const HIDES = '[aria-hidden="true"], [hidden]';
-const isShared = (node, el) => node.closest(HIDES) === el.closest(HIDES);
+const GRAPHICS = 'img, svg, [role="img"]';
+// What is in an element, in order, without what is skipped. A part with neither a word nor a graphic, such as a path, is left out before anybody looks at it.
+const within = (el, skips) => [...el.childNodes].filter((node) => (node.textContent || node.matches?.(GRAPHICS) || node.querySelector?.(GRAPHICS)) && !skips(node)).flatMap((node) => [node, ...within(node, skips)]);
+const written = (el, skips) => within(el, skips).map((node) => node.nodeType === 3 ? node.data : '').join('');
+// Whether a part of what is seen is not. It only looks at the part itself, as whoever asks comes from the element down and leaves out what is in a hidden part.
+const isUnshown = (node, labelled) => inClosedDetails(node, node.parentNode) || (node.nodeType === 1 && (node.matches('[hidden], [inert]') || (isMuted(node) && (!labelled || node.localName === 'svg')) || isHidden(node, styleOf(node))));
+// The text of an element that is seen, without what nobody sees or hears in it. A label of its own speaks for the letters in it that are only seen.
+const shownText = (el) => written(el, (node) => isUnshown(node, el.hasAttribute('aria-label')));
+export const visibleText = (el) => !el.children.length || isUnseen(el) ? el.textContent : shownText(el);
 // What it is called and shows by itself, by its name first and as its bare text last. `shown` leaves out what nobody sees.
-const ownTexts = (el, shown) => [...[el, ...el.querySelectorAll('img, svg, [role="img"]')].filter((node) => isShared(node, el) && !(shown && node !== el && isUnseen(node)))
-  .flatMap((node) => [spoken(node, shown ? isUnshown : isMuted), node.getAttribute('alt')]),
-el.localName === 'input' ? el.value : shown ? visibleText(el) : written(el, (node) => node.localName === 'svg' && !isShared(node, el))];
+// A graphic that is hidden no less than the element is, such as a decoration, has no name.
+function ownTexts(el, shown) {
+  const skips = shown ? (node) => isUnshown(node) : isMuted, graphics = within(el, skips).filter((node) => node.matches?.(GRAPHICS));
+  return [...[el, ...graphics].flatMap((node) => [spoken(node, skips), node.getAttribute('alt')]),
+    el.localName === 'input' ? el.value : shown ? shownText(el) : written(el, (node) => node.localName === 'svg' && !graphics.includes(node))];
+}
 export const labelledNodes = (el) => (el.getAttribute('aria-labelledby')?.match(/\S+/g) ?? []).map((id) => el.ownerDocument.getElementById(id)).filter(Boolean);
 // What the elements named by `aria-labelledby` say, one by one and, when there are several, as the one name they make up, heard or seen.
 export function labelledNames(el, read = (node) => ownTexts(node)) {
   const names = labelledNodes(el).map((node) => [read(node)].flat());
   return [...names.flat(), ...(names.length > 1 ? [0, -1].map((at) => names.map((texts) => texts.at(at)).join(' ')) : [])];
 }
-const textsOf = (call, shown) => [...new Set([...labelledNames(call), ...ownTexts(call, shown)].map(normalized).filter(Boolean))];
+const textsOf = (call, shown) => [...new Set([...labelledNames(call, (node) => ownTexts(node, shown)), ...ownTexts(call, shown)].map(normalized).filter(Boolean))];
 // What a link or button is called, by its accessible names and to the eye, and what is shown of that, which alone may speak for a registration.
 export const callTexts = (call) => textsOf(call);
 export const shownTexts = (call) => textsOf(call, true);
+// What may speak against a registration: all that is there, and what is shown by itself, whatever nobody sees before it.
+export const allTexts = (call) => [...callTexts(call), ...shownTexts(call)];
 
+const styleOf = (node) => node.ownerDocument.defaultView.getComputedStyle(node);
+const isInvisible = (style) => /^(?:hidden|collapse)$/.test(style.visibility);
 export function hiddenReason(el) {
-  const win = el.ownerDocument.defaultView;
   if (el.type === 'hidden' || el.closest('[hidden]')) return 'hidden';
-  for (let node = el; node; node = node.parentElement) if (win.getComputedStyle(node).display === 'none') return 'hidden';
-  const visibility = win.getComputedStyle(el).visibility;
-  if (visibility === 'hidden' || visibility === 'collapse') return 'hidden';
-  return null;
+  for (let node = el; node; node = node.parentElement) if (styleOf(node).display === 'none') return 'hidden';
+  return isInvisible(styleOf(el)) ? 'hidden' : null;
 }
 
 export const lockReason = (el) => el.disabled || el.closest('fieldset[disabled]') ? 'disabled' : el.readOnly ? 'readonly' : el.closest('[inert]') ? 'inert' : null;
 export const ineligibleReason = (el) => hiddenReason(el) || lockReason(el);
 const inClosedDetails = (el, node) => node.localName === 'details' && !node.open && node !== el && !node.querySelector(':scope > summary')?.contains(el);
 
-const OFF_SCREEN = -500;
 const pixels = (value) => /%\s*$/.test(value) ? 0 : parseFloat(value) || 0;
 
 // The declared shift by transforms. Browsers report a matrix here, whatever the page wrote.
@@ -59,11 +64,9 @@ function translation(style) {
 }
 
 function offScreen(el, style) {
-  const positioned = ['absolute', 'fixed', 'relative'].includes(style.position);
   const [x, y] = translation(style);
-  const before = [x, y, pixels(style.marginLeft), pixels(style.marginTop), ...(positioned ? [pixels(style.left), pixels(style.top)] : [])];
-  const beyond = [-x, ...(positioned ? [pixels(style.right)] : [])];
-  if (![...before, ...beyond].some((shift) => shift <= OFF_SCREEN)) return false;
+  const shifts = [style.marginLeft, style.marginTop, ...(/^(?:absolute|fixed|relative)$/.test(style.position) ? [style.left, style.top, style.right] : [])].map(pixels);
+  if (![x, y, -x, ...shifts].some((shift) => shift <= -500)) return false;
   // A slider may shift a wide track while its current slide stays on screen. Without layout the declared position decides.
   const { width, height, left, right, bottom } = el.getBoundingClientRect();
   const { scrollX, scrollY, innerWidth } = el.ownerDocument.defaultView;
@@ -82,21 +85,21 @@ function clippedAway(style) {
 
 // True for a container that cuts off its content on an axis where it has no room. The overflow of the page itself does not.
 function cutsOff(node, style) {
-  if (['body', 'html'].includes(node.localName)) return false;
-  return [[style.overflowX, [style.width, style.maxWidth], style.paddingLeft, style.paddingRight],
+  return !node.matches('body, html') && [[style.overflowX, [style.width, style.maxWidth], style.paddingLeft, style.paddingRight],
     [style.overflowY, [style.height, style.maxHeight], style.paddingTop, style.paddingBottom]].some(([overflow, sizes, ...paddings]) =>
     ['hidden', 'clip'].includes(overflow || style.overflow) &&
     sizes.some((size) => !/%$/.test(size) && parseFloat(size) <= 1) && paddings.every((padding) => pixels(padding) <= 1));
 }
 
+// What a style says of the element, or of what is in `node`, and what it says of the content of its own element.
+const isFaded = (el, style) => parseFloat(style.opacity) === 0 || style.contentVisibility === 'hidden' || clippedAway(style) || offScreen(el, style);
+const isHidden = (node, style) => style.display === 'none' || isInvisible(style) || isFaded(node, style) || cutsOff(node, style);
 // Rendered but invisible, as in a bot trap. Declared styles decide: a zero-size rectangle may only mean there is no layout yet.
 export function isConcealed(el) {
-  const win = el.ownerDocument.defaultView;
-  const unreachable = el.getAttribute('tabindex') === '-1' || !!el.closest('[aria-hidden="true"]');
+  const unreachable = el.getAttribute('tabindex') === '-1' || el.closest('[aria-hidden="true"]');
   for (let node = el; node; node = node.parentElement) {
-    const style = win.getComputedStyle(node);
-    if (parseFloat(style.opacity) === 0 || style.contentVisibility === 'hidden' || clippedAway(style) || inClosedDetails(el, node)) return true;
-    if (offScreen(el, style)) return true;
+    const style = styleOf(node);
+    if (isFaded(el, style) || inClosedDetails(el, node)) return true;
     if (node === el ? unreachable && (parseFloat(style.width) <= 1 || parseFloat(style.height) <= 1) : cutsOff(node, style)) return true;
   }
   return false;

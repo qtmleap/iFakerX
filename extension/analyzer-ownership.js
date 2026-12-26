@@ -1,5 +1,5 @@
 // Whose data a control asks for, said by its labels, the groups around it and the heading over it.
-import { callTexts, ineligibleReason, isUnseen, labelledNames } from './analyzer-dom.js';
+import { callTexts, ineligibleReason, isUnseen, labelledNames, shownTexts } from './analyzer-dom.js';
 import { NECESSITY, PLACE, blockBeside, captionSubject, formHeadings, hasFields, headingRank, holdsOnly, isBrand, isDataField, isPartCaption, isRegistrationCaption, isStepCaption, joined, legends, memo,
   precedes, readPage, takesData } from './analyzer-headings.js';
 
@@ -53,7 +53,7 @@ const JP_APART = `別途、?ご?${JP_MAKE}`;
 const JP_NOT = 'では?(?:(?:あり|ござい)ません|な)';
 const JP_MUST = `必要(?:で[すごあ]|と|にな)|必須(?!${JP_NOT})`;
 // That the registration itself has to be made may be said in more ways.
-const JP_NEEDED = `(?:登録|作成|入力)(?:する|し|の)?[はが]?(?:${JP_MUST}|必要(?:が(?:(?:あり|ござい)ま(?!せん)|ある)|[)\\]】]|$)|なければ[ない])`;
+const JP_NEEDED = `(?:登録|作成|入力)(?:する|し|の)?[はが]?(?:${JP_MUST}|必要(?:が(?:(?:あり|ござい)ま(?!せん)|ある)|[)\\]】、。,.!?]|$)|な(?:ければ(?=[ない]|.{0,12}ません)|いと))`;
 // That the account may be changed offers none.
 const JP_EDIT = '(?:変更|編集|更新)';
 const JP_OFFER = `(?<!${JP_EDIT}(?:する(?:こと|事)|して)?[がはも]?)(?:(?:でき|出来)(?!ません|な)|いただけ|頂け)|${JP_MAKE}(?:[・や]${JP_EDIT})?[はがも]?(?:でき|出来|不?可)|作れ|不要|任意|無料|対象外|必須${JP_NOT}|必要[はが]?(?:な[いし]|ありません)|[要い]り?ません|` +
@@ -123,7 +123,7 @@ const attributeOfOtherParty = (node) => ['name', 'id'].some((name) =>
   PARTY_ATTRIBUTE.test((node.getAttribute(name) || '').replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase()));
 
 // The labels of a node, with what the elements that name it show and are called.
-export const namesOf = (node, includePlaceholder) => [...labelTexts(node, includePlaceholder), ...labelledNames(node, callTexts)];
+export const namesOf = (node, includePlaceholder) => [...labelTexts(node, includePlaceholder), ...labelledNames(node, callTexts), ...labelledNames(node, shownTexts)];
 // The names of the groups, regions and dialogs around the form that hold no other. What is around a group with another holds that too.
 const GROUPS = 'fieldset, section, dialog, [role="group"], [role="region"], [role="dialog"], [role="alertdialog"]';
 export function namesAround(form, page) {
