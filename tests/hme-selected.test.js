@@ -128,8 +128,6 @@ test('selected native client rejects forged replies and never calls web APIs', a
 });
 
 test('built HME runtime cannot create iCloud tabs or call private Web APIs', async () => {
-  const job = await (await import('node:fs/promises')).readFile(new URL('../experimental/hme/icloud-job.ts', import.meta.url), 'utf8');
-  for (const marker of ['maildomainws', 'reserve-dispatched']) assert.ok(job.includes(marker), `${marker} still marks the private job`);
   const bundles = buildHmeScripts({ profile });
   for (const script of Object.values(bundles)) assert.doesNotMatch(script, /https:\/\/www\.icloud\.com|maildomainws|startIcloudJob|function icloudJob|approve-create|needs-creation|reserve-dispatched/);
 });

@@ -7,10 +7,10 @@ Fictional Japanese reading-notes registration page for the iFakerX promotional v
 Run from the repository root:
 
 ```sh
-HOST=100.64.10.20 PORT=8789 node probe/filming-server.js
+HOST=<TAILSCALE_IP> PORT=8789 node probe/filming-server.js
 ```
 
-Preview: <http://100.64.10.20:8789/> (Tailscale only). The server exposes only its three page assets and accepts only exact GET/HEAD routes. It rejects query strings and write methods without logging or storing form contents. The form also blocks submission through CSP and its submit handler.
+Preview: `http://<TAILSCALE_IP>:8789/` (Tailscale only). The server exposes only its three page assets and accepts only exact GET/HEAD routes. It rejects query strings and write methods without logging or storing form contents. The form also blocks submission through CSP and its submit handler.
 
 ## Checks
 

@@ -7,7 +7,7 @@ import { composeHmeHostSource, validateHmeExtension } from '../../experimental/h
 import { STANDALONE_APP_SOURCES } from './host-sources.mjs';
 
 const HME_INPUTS = ['build.ts', 'project.mjs', 'selected-background.ts', 'selected-page.ts', 'selected-client.ts',
-  'authority.ts', 'email-analyzer.ts', 'registration-adapter.ts', 'protocol.ts', 'types.ts',
+  'authority.ts', 'email-analyzer.ts', 'registration-adapter.ts', 'types.ts',
   'native/HmeStore.swift', 'native/HmeSiteRules.swift', 'native/HmeBridge.swift', 'native/HmeSetupState.swift',
   'native/HmeSettingsModel.swift', 'native/HmeSiteRulesView.swift', 'native/HmeSettingsView.swift',
   ...HME_LOCALE_FILES.map(filename => 'locales/' + filename)];

@@ -5,7 +5,6 @@
 /// <reference lib="es2023.array" />
 
 import type { BrowserLike } from './src/browser-types.ts';
-import type { IcloudJobState } from '../experimental/hme/types.ts';
 
 declare global {
   /** The WebExtension API. Undefined outside an extension, such as in tests. */
@@ -13,9 +12,6 @@ declare global {
 
   /** Set by the page script, so that a second injection into the same document does nothing. */
   var __iFakerXInlineStarted: boolean | undefined;
-
-  /** The jobs of the iCloud broker page, which survive repeated injections of icloudJob. */
-  var __ifakerxHmeDebugJobsV1: Map<string, IcloudJobState> | undefined;
 
   interface Window {
     /** The Navigation API, which older Safari versions lack. Only its events are used. */

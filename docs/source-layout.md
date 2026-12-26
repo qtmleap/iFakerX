@@ -4,7 +4,7 @@ Hand-maintained code stays below 400 lines per file. `node scripts/check-source-
 
 ## Scanned
 
-Roots: `extension`, `experimental`, `scripts`, `tests`, `release`, `fastlane`, `mock`, `probe`. File types: `.js .mjs .cjs .ts .mts .cts .swift .py .rb .sh .html .css`. `node_modules`, `.git` and `__pycache__` are skipped.
+Roots: `extension`, `experimental`, `scripts`, `tests`, `release`, `fastlane`, `probe`. File types: `.js .mjs .cjs .ts .mts .cts .swift .py .rb .sh .html .css`. `node_modules`, `.git` and `__pycache__` are skipped.
 
 Not scanned: `data/`, `artifacts/`, `docs/`, JSON and other data files. These are source datasets, evidence or documentation, not maintained logic.
 

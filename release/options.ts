@@ -17,7 +17,6 @@ export function initializeAppLauncher({ document, browser, openApp = url => docu
   const destination = 'jp.qleap.ifakerx://settings';
   link.href = destination;
   link.textContent = browser?.i18n?.getMessage?.('options_open_app') || link.textContent;
-  // experimental/private-launch/prepare.mjs replaces the next line, which it finds by its exact text.
   try { openApp(destination); } catch {}
 }
 

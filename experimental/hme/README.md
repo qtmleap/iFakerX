@@ -12,7 +12,7 @@
 - 「使用」でローカル記録に原子的に追加して選択する。保存済みのアドレスなら選択だけを切り替える。キャンセル・保存失敗・古い画面からの保存では現在の選択を上書きしない。選択中のアドレスを削除すると未選択になり、別のアドレスを勝手に選ばない。旧版の記録（50件まで）は読み取り互換性を保つ。Apple側の削除・無効化や、その変更の自動追跡はしない。
 - 追加Entitlementは不要だった。Sign in with Appleの転送アドレスは別機能のため受け付けない。
 
-実行経路は `selected-background.js` / `selected-page.js` / `selected-client.js`。旧 `background.js` / `page-controller.js` / `icloud-job.js` は過去の検証用で、現在のデバッグ版・配布版には組み込まれない。Web APIへのフォールバックはない。
+実行経路は `selected-background.js` / `selected-page.js` / `selected-client.js`。Web APIへのフォールバックはない。
 
 配布用は明示的な `public-hme` flavorで作成する。Release最適化・専用コンパイルフラグを使い、DEBUGフラグは付けない。従来の `standard` と `debug-hme` は分離を維持し、デバッグ用成果物を配布用として扱わない。匿名メールは既定OFFで、使用する1件を選んだ場合だけ利用する。
 
