@@ -48,6 +48,43 @@ test('a cell names its headers, which are those of its own table', async context
   await assertOwned(context, `<table><tr><th id=h>Guardian</th></tr></table><table><tr><th id=y>Guardian</th><th id=z>You</th></tr><tr><td headers="h z">${OWN}</td><td headers=y>${OTHER}</td></tr></table>`);
 });
 
+test('a row of headers alone titles the columns below it, up to the next such row', async context => {
+  await assertOwned(context, `<table><tr><th>本人</th><th>保護者</th></tr><tr><td>${OWN}</td><td>${OTHER}</td></tr></table>`);
+  await assertOwned(context, `<table><tr><th colspan="2">保護者情報</th></tr><tr><th>氏名</th><td>${OTHER}</td></tr><tr><th colspan="2">ご本人情報</th></tr><tr><th>氏名</th><td>${OWN}</td></tr></table>`);
+});
+
+test('a row of headers that holds fields, or that nobody sees, titles nothing', async context => {
+  await assertOwned(context, `<table><tr><th>Guardian name${OTHER}</th></tr><tr><th>Name${OWN}</th></tr></table>`);
+  await assertOwned(context, `<table><tr hidden><th colspan=2>Guardian</th></tr><tr><th>Name</th><td>${OWN}</td></tr><tr><th>Guardian name</th><td>${OTHER}</td></tr></table>`);
+});
+
+test('the caption of a table covers all of it and no other', async context => {
+  await assertOwned(context, `<table><caption>保護者情報</caption><tr><th>氏名</th><td>${OTHER}</td></tr></table><table><caption>お客様情報</caption><tr><th>氏名</th><td>${OWN}</td></tr></table>`);
+});
+
+test('a header that says it is that of its row covers each field of it', async context => {
+  for (const [guardian, last, first] of [['保護者', '<th>姓</th>', '<th>名</th>'], ['Guardian', '<th>Name</th>', '<th>Email</th>'], ['Guardian', '<th scope=row>Last</th>', '<th scope=row>First</th>']]) {
+    const markup = page(TITLE, form(`<table><tr><th scope="row">${guardian}</th>${last}<td><input id=family autocomplete="family-name"></td>${first}<td><input id=given autocomplete="given-name"></td></tr></table>${OTHER}${EMAIL}${NEW}`));
+    const values = ({ document }) => ['family', 'given', 'username'].map(id => document.getElementById(id).value);
+    const { window } = open(context, markup, REGISTRATION);
+    assert.equal(scanDocument(window.document).ok, true, markup);
+    fillScanned(window.document, VALUES);
+    assert.deepEqual(values(window), ['', '', VALUES.username], markup);
+    for (const script of [STANDARD, HME]) {
+      let seen;
+      await runBundle(context, script, markup, 'auto', REGISTRATION, false, window => { seen = window; });
+      const [family, given, username] = values(seen);
+      assert.deepEqual([family, given, username !== ''], ['', '', true], markup);
+    }
+  }
+});
+
+test('such a header ends where the next one begins', async context => {
+  await assertOwned(context, `<table><tr><th scope=row>保護者氏名</th><td>${OTHER}</td><th scope=row>氏名</th><td>${OWN}</td></tr></table>`);
+  await assertOwned(context, `<table><tr><th scope=row>保護者氏名</th><td>${OTHER}</td><th>氏名</th><td>${OWN}</td></tr></table>`);
+  await assertOwned(context, `<table><tr><th scope=row>Guardian</th><th>Last</th><td>${OTHER}</td><th scope=row>You</th><th>Last</th><td>-</td><th>First</th><td>${OWN}</td></tr></table>`);
+});
+
 test('a large table is read quickly', context => {
   const rows = Array.from({ length: 1500 }, (_, index) => `<tr><th rowspan=${index % 3 ? 1 : 0}>Item</th><td colspan=2>-</td></tr>`).join('');
   const { document } = open(context, page(TITLE, form(`<table><thead><tr><th>You<th>Guardian</tr></thead><tbody>${rows}</tbody><tbody><tr><td>${OWN}</td><td>${OTHER}</td></tr></tbody></table>`)), REGISTRATION).window;
@@ -71,5 +108,21 @@ test('a form with a control called labels is read like any other', async context
       assert.notEqual(name, '');
       assert.equal(email, script === HME ? ALIAS : '');
     }
+  }
+});
+
+test('a form with a control called id is still named by its own attribute', async context => {
+  for (const [attributes, name] of [['', '(form)'], ['id=join', 'join'], ['name=join', 'join']]) {
+    const markup = page(TITLE, form(`<input type="hidden" name="id">${OWN}${EMAIL}${NEW}`, '', attributes));
+    const prepare = ({ document }) => {
+      const element = document.querySelector('form');
+      Object.defineProperty(element, 'id', { value: element.querySelector('[name=id]'), configurable: true });
+    };
+    const { window } = open(context, markup, REGISTRATION);
+    prepare(window);
+    const scanned = scanDocument(window.document);
+    assert.equal(typeof scanned.form, 'string');
+    assert.equal(scanned.form, name);
+    for (const script of [STANDARD, HME]) assert.notEqual((await runBundle(context, script, markup, 'auto', REGISTRATION, false, prepare)).name, '');
   }
 });

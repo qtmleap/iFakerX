@@ -23,7 +23,7 @@ export function passwordSignals(form) {
 const JP_PAY = '(?:支払[いう]|決済|購入手続き)';
 const NEGATIVE = new RegExp('^(?:(?:log|sign)[ -]?in\\b(?! (?:details|info|credentials|id\\b)(?!.*\\b' + CHANGE + '))|(?:アカウント[にへ]の?)?(?:ログ|サイン)イン(?! ?(?:情報|id|用|パスワード)(?!.*(?:' + JP_CHANGE + ')))|' +
   '(?:reset|change|update|edit|recover|forgot(?:ten)?)(?: (?!password)[\\w-]+){0,3} (?:(?:password|credentials)\\b|(?:log|sign)[ -]?in (?:details|info|credentials|id\\b))|create (?:a |your )?new password\\b|password (?:reset|recovery|change)\\b|' +
-  '(?:新しい|(?:メールアドレス|id)[・と/])?パスワード[のを]?(?:再[設発登作通取]|変更|リセット|お?忘れ(?!な|ず)|(?:復旧|回復|復元)(?!用))|新しいパスワード[のを](?:設定|入力|登録)|お?' + JP_PAY + '|checkout\\b|payment\\b|pay now\\b|' +
+  '(?:新しい|(?:メールアドレス|id)[・と/])?パスワード[のを]?(?:再[設発登作通取]|変更|リセット|お?忘れ(?!な|ず)|(?:復旧|回復|復元)(?!用))|新しいパスワード[のを](?:設定|入力|登録)|[おご]?' + JP_PAY + '|checkout\\b|payment\\b|pay now\\b|' +
   '(?:(?:your|my) )?account (?:settings|preferences|security|recovery)\\b|security settings\\b|(?:edit|update|manage|delete|recover)(?: (?:your|the|my))?(?: (?:user|member|personal|security|log[ -]?in|sign[ -]?in))? (?:account|profile|password|credentials|settings|log[ -]?in|sign[ -]?in)\\b|(?:アカウント|会員|メンバー|ユーザー?|プロフィール)(?:登録)?(?:情報|内容)?(?:の?設定|[のを]?(?:編集|変更|更新|削除|復旧(?!用)))|(?:アカウント|会員)の?退会|アカウント[のを]?(?:回復|復元)(?!用)|' + RESTORE + '\\b|' +
   'ご?(?:登録|お客様|個人)(?:情報|内容)[のを]?ご?(?:編集|変更|更新)|退会の?お?手続)');
 
@@ -48,8 +48,12 @@ const MEANS = /(?:(?:支払い?|決済)方法|\bpayment (?:methods?|options?)) ?
 const PAYING = new RegExp(`${JP_PAY}|\\b(?:payment|check[ -]?out)\\b|^pay\\b`);
 // To pay now or a sum, and a text that is nothing but the caption of a payment. What makes one easier is none.
 const EASE = '(?:fast|quick|eas|smooth|simpl)';
-const PAYS = new RegExp(`^pay\\b|\\bpay (?:now\\b|[$€£¥]?\\d)|^(?:[^はがも]*${JP_PAY}(?:の?お?手続き?|の?(?:方法|情報|ページ|画面)|[のを]?(?:入力|登録|選択|完了|お願い)|ください|下さい|[へにを]|お?進[むみ]|する|(?:いた|致)?します|です)*|` +
-  `(?:(?:proceed|continue|go) to )?(?:(?!(?:to|for|at|with|during|before|after|by|and|or|save|skip|${EASE}\\w*)\\b)[\\w-]+ ){0,3}(?:check[ -]?out|payment)(?: (?:details|info(?:rmation)?|method|page|step|now|first))*)[ .!]*$`);
+const PAY_NOW = 'pay (?:now\\b|[$€£¥]?\\d)';
+const PAYS = new RegExp(`^pay\\b|\\b${PAY_NOW}|${JP_PAY}[^。、]{0,12}発生(?:(?:し|致し|いたし)ます|する$)|^(?:[^はがも]*${JP_PAY}(?:の?お?手続き?|の?(?:方法|情報|ページ|画面)|の?(?:入力|登録|選択|完了|お願い)|ください|下さい|[へにを]|お?進[むみ]|する|(?:いた|致)?します|です)*|` +
+  `(?:(?:proceed|continue|go) to )?(?:(?!(?:to|for|at|with|during|before|after|by|and|or|save|skip|${EASE}\\w*)\\b)[\\w-]+ ){0,3}(?:check[ -]?out|payment)(?: (?:details|info(?:rmation)?|method|page|step|(?:is )?due|now|today|first))*)[ .!]*$`);
+// To check out by some means, to place an order or to complete a purchase, which only a button does. A title may tell of these.
+const BUYS = new RegExp('^(?:(?:secure|express|guest) )?(?:check[ -]?out|payment) (?:[\\w-]+ )?(?:with|via|using|by)\\b|^(?:(?:place|submit|complete|confirm|finish|finali[sz]e) (?:(?:your|my|the|an?) )?(?:order|purchase)|(?:buy|order|purchase) now)\\b|' +
+  '(?:注文|購入)(?:内容)?[のを]?(?:(?:確定|完了)(?:する|します)?|する|します|[にへ]進む)$|^(?:今すぐ)?ご?(?:注文|購入)$');
 // That an account or its data is needed in order to pay demands no payment, and what is needed in order to log in no login.
 const TO_PAY = new RegExp(`${JP_PAY}[^がはも]{0,6}(?:に|際|時).{0,60}(?:登録|イン|アカウント|メール)|\\b(?:account|registration|e-?mail|log[ -]?in)\\b.{0,12}(?:required|needed|necessary) (?:for|to|at|when)\\b`);
 const TO_LOG_IN = /イン(?:に(?:は|必要|使)|時|の?際|する(?:に|際|時|とき|ため))|\b(?:log|sign)[ -]?in (?:e-?mail|address|password|id|name|credentials|details|info)/;
@@ -118,7 +122,7 @@ const leadsAway = (thing) => demands(thing) || (negativeText(thing) && (!LOGIN.t
 // Whether the name of what is around a registration leads elsewhere, in whatever order it says so.
 const leadsBeyond = (text) => askedBy(text).some((said) => BEYOND.test(said) || things(said).some(leadsAway));
 // What an account is for, up to a login, a payment or a demand that is joined to it, and settings that nothing is said to change.
-const PURPOSE = new RegExp(`\\b((?:sign[ -]?up|register|create (?:[\\w-]+ ){0,3}account)(?: (?!(?:or|and|log|sign|to|for)\\b)[\\w'’-]+){0,3}) (?:to (?!continue\\b)|for ${EASE})(?:(?!(?:,|\\band|\\bor) (?:then )?(?:pay (?:now|\\W?\\d)|(?:make|complete|proceed|log|sign)\\b|[\\w ]{0,40}(?:required|needed)))[^.!?;:(/|–—])*|((?:登録|作成)(?:すると|すれば|いただくと)).*`, 'g');
+const PURPOSE = new RegExp(`\\b((?:sign[ -]?up|register|create (?:[\\w-]+ ){0,3}account)(?: (?!(?:or|and|log|sign|to|for)\\b)[\\w'’-]+){0,3}) (?:to (?!(?:continue|make|complete|proceed)\\b|${PAY_NOW})|for ${EASE})(?:(?!(?:,|\\band|\\bor) (?:then )?(?:pay (?:now|\\W?\\d)|(?:make|complete|proceed|log|sign)\\b|[\\w ]{0,40}(?:required|needed)))[^.!?;:(/|–—])*|((?:登録|作成)(?:すると|すれば|いただくと)).*`, 'g');
 const SETTINGS = new RegExp(`^(?!新しい|.*(?:${JP_CHANGE}|${CHANGE}|manag)).*(?:設定|settings|preferences|security)$`);
 // Whether a title registers and asks for something else as well, in any order. Its notes speak for themselves.
 function isCompound(text) {
@@ -128,7 +132,7 @@ function isCompound(text) {
 // Such a name may offer a login too, but nothing that changes an account, and no login that everybody needs. One that is not read to its end offers nothing.
 const offersLogin = (text) => text.length <= NAME_LENGTH && LOGIN.test(text) && !askedBy(text).some((said) => CHANGES.test(said) || demands(said));
 // Whether a button that registers takes a payment as well.
-const paysToo = (text) => askedBy(text).flatMap(steps).some(demands);
+const paysToo = (text) => askedBy(text).flatMap(steps).some((step) => demands(step) || BUYS.test(step));
 const spaceless = (text) => captionSubject(text).replace(/ /g, '');
 
 // The headings before or in the form, and those the page names it by. Any may speak against a registration, but only a title that is seen for one.

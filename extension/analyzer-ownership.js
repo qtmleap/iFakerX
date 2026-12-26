@@ -1,6 +1,6 @@
 // Whose data a control asks for, said by its labels, the groups around it and the heading over it.
 import { allTexts, callTexts, ineligibleReason, isUnseen, labelledNames, shownTexts } from './analyzer-dom.js';
-import { NECESSITY, PLACE, blockBeside, captionSubject, formHeadings, hasFields, headingRank, holdsOnly, isBrand, isDataField, isPartCaption, isRegistrationCaption, isStepCaption, joined, legends, memo,
+import { CONTROLS, NECESSITY, PLACE, blockBeside, captionSubject, formHeadings, hasFields, headingRank, holdsOnly, isBrand, isDataField, isPartCaption, isRegistrationCaption, isStepCaption, joined, legends, memo,
   precedes, readPage, takesData } from './analyzer-headings.js';
 
 // Only annotations made up entirely of these format words are dropped; the script they ask for (カナ, ふりがな, 漢字) stays.
@@ -186,12 +186,16 @@ function underForeignHeading(el, scan) {
   return false;
 }
 
+// Whether a row of a table is made of headers alone, which then title the columns below. One that nobody sees, or that holds fields itself, titles none.
+const isHeaderRow = (line) => [...line.cells].every((cell) => cell.localName === 'th') && !line.querySelector(CONTROLS) && !ineligibleReason(line);
+
 // Where the cells of a table stand, and its headers that span rows or title a column. No span leaves its group of rows, and one of zero reaches the end of it.
 function readTable(table) {
   const places = new Map(), headers = [], spans = [], columns = [];
   let group, taken;
   [...table?.rows ?? []].forEach((line, row) => {
     if (line.parentNode !== group) [group, taken] = [line.parentNode, []];
+    const head = group.localName === 'thead', titles = head || isHeaderRow(line);
     let start = 0;
     for (const cell of line.cells) {
       while (taken[start] > row) start += 1;
@@ -200,9 +204,9 @@ function readTable(table) {
       start = place.end;
       places.set(cell, place);
       if (cell.localName !== 'th') continue;
-      const scope = cell.getAttribute('scope') || '', head = group.localName === 'thead';
+      const scope = cell.getAttribute('scope') || '';
       headers.push(cell);
-      if (/^col/i.test(scope) || (head && !/^row/i.test(scope))) columns.push({ ...place, head });
+      if (/^col/i.test(scope) || (titles && !/^row/i.test(scope))) columns.push({ ...place, head });
       if (!head && cell.rowSpan !== 1) spans.push(place);
     }
   });
@@ -216,10 +220,29 @@ function lastBefore(node, kind) {
   return found;
 }
 
-// The headers of a cell: the nearest before it in its row, those that span rows down to it, and those it names or, without any, those of its columns. Of the headers
+// The headers before a cell that say they are those of its row, over any field between. One that other headers follow covers all the fields up to the
+// next like it, and one of a single field those up to the next header.
+function rowHeaders(cell) {
+  const found = [];
+  let passed = false, single = false, leading = false;
+  for (let at = cell.previousElementSibling; at; at = at.previousElementSibling) {
+    const leads = at.nextElementSibling.localName === 'th';
+    if (at.localName !== 'th') {
+      if (leading) break;
+      single = passed;
+    } else {
+      if (/^row/i.test(at.getAttribute('scope')) && (leads || !single)) found.push(at);
+      passed = true;
+      leading ||= leads;
+    }
+  }
+  return found;
+}
+
+// The headers of a cell: the nearest before it in its row, those of the row, those that span rows down to it, and those it names or, without any, those of its columns. Of the headers
 // between the rows only the last ones above it count, as they end what the earlier ones say.
 function headersOf(cell, scan) {
-  const found = lastBefore(cell, 'th').concat(cell.localName === 'th' ? cell : []);
+  const found = lastBefore(cell, 'th').concat(rowHeaders(cell), cell.localName === 'th' ? cell : []);
   const table = cell.closest('table'), { places, headers, spans, columns } = memo(scan, 'tables', table, () => readTable(table)), place = places.get(cell);
   if (!place) return found;
   const { group, row, start, end } = place, ids = cell.getAttribute('headers')?.match(/\S+/g) ?? [], named = headers.filter((header) => ids.includes(header.id));
@@ -232,9 +255,9 @@ function headersOf(cell, scan) {
     }).map((column) => column.cell));
 }
 
-// The headers of a cell in a row, the terms before a description, or the legend of a group.
+// The headers of a cell in a row, the terms before a description, the legend of a group or the caption of a table.
 function captionsOf(node, cell, scan) {
-  return node.localName === 'tr' ? headersOf(cell, scan) : node.localName === 'dd' ? lastBefore(node, 'dt') : node.querySelectorAll(':scope > legend');
+  return node.localName === 'tr' ? headersOf(cell, scan) : node.localName === 'dd' ? lastBefore(node, 'dt') : node.querySelectorAll(':scope > legend, :scope > caption');
 }
 
 // True when a control, a group around it or the heading over it asks for the data of a recipient, payer or relative.
