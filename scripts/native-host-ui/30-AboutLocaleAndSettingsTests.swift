@@ -18,8 +18,9 @@ extension NativeHostFlowTests {
         }
     }
 
-    func testLocaleAndAppearanceMatrix() {
+    func testLocaleAndAppearanceMatrix() throws {
         continueAfterFailure = false
+        let expectedVersion = try expectedAppVersion()
         defer { app.terminate() }
         for language in ["en", "ja"] {
             for appearance in ["ライト", "ダーク"] {
@@ -33,7 +34,7 @@ extension NativeHostFlowTests {
                 capture("settings-\(language)-\(appearance)")
                 openSettingsDestination("about-link")
                 XCTAssertTrue(app.staticTexts["app-version"].waitForExistence(timeout: 5))
-                XCTAssertEqual(app.staticTexts["app-version"].label, "0.1.0 (3)")
+                XCTAssertEqual(app.staticTexts["app-version"].label, expectedVersion)
                 capture("about-\(language)-\(appearance)")
                 app.buttons["privacy-link"].tap()
                 XCTAssertTrue(app.navigationBars[language == "ja" ? "プライバシー" : "Privacy"].waitForExistence(timeout: 5))

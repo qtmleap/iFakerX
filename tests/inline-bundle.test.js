@@ -1,9 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import vm from 'node:vm';
+import { spawnSync } from 'node:child_process';
 import { JSDOM } from 'jsdom';
-import * as analyzer from '../extension/analyzer.js';
-import * as builder from '../extension/build.js';
+import * as analyzer from '../extension/src/analyzer.ts';
+import * as builder from '../extension/build.ts';
+import { buildHmeScripts } from '../experimental/hme/build.ts';
+import { NAME_POOLS } from '../extension/src/generator.ts';
+import { nameReply } from './helpers/name-reply.js';
 
 test('pure inline inspection returns target references without consuming popup scan', () => {
   assert.equal(typeof analyzer.inspectDocument, 'function');
@@ -45,6 +50,22 @@ test('inline bundle is generated in sync, private and idempotent, rejects synthe
   } finally { dom.window.close(); }
 });
 
+test('the other generated scripts are in sync and parse', () => {
+  for (const [filename, build] of [['extension/content.js', builder.buildContentScript], ['extension/background-entry.js', builder.buildBackgroundScript]]) {
+    const script = fs.readFileSync(new URL('../' + filename, import.meta.url), 'utf8');
+    assert.equal(script, build(), filename);
+    assert.doesNotThrow(() => new vm.Script(script), filename);
+  }
+  // The pages load these as modules.
+  for (const [filename, build] of [['extension/popup.js', builder.buildPopupScript], ['extension/options.js', builder.buildOptionsScript], ['release/options.js', builder.buildReleaseOptionsScript]]) {
+    const script = fs.readFileSync(new URL('../' + filename, import.meta.url), 'utf8');
+    assert.equal(script, build(), filename);
+    const parsed = spawnSync(process.execPath, ['--input-type=module', '--check'], { input: script, encoding: 'utf8' });
+    assert.equal(parsed.status, 0, filename + ': ' + parsed.stderr);
+  }
+  assert.doesNotThrow(() => new vm.Script(builder.buildInlineScript()));
+});
+
 test('inline bundle gates unapproved hosts before even reading settings', () => {
   assert.equal(typeof builder.buildInlineScript, 'function');
   const script = builder.buildInlineScript();
@@ -78,7 +99,7 @@ for (const acceptance of [false, true, 'invalidated']) test(`bundled native conf
     disconnect() { disconnected += 1; },
     postMessage(message) {
       if (message.type === 'stop-ack') { acknowledgements += 1; return; }
-      const response = message.type === 'address' ? { ok: false } : { ok: true, revision: 'epoch:1', origin: policy.origin, documentEpoch: 'epoch-1', policy };
+      const response = message.type === 'address' ? { ok: false } : message.type === 'name' ? nameReply(message) : { ok: true, revision: 'epoch:1', origin: policy.origin, documentEpoch: 'epoch-1', policy };
       queueMicrotask(() => { for (const listener of messages) listener({ protocol: 4, type: 'response', requestId: message.requestId, ...response }); });
     },
   };
@@ -101,4 +122,65 @@ for (const acceptance of [false, true, 'invalidated']) test(`bundled native conf
     assert.equal(acknowledgements, 1);
     assert.equal(disconnected, 0);
   } finally { dom.window.close(); }
+});
+
+test('page scripts stay small and carry no name pools', () => {
+  const production = { kind: 'permission-scoped-https' };
+  const tuple = /\["[^"]+",\s*"[ァ-ヶヷ-ヺー]+",\s*"[a-z]+"\]/;
+  assert.match(builder.buildBackgroundScript(), tuple, 'the pattern recognizes a pool entry');
+  // The HME script adds the parts of the anonymous address, so its budget is larger.
+  for (const [script, limit] of [[builder.buildInlineScript(), 125_000], [fs.readFileSync(new URL('../extension/inline.js', import.meta.url), 'utf8'), 125_000],
+    [builder.buildInlineScript({ profile: production }), 125_000], [buildHmeScripts({ profile: production }).inline, 140_000]]) {
+    assert.ok(Buffer.byteLength(script) < limit, `${Buffer.byteLength(script)} bytes`);
+    assert.doesNotMatch(script, tuple);
+    assert.doesNotMatch(script, /NAME_DATA|NAME_POOLS|pickName/);
+  }
+});
+
+const channel = () => {
+  const listeners = new Set();
+  return { addListener: listener => listeners.add(listener), removeListener: listener => listeners.delete(listener),
+    emit: (...args) => { for (const listener of [...listeners]) listener(...args); } };
+};
+
+test('the built page and background scripts fill one linked name, kana and username', async context => {
+  const origin = 'http://localhost:8769';
+  const dom = new JSDOM(`<form><input id="family" autocomplete="family-name"><input id="given" autocomplete="given-name">
+    <label>セイ<input id="familyKana"></label><label>メイ<input id="givenKana"></label>
+    <input id="username" autocomplete="username"><input type="password" autocomplete="new-password"></form>`,
+  { url: origin + '/signup', runScripts: 'outside-only', pretendToBeVisual: true });
+  context.after(() => dom.window.close());
+  const { document } = dom.window;
+  for (const control of document.querySelectorAll('input')) control.getBoundingClientRect = () => ({ left: 10, top: 10, right: 180, bottom: 38, width: 170, height: 28 });
+  const stored = { ifakerxSitePolicyV3: { version: 3, scopeConfirmed: true, excludedOrigins: [], siteOverrides: [
+    { origin, trigger: 'load', mode: 'confirm', autoApproved: false, fillPassword: false, fillTel: false, nameStyle: 'female' }] } };
+  const runtime = { id: 'unit', getURL: name => `safari-web-extension://unit/${name}`, onConnect: channel(), onMessage: channel(), onInstalled: channel(), onStartup: channel() };
+  const browser = { runtime, storage: { local: { get: async () => structuredClone(stored) }, onChanged: channel() },
+    permissions: { contains: async () => true, onAdded: channel(), onRemoved: channel() },
+    tabs: { get: async id => ({ id, url: origin + '/signup', active: true }), onUpdated: channel(), onRemoved: channel() },
+    scripting: { getRegisteredContentScripts: async () => [], unregisterContentScripts: async () => {} } };
+  const { crypto, URL, setTimeout, clearTimeout } = globalThis;
+  vm.runInNewContext(builder.buildBackgroundScript(), { browser, crypto, URL, setTimeout, clearTimeout });
+  const requests = [];
+  const replies = [];
+  dom.window.browser = { runtime: { id: 'unit', getURL: runtime.getURL, onMessage: channel(), connect({ name }) {
+    const page = { onMessage: channel(), onDisconnect: channel(), disconnect() {} };
+    const worker = { name, sender: { id: 'unit', frameId: 0, tab: { id: 1 }, url: origin + '/signup' }, onMessage: channel(), onDisconnect: channel(), disconnect() {} };
+    // Frames cross as JSON, as they do between processes.
+    page.postMessage = message => { requests.push(JSON.parse(JSON.stringify(message))); queueMicrotask(() => worker.onMessage.emit(requests.at(-1))); };
+    worker.postMessage = message => { replies.push(JSON.parse(JSON.stringify(message))); queueMicrotask(() => page.onMessage.emit(replies.at(-1))); };
+    runtime.onConnect.emit(worker);
+    return page;
+  } } };
+  dom.window.confirm = () => true;
+  dom.window.eval(builder.buildInlineScript());
+  for (let turn = 0; turn < 60; turn += 1) await new Promise(resolve => setImmediate(resolve));
+  const values = Object.fromEntries([...document.querySelectorAll('input[id]')].map(input => [input.id, input.value]));
+  const surname = NAME_POOLS.family.find(([family, kana]) => family === values.family && kana === values.familyKana);
+  const given = NAME_POOLS.female.find(([name, kana, romaji]) => name === values.given && kana === values.givenKana && values.username.startsWith(`${romaji}-`));
+  assert.ok(surname && given, JSON.stringify(values));
+  assert.match(values.username, /^[a-z]+-[a-z0-9]{6}$/);
+  const asked = requests.filter(message => message.type === 'name');
+  assert.deepEqual(asked, [{ protocol: 4, type: 'name', requestId: asked[0].requestId, nameStyle: 'female' }]);
+  assert.deepEqual(Object.keys(replies.find(reply => reply.name).name).sort(), ['family', 'familyKana', 'given', 'givenKana', 'romaji']);
 });

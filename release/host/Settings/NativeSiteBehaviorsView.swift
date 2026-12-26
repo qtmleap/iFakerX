@@ -6,6 +6,7 @@ import UIKit
 struct NativeSiteBehaviorsView: View {
     @ObservedObject var model: NativeSettingsModel
     @State private var editor: SiteEditorSelection?
+    @State private var deletion: NativeSiteDeletion?
 
     var body: some View {
         List {
@@ -34,7 +35,7 @@ struct NativeSiteBehaviorsView: View {
                             }
                             .buttonStyle(.borderless).accessibilityIdentifier("site-row-" + site.origin)
                             Spacer()
-                            Button(role: .destructive) { model.removeSite(site.origin, expectedRevision: snapshot.revision) } label: { Image(systemName: "trash") }
+                            Button(role: .destructive) { deletion = NativeSiteDeletion(origin: site.origin, revision: snapshot.revision) } label: { Image(systemName: "trash") }
                                 .buttonStyle(.borderless).accessibilityLabel(HostStrings.text("remove-site"))
                                 .accessibilityIdentifier("site-delete-" + site.origin)
                         }
@@ -51,6 +52,11 @@ struct NativeSiteBehaviorsView: View {
         .sheet(item: $editor) { selection in
             NativeSiteEditor(model: model, selection: selection)
         }
+        .alert(HostStrings.text("site-delete-title"), isPresented: $deletion.isPresent(), presenting: deletion) { item in
+            Button(HostStrings.text("cancel"), role: .cancel) {}
+            Button(HostStrings.text("delete"), role: .destructive) { model.removeSite(item.origin, expectedRevision: item.revision) }
+                .accessibilityIdentifier("site-delete-confirm")
+        } message: { item in Text(item.origin) }
     }
 }
 
@@ -61,13 +67,21 @@ private struct SiteEditorSelection: Identifiable {
     let revision: String
 }
 
+private struct AutoConsentRequest {
+    /// The normalized site named in the alert, or nil while the entered URL is not valid.
+    let origin: String?
+    let savesOnApproval: Bool
+}
+
 private struct NativeSiteEditor: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject var model: NativeSettingsModel
     let selection: SiteEditorSelection
     @State private var site: NativeSiteOverride
     @State private var passwordPolicy: NativePasswordPolicy
-    @State private var showAutoConsent = false
+    @State private var consent: AutoConsentRequest?
+    /// The site named when automatic filling was allowed. Empty when no valid site was named, which matches no site.
+    @State private var approvedOrigin: String?
 
     init(model: NativeSettingsModel, selection: SiteEditorSelection) {
         self.model = model
@@ -87,6 +101,7 @@ private struct NativeSiteEditor: View {
                 } footer: {
                     Text(HostStrings.text("origin-help")).font(.footnote).foregroundStyle(.secondary)
                 }
+                NativeInputNotice(model: model)
                 Section {
                     Picker(HostStrings.text("trigger"), selection: $site.trigger) {
                         if !NativeSettingsModel.selectableTriggers.contains(site.trigger) {
@@ -95,7 +110,7 @@ private struct NativeSiteEditor: View {
                         ForEach(NativeSettingsModel.selectableTriggers, id: \.self) { value in Text(HostStrings.text("trigger-" + value)).tag(value) }
                     }.accessibilityIdentifier("site-trigger")
                     Picker(HostStrings.text("mode"), selection: Binding(get: { site.mode }, set: { mode in
-                        if mode == "auto" { showAutoConsent = true }
+                        if mode == "auto" { requestConsent(savesOnApproval: false) }
                         else { site.mode = "confirm"; site.autoApproved = false }
                     })) {
                         Text(HostStrings.text("mode-confirm")).tag("confirm")
@@ -117,6 +132,7 @@ private struct NativeSiteEditor: View {
                 NativePasswordPolicySection(policy: $passwordPolicy, prefix: "site")
                 NativePolicyNotice(model: model)
             }
+            .onAppear { model.clearInputError() }
             .navigationTitle(HostStrings.text(selection.originalOrigin == nil ? "add-site-behavior" : "edit-site-behavior"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -124,17 +140,37 @@ private struct NativeSiteEditor: View {
                     Button(HostStrings.text("cancel")) { dismiss() }.accessibilityIdentifier("editor-cancel")
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(HostStrings.text("save")) {
-                        var saved = site
-                        saved.passwordPolicy = passwordPolicy
-                        if model.saveSite(saved, originalOrigin: selection.originalOrigin, expectedRevision: selection.revision) { dismiss() }
-                    }.disabled(!NativeSettingsModel.selectableTriggers.contains(site.trigger) || !passwordPolicy.hasClass || site.origin.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty).accessibilityIdentifier("site-save")
+                    Button(HostStrings.text("save")) { save() }
+                        .disabled(!NativeSettingsModel.selectableTriggers.contains(site.trigger) || !passwordPolicy.hasClass || site.origin.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .accessibilityIdentifier("site-save")
                 }
             }
-            .alert(HostStrings.text("auto-title"), isPresented: $showAutoConsent) {
+            .alert(HostStrings.text("auto-title"), isPresented: $consent.isPresent(), presenting: consent) { request in
                 Button(HostStrings.text("cancel"), role: .cancel) {}
-                Button(HostStrings.text("allow")) { site.mode = "auto"; site.autoApproved = true }
-            } message: { Text(HostStrings.text("auto-warning")) }
+                Button(HostStrings.text("allow")) {
+                    site.mode = "auto"
+                    site.autoApproved = true
+                    approvedOrigin = request.origin ?? ""
+                    if request.savesOnApproval { save() }
+                }
+            } message: { request in
+                Text([request.origin, HostStrings.text("auto-warning")].compactMap { $0 }.joined(separator: "\n\n"))
+            }
+        }
+    }
+
+    private func requestConsent(savesOnApproval: Bool) {
+        consent = AutoConsentRequest(origin: try? NativeOrigin.normalize(site.origin), savesOnApproval: savesOnApproval)
+    }
+
+    private func save() {
+        var saved = site
+        saved.passwordPolicy = passwordPolicy
+        if model.saveSite(saved, originalOrigin: selection.originalOrigin, expectedRevision: selection.revision, approvedOrigin: approvedOrigin) {
+            dismiss()
+        } else if model.inputErrorCode == NativeSettingsModel.approvalNeededCode {
+            model.clearInputError()
+            requestConsent(savesOnApproval: true)
         }
     }
 }

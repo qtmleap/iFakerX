@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { JSDOM } from 'jsdom';
-import { scanDocument, fillScanned } from '../extension/analyzer.js';
-import { generatePhoneCandidate } from '../extension/phone.js';
+import { scanDocument, fillScanned } from '../extension/src/analyzer.ts';
+import { generatePhoneCandidate } from '../extension/src/phone.ts';
 import { PHONE_DATA } from '../extension/phone-data.js';
 import { SCENARIOS, CATEGORIES, DEFAULT_URL, DEFAULT_VALUES } from './fixtures/registration-corpus.js';
 

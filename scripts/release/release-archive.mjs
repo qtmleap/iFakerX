@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fingerprint } from './preflight.mjs';
-import { hmeCompilationArguments, validateBuildSettingsOutput, validateCompileLog } from './artifact-flavor.mjs';
+import { compileModulesFor, hmeCompilationArguments, validateBuildSettingsOutput, validateCompileLog } from './artifact-flavor.mjs';
 import { reportTo, newOutput, runCommand, execute, readReport, checkFingerprint } from './release-io.mjs';
 import { validateNativeBundle } from './release-bundle.mjs';
 import { readSigning } from './release-export.mjs';
@@ -40,7 +40,7 @@ export async function archiveRelease({ preparedDir, outputDir, signingPath, run 
     '-configuration', 'Release', '-destination', 'generic/platform=iOS', '-archivePath', archive,
     '-derivedDataPath', path.join(destination, 'DerivedData'), 'archive', `DEVELOPMENT_TEAM=${config.teamId}`, ...(archiveSigning ? [] : ['CODE_SIGN_STYLE=Automatic']), ...compilation],
   { cwd: project, logPath: path.join(destination, 'archive.log') });
-  if (artifactFlavor === 'public-hme') validateCompileLog(`${built.stdout}\n${built.stderr}`, artifactFlavor);
+  if (artifactFlavor === 'public-hme') validateCompileLog(`${built.stdout}\n${built.stderr}`, artifactFlavor, compileModulesFor(config.appName));
   await validateNativeBundle({ appPath: path.join(archive, `Products/Applications/${config.appName}.app`), report, run, logDir: destination, artifactFlavor });
   return reportTo(destination, { ...report, phase: 'archived', archiveValidated: true,
     ...(artifactFlavor === 'public-hme' ? { publicPreparedDir: prepared } : {}),

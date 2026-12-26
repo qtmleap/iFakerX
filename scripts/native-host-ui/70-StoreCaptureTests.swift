@@ -2,8 +2,9 @@ import XCTest
 import UIKit
 
 extension NativeHostFlowTests {
-    func testStoreCaptureMatrix() {
+    func testStoreCaptureMatrix() throws {
         continueAfterFailure = false
+        let expectedVersion = try expectedAppVersion()
         defer { app.terminate(); XCUIDevice.shared.orientation = .portrait }
         XCUIDevice.shared.orientation = .portrait
         for language in ["ja", "en"] {
@@ -48,7 +49,7 @@ extension NativeHostFlowTests {
                 openSettingsDestination("about-link")
                 let version = app.staticTexts["app-version"]
                 XCTAssertTrue(version.waitForExistence(timeout: 10))
-                XCTAssertEqual(version.label, "1.0.0 (10)")
+                XCTAssertEqual(version.label, expectedVersion)
                 launch(language, appearance: appearance)
                 openGuideFromSettings(language)
                 XCTAssertTrue(app.buttons["guide-close"].waitForExistence(timeout: 10))

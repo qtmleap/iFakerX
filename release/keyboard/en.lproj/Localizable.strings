@@ -1,6 +1,16 @@
 "keyboard.name" = "Name";
 "keyboard.address" = "Address";
 "keyboard.email" = "Anonymous email";
+"keyboard.family" = "Family name";
+"keyboard.given" = "Given name";
+"keyboard.postal" = "Postal code";
+"keyboard.prefecture" = "Prefecture";
+"keyboard.city" = "City";
+"keyboard.town" = "Town";
+"keyboard.fullAccess.on" = "Full Access is on.";
+"keyboard.fullAccess.off" = "Full Access is off.";
+"keyboard.delete" = "Delete";
+"keyboard.return" = "Return";
 "keyboard.unavailable" = "Unavailable";
 "keyboard.next" = "Next keyboard";
 "keyboard.reload" = "Reload";

@@ -99,13 +99,13 @@ export const FORM_SCENARIOS = [
     },
   },
   {
-    id: 'derived-yodobashi-shape-with-new-password-split-fields-untouched', category: 'source-derived',
+    id: 'derived-yodobashi-shape-with-new-password-split-postal-filled', category: 'source-derived',
     evidence: { kind: 'source-derived', sourceId: 'yodobashi' }, html: YODOBASHI_DERIVED_HTML, options: { fillPassword: true, fillTel: true },
     expect: {
-      scan: { ok: true, roles: ['family', 'familyKana', 'given', 'givenKana', 'newPassword'] }, scanSkipped: ['address:unsupported'],
+      scan: { ok: true, roles: ['family', 'familyKana', 'given', 'givenKana', 'newPassword', 'postal', 'postal'] }, scanSkipped: ['address:unsupported'],
       fill: FILL_OK,
       values: {
-        email: '', family: '山田', given: '太郎', 'family-kana': 'ヤマダ', 'given-kana': 'タロウ', 'postal-head': '', 'postal-tail': '',
+        email: '', family: '山田', given: '太郎', 'family-kana': 'ヤマダ', 'given-kana': 'タロウ', 'postal-head': '060', 'postal-tail': '0001',
         'tel-area': '', 'tel-local': '', 'tel-line': '', address: '', 'birth-date': '', gender: '', password: PASSWORD_VALUE,
       },
     },

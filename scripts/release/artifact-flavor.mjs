@@ -8,7 +8,7 @@ export const FORBIDDEN_HME_MARKERS = Object.freeze(['maildomainws', 'www.icloud.
 export const PUBLIC_APP_MARKERS = Object.freeze(['hme-setup-address', 'hme-selected-address']);
 export const PUBLIC_EXTENSION_MARKERS = Object.freeze(['NativeHmeStore', 'hme-catalog.v1.json', 'get-preferences', 'get-selected']);
 export const EXPERIMENT_MARKERS = Object.freeze(['ifakerx-hme', 'ExperimentalHme', 'IFAKERX_HME_EXPERIMENT', 'IFAKERX_HME_PUBLIC', 'maildomainws', 'www.icloud.com',
-  'hme-settings', 'hme-journal', 'HmeSettings', 'HmeStore', 'HmeBridge', 'NativeHme', 'createHmeNativeClient', 'createHmeAuthority',
+  'hme-settings', 'hme-journal', 'HmeSettings', 'HmeSetup', 'HmeStore', 'HmeBridge', 'HmeSiteRule', 'hme-site-rules', 'NativeHme', 'createHmeNativeClient', 'createHmeAuthority',
   'installHmeBackground', 'installHmePage', 'startIcloudJob']);
 const MARKER_BYTES = EXPERIMENT_MARKERS.map((marker) => [marker, Buffer.from(marker)]);
 
@@ -87,19 +87,38 @@ export function validateBuildSettingsOutput(output, { appName, flavor }) {
   return true;
 }
 
-export function validateCompileLog(log, flavor) {
+// Counting lines is not enough: one target can log its command twice, and another target's name proves nothing.
+export function compileModulesFor(appName) {
+  return { appModule: appName, extensionModule: `${appName}_Extension` };
+}
+
+function compileCommands(text, condition, { appModule, extensionModule, additionalModules = [] }) {
+  const required = [appModule, extensionModule];
+  if (required.some((name) => typeof name !== 'string' || !name) || appModule === extensionModule) throw new Error('Expected app and extension module names are required');
+  const flag = new RegExp(`-D\\s*${condition}(?![A-Za-z0-9_])`);
+  const commands = text.split('\n').filter((line) => /\bswift(?:c|-frontend)?\b/.test(line) && flag.test(line));
+  const seen = new Set();
+  for (const line of commands) {
+    const names = [...line.matchAll(/\s-module-name(?=\s)(?:\s+(\S+))?/g)].map((match) => match[1]);
+    if (names.length > 1) throw new Error('Multiple module names on one compile command in build log');
+    if (names.length && ![...required, ...additionalModules].includes(names[0])) throw new Error(`Unexpected module in compile command: ${names[0]}`);
+    seen.add(names[0]);
+  }
+  return { commands, bothTargets: required.every((name) => seen.has(name)) };
+}
+
+export function validateCompileLog(log, flavor, modules = {}) {
   if (!ARTIFACT_FLAVORS.includes(flavor)) throw new Error('Unknown or missing artifact flavor');
   const text = String(log);
-  const count = (text.match(/-D\s*IFAKERX_HME_EXPERIMENT(?![A-Za-z0-9_])/g) || []).length;
   if (flavor === 'public-hme') {
     if (/-D\s*DEBUG(?![A-Za-z0-9_])/.test(text) || text.includes('IFAKERX_HME_EXPERIMENT')) throw new Error('Debug or experimental flag present in public build log');
-    const commands = text.split('\n').filter((line) => /\bswift(?:c|-frontend)?\b/.test(line) && /-D\s*IFAKERX_HME_PUBLIC(?![A-Za-z0-9_])/.test(line));
-    if (commands.length < 2) throw new Error('Public compilation flag missing for the app or extension in build log');
+    const { commands, bothTargets } = compileCommands(text, 'IFAKERX_HME_PUBLIC', modules);
+    if (!bothTargets) throw new Error('Public compilation flag missing for the app or extension in build log');
     if (commands.some((line) => !/\s-O(?:size)?(?=\s|$)/.test(line))) throw new Error('Public build log lacks Swift optimization');
     return true;
   }
-  if (flavor === 'debug-hme' && count < 2) throw new Error('Experimental compilation flag missing for the app or extension in build log');
-  if (flavor !== 'public-hme' && text.includes('IFAKERX_HME_PUBLIC')) throw new Error('Public HME flag found in another artifact flavor');
+  if (flavor === 'debug-hme' && !compileCommands(text, 'IFAKERX_HME_EXPERIMENT', modules).bothTargets) throw new Error('Experimental compilation flag missing for the app or extension in build log');
+  if (text.includes('IFAKERX_HME_PUBLIC')) throw new Error('Public HME flag found in another artifact flavor');
   if (flavor === 'standard' && text.includes('IFAKERX_HME_EXPERIMENT')) throw new Error('Experimental compilation flag present in standard build log');
   return true;
 }

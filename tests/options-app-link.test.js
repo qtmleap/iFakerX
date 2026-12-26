@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { JSDOM } from 'jsdom';
 import { catalogs } from './fixtures/locales.js';
 
-const launcher = await import('../release/options.js').catch(() => ({}));
+const launcher = await import('../release/options.ts').catch(() => ({}));
 
 function page(context, { language = 'en', blocked = false } = {}) {
   assert.equal(typeof launcher.initializeAppLauncher, 'function');

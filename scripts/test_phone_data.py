@@ -1,3 +1,4 @@
+import contextlib
 import hashlib
 import importlib.util
 import io
@@ -21,6 +22,12 @@ ROOT = Path(__file__).resolve().parent.parent
 SOURCE = ROOT / "tests/fixtures/phones-20261001"
 NOW = datetime(2026, 10, 19, tzinfo=timezone.utc)
 NAMESPACE = {"m": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
+
+
+class LaterClock(datetime):
+    @classmethod
+    def now(cls, tz=None):
+        return datetime(2030, 1, 1, tzinfo=timezone.utc)
 
 
 def changed_workbook(transform):
@@ -95,11 +102,46 @@ class PhoneDataTests(unittest.TestCase):
 
     def test_expiry_uses_official_page_date_not_download_or_workbook_date(self):
         payload = phone_data.make_payload((SOURCE / "index.html").read_bytes(), (SOURCE / "070.xlsx").read_bytes(), NOW)
-        self.assertEqual(payload["expiresAt"], "2026-10-31T15:00:00.000Z")
+        self.assertEqual(phone_data.TTL_DAYS, 90)
+        self.assertEqual(payload["expiresAt"], "2026-12-29T15:00:00.000Z")
         self.assertEqual(payload["asOf"], "2026-10-01")
-        for moment in [datetime(2026, 9, 30, 14, 59, 59, tzinfo=timezone.utc), datetime(2026, 10, 31, 15, tzinfo=timezone.utc)]:
+        sources = ((SOURCE / "index.html").read_bytes(), (SOURCE / "070.xlsx").read_bytes())
+        phone_data.make_payload(*sources, datetime(2026, 12, 29, 14, 59, 59, tzinfo=timezone.utc))
+        future = datetime(2026, 9, 30, 14, 59, 59, tzinfo=timezone.utc)
+        expired = datetime(2026, 12, 29, 15, tzinfo=timezone.utc)
+        for moment in [future, expired]:
             with self.subTest(moment=moment), self.assertRaises(ValueError):
-                phone_data.make_payload((SOURCE / "index.html").read_bytes(), (SOURCE / "070.xlsx").read_bytes(), moment)
+                phone_data.make_payload(*sources, moment)
+        self.assertEqual(payload, phone_data.make_payload(*sources, expired, allow_expired=True))
+        with self.assertRaises(ValueError):
+            phone_data.make_payload(*sources, future, allow_expired=True)
+
+    def test_allow_expired_only_relaxes_check_freshness(self):
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory)
+            for child in ["data/phones/source", "extension"]:
+                (target / child).mkdir(parents=True)
+            for filename in ["index.html", "070.xlsx", "receipt.json"]:
+                (target / "data/phones/source" / filename).write_bytes((SOURCE / filename).read_bytes())
+            metadata = phone_data.prepare(target, NOW)
+            self.assertIn("Data expires 90 days after the index reference date.", metadata["limitations"][1])
+
+            def run(*flags):
+                argv = ["prepare-phone-data.py", "--root", str(target), *flags]
+                with patch.object(sys, "argv", argv), patch.object(phone_data, "datetime", LaterClock), \
+                        patch.object(phone_data, "download", side_effect=AssertionError("network access")), \
+                        contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                    phone_data.main()
+
+            with self.assertRaisesRegex(ValueError, "expired"):
+                run("--check")
+            run("--check", "--allow-expired")
+            for flags in [("--refresh", "--allow-expired"), ("--allow-expired",)]:
+                with self.subTest(flags=flags), self.assertRaises(SystemExit):
+                    run(*flags)
+            (target / "extension/phone-data.js").write_bytes(b"tampered")
+            with self.assertRaisesRegex(ValueError, "out of date"):
+                run("--check", "--allow-expired")
 
     def test_output_is_deterministic_and_hashes_original_sources_and_payload(self):
         with tempfile.TemporaryDirectory() as directory:

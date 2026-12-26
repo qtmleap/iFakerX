@@ -32,8 +32,8 @@ for (language, labels) in expected {
         precondition(HostStrings.text(key, bundle: root, preferredLanguages: [language]) == value, "App lookup must use the requested language")
     }
 }
-for (language, value) in ["en": "Your privacy is protected", "ja": "あなたのプライバシーは保護されています"] {
-    precondition(HostStrings.text("home-privacy-protected", bundle: root, preferredLanguages: [language]) == value)
+for (language, value) in ["en": "Extension is enabled. Allow website access in Safari settings.", "ja": "機能拡張はオンです。Webサイトの許可はSafari設定で確認できます。"] {
+    precondition(HostStrings.text("home-extension-enabled", bundle: root, preferredLanguages: [language]) == value)
 }
 precondition(Bundle.preferredLocalizations(from: root.localizations, forPreferences: ["fr-FR"]).first == "en")
 precondition(HostStrings.text("settings", bundle: root, preferredLanguages: ["fr-FR"]) == "Settings", "Unsupported language must fall back to English")
@@ -58,6 +58,9 @@ print("Native localizations passed")
       const placeholders = value => value.match(/%(?:\d+\$)?(?:@|d|ld|s)/g) ?? [];
       assert.deepEqual(placeholders(dictionaries[0][key]), placeholders(dictionaries[1][key]), `Placeholder mismatch: ${key}`);
     }
+    const [english, japanese] = dictionaries.map(entries => Object.values(entries).join('\n'));
+    assert.doesNotMatch(english, /privacy is protected/i, 'An enabled extension does not prove protection');
+    assert.doesNotMatch(japanese, /保護されています/, 'An enabled extension does not prove protection');
     for (const file of hostSourceFiles('app').concat(hostSourceFiles('settings'))) {
       const source = fs.readFileSync(file, 'utf8');
       for (const [, key] of source.matchAll(/HostStrings\.text\("([^"]+)"\)/g)) {

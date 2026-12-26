@@ -17,8 +17,25 @@
   "popup_open_settings": {
     "message": "サイト設定・ホワイトリスト"
   },
-  "popup_readonly_note": {
-    "message": "名前・パスワード・電話の選択は、iFakerXアプリのサイト設定に従います。ここでは変更できません。"
+  "popup_policy_summary": {
+    "message": "名前: $NAMES$ · パスワード: $PASSWORD$ · 電話: $TEL$",
+    "placeholders": {
+      "names": {
+        "content": "$1"
+      },
+      "password": {
+        "content": "$2"
+      },
+      "tel": {
+        "content": "$3"
+      }
+    }
+  },
+  "popup_policy_on": {
+    "message": "入力する"
+  },
+  "popup_policy_off": {
+    "message": "入力しない"
   },
   "popup_step_generate": {
     "message": "1. 生成"
@@ -44,6 +61,18 @@
   "popup_generate": {
     "message": "候補を生成"
   },
+  "popup_regenerate": {
+    "message": "候補を再生成"
+  },
+  "popup_status_ready": {
+    "message": "入力できます"
+  },
+  "popup_status_excluded": {
+    "message": "ホワイトリスト・停止中"
+  },
+  "popup_status_unavailable": {
+    "message": "利用できません"
+  },
   "popup_dt_name": {
     "message": "氏名"
   },
@@ -52,6 +81,9 @@
   },
   "popup_dt_username": {
     "message": "ユーザー名"
+  },
+  "popup_dt_birthday": {
+    "message": "生年月日"
   },
   "popup_dt_postal": {
     "message": "郵便番号"
@@ -62,11 +94,11 @@
   "popup_dt_tel": {
     "message": "電話"
   },
-  "popup_tel_hint": {
-    "message": "総務省の未指定番号帯・SMS不可・期限切れでは入力しません"
-  },
   "popup_dt_password": {
     "message": "パスワード"
+  },
+  "popup_dt_email": {
+    "message": "メール"
   },
   "popup_show": {
     "message": "表示"
@@ -84,7 +116,7 @@
     "message": "3. 入力先プレビュー"
   },
   "popup_preview_hint": {
-    "message": "入力候補を表示します。入力欄の形式に合わせて表記を調整し、形式が合わない項目は入力せず、理由を結果に表示します。"
+    "message": "入力する値を、入力欄の形式に合わせた表記で表示します。"
   },
   "popup_fill_password": {
     "message": "パスワードも入力する"
@@ -102,7 +134,7 @@
     "message": "(なし)"
   },
   "popup_not_filled": {
-    "message": "(入力しない)"
+    "message": "入力しません"
   },
   "popup_planned": {
     "message": " / 候補: $VALUE$",
@@ -124,13 +156,35 @@
     }
   },
   "popup_settings_open_failed": {
-    "message": "設定を開けませんでした。Safari の拡張機能設定から開いてください。"
+    "message": "設定を開けませんでした。Safari の機能拡張設定から開いてください。"
   },
   "popup_generated": {
     "message": "候補を生成しました。保存はされません。"
   },
   "popup_address_warning": {
     "message": "住所データを読み込めませんでした。氏名・パスワードのみ利用できます。"
+  },
+  "popup_scan_summary": {
+    "message": "$COUNT$ 項目を入力できます: $FIELDS$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      },
+      "fields": {
+        "content": "$2"
+      }
+    }
+  },
+  "popup_scan_summary_one": {
+    "message": "$COUNT$ 項目を入力できます: $FIELDS$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      },
+      "fields": {
+        "content": "$2"
+      }
+    }
   },
   "popup_scan_failed": {
     "message": "解析できません"
@@ -152,7 +206,23 @@
       }
     }
   },
+  "popup_partial_one": {
+    "message": "$COUNT$ 項目入力後にページが変化したため中止しました。入力内容を確認してください。",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
   "popup_filled": {
+    "message": "$COUNT$ 項目を入力しました。送信はしていません。",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "popup_filled_one": {
     "message": "$COUNT$ 項目を入力しました。送信はしていません。",
     "placeholders": {
       "count": {
@@ -167,6 +237,20 @@
     "message": "入力に失敗しました"
   },
   "popup_skipped_summary": {
+    "message": "$SUMMARY$ $COUNT$ 項目スキップ ($DETAILS$)",
+    "placeholders": {
+      "summary": {
+        "content": "$1"
+      },
+      "count": {
+        "content": "$2"
+      },
+      "details": {
+        "content": "$3"
+      }
+    }
+  },
+  "popup_skipped_summary_one": {
     "message": "$SUMMARY$ $COUNT$ 項目スキップ ($DETAILS$)",
     "placeholders": {
       "summary": {
@@ -208,16 +292,16 @@
     "message": "ログインフォームのため入力しません"
   },
   "reason_no_signup_form": {
-    "message": "新規登録フォーム (new-password) が見つかりません"
+    "message": "パスワード欄のある新規登録フォームが見つかりません"
   },
   "reason_nothing_to_fill": {
     "message": "入力できる空の項目がありません"
   },
   "reason_stale": {
-    "message": "ページが変化しました。再解析してください"
+    "message": "ページが変化しました。再読み込みしてください"
   },
   "reason_no_scan": {
-    "message": "先にページを解析してください"
+    "message": "ページを再読み込みしてください"
   },
   "reason_bad_action": {
     "message": "内部エラー"
@@ -258,6 +342,9 @@
   "role_username": {
     "message": "ユーザー名"
   },
+  "role_birthday": {
+    "message": "生年月日"
+  },
   "role_newPassword": {
     "message": "新しいパスワード"
   },
@@ -279,8 +366,14 @@
   "role_tel": {
     "message": "電話番号"
   },
+  "role_email": {
+    "message": "メールアドレス"
+  },
   "skip_nonempty": {
     "message": "入力済み"
+  },
+  "skip_email": {
+    "message": "ポップアップからは入力しません"
   },
   "skip_hidden": {
     "message": "非表示"
@@ -315,8 +408,14 @@
   "skip_no_option": {
     "message": "一致する選択肢なし"
   },
+  "skip_phone_unavailable": {
+    "message": "電話番号データを利用できません"
+  },
   "skip_incompatible": {
     "message": "形式が合わない"
+  },
+  "skip_rejected": {
+    "message": "ページが値を変更または消去しました"
   },
   "options_title": {
     "message": "サイト設定・ホワイトリスト"
@@ -340,7 +439,7 @@
     "message": "Safariのアクセス"
   },
   "options_access_1": {
-    "message": "iFakerXが動作するのは、Safariの拡張機能設定で許可したサイトです。この画面からSafariの許可を付けたり外したりすることはありません。ホワイトリストを変更しても、Safariの許可は変わりません。"
+    "message": "iFakerXが動作するのは、Safariの機能拡張設定で許可したサイトです。この画面からSafariの許可を付けたり外したりすることはありません。ホワイトリストを変更しても、Safariの許可は変わりません。"
   },
   "options_access_2": {
     "message": "製品版はHTTPSサイトのみ、検証版はlocalhost・127.0.0.1または指定のLANページだけが対象です。サブドメインや別ポートは別のサイトとして扱います。"
@@ -530,7 +629,7 @@
     "message": "設定が変更されています。再読込して確認してください。"
   },
   "err_invalid_ui_sender": {
-    "message": "この画面からは変更できません。拡張機能の設定画面を開き直してください。"
+    "message": "この画面からは変更できません。機能拡張の設定画面を開き直してください。"
   },
   "err_invalid_change": {
     "message": "入力内容を受け付けられません。"
@@ -548,7 +647,7 @@
     "message": "保存後の設定を確認できません。再読込して確認してください。"
   },
   "err_background": {
-    "message": "拡張機能のバックグラウンド処理と通信できません。拡張機能を再読み込みしてください。"
+    "message": "機能拡張のバックグラウンド処理と通信できません。機能拡張を再読み込みしてください。"
   },
   "err_background_response": {
     "message": "バックグラウンド処理から返された設定の応答が不正です。"

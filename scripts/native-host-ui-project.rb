@@ -32,12 +32,23 @@ project.targets.each do |target|
     })
   end
 end
+# The UI tests compare the version shown in the app with the version of their own bundle.
+def app_version_settings(app, configuration_name)
+  settings = app.build_configurations.find { |configuration| configuration.name == configuration_name }&.build_settings || {}
+  %w[MARKETING_VERSION CURRENT_PROJECT_VERSION].to_h do |key|
+    value = settings[key].to_s
+    abort "Expected a literal #{key} in the containing app #{configuration_name} settings" unless value.match?(/\A\d+(\.\d+)*\z/)
+    [key, value]
+  end
+end
+
 test_target = project.new_target(:ui_test_bundle, 'NativeHostFlowTests', :ios, '16.4')
 test_target.add_dependency(app)
 File.write(File.join(destination, 'NativeHostFlowTests.swift'), test_sources(test_source).map { |part| File.read(part) }.join("\n"))
 reference = project.main_group.new_file('NativeHostFlowTests.swift')
 test_target.add_file_references([reference])
 test_target.build_configurations.each do |configuration|
+  configuration.build_settings.merge!(app_version_settings(app, configuration.name))
   configuration.build_settings.merge!({
     'TEST_TARGET_NAME' => app.name,
     'PRODUCT_NAME' => '$(TARGET_NAME)',

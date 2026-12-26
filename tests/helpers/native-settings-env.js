@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 
-export const nativeModule = await import('../../extension/native-settings.js').catch(() => ({}));
-export const permissions = await import('../../extension/site-permissions.js').catch(() => ({}));
-export const background = await import('../../extension/background.js').catch(() => ({}));
-export const sessionModule = await import('../../extension/page-session.js').catch(() => ({}));
-export const { initializeOptions } = await import('../../extension/options.js');
+export const nativeModule = await import('../../extension/src/native-settings.ts').catch(() => ({}));
+export const permissions = await import('../../extension/src/site-permissions.ts').catch(() => ({}));
+export const background = await import('../../extension/src/background.ts').catch(() => ({}));
+export const sessionModule = await import('../../extension/src/page-session.ts').catch(() => ({}));
+export const { initializeOptions } = await import('../../extension/src/options.ts');
 
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const origin = 'https://example.org';

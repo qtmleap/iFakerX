@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as flavor from '../scripts/release/artifact-flavor.mjs';
-import { composeHmeHostSource } from '../experimental/hme/build.mjs';
-import * as build from '../experimental/hme/build.mjs';
+import { composeHmeHostSource } from '../experimental/hme/build.ts';
+import * as build from '../experimental/hme/build.ts';
 
 const PUBLIC_ARG = 'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) IFAKERX_HME_PUBLIC';
 const settings = (name, { configuration = 'Release', opt = '-O', conditions = 'IFAKERX_HME_PUBLIC' } = {}) =>
@@ -30,14 +30,55 @@ test('public build settings validation', () => {
   assert.equal(flavor.validateBuildSettingsOutput(both({ configuration: 'Debug', opt: '-Onone', conditions: 'DEBUG IFAKERX_HME_EXPERIMENT' }), { appName: 'App', flavor: 'debug-hme' }), true);
 });
 
+const APP = 'iFakerX';
+const EXTENSION = 'iFakerX_Extension';
+const MODULES = { appModule: APP, extensionModule: EXTENSION };
+
 test('public compile log validation', () => {
-  const line = (extra = '') => `swiftc -O -D IFAKERX_HME_PUBLIC ${extra} a.swift`;
-  assert.equal(flavor.validateCompileLog(`${line()}\n${line()}`, 'public-hme'), true);
-  assert.throws(() => flavor.validateCompileLog(line(), 'public-hme'));
-  assert.throws(() => flavor.validateCompileLog(`${line()}\n${line('-D DEBUG')}`, 'public-hme'));
-  assert.throws(() => flavor.validateCompileLog(`${line()}\n${line('-D IFAKERX_HME_EXPERIMENT')}`, 'public-hme'));
-  assert.throws(() => flavor.validateCompileLog(`${line()}\nswiftc -Onone -D IFAKERX_HME_PUBLIC a.swift`, 'public-hme'));
-  assert.throws(() => flavor.validateCompileLog(`${line()}\nswiftc -D IFAKERX_HME_PUBLIC a.swift`, 'public-hme'));
+  const line = (module, extra = '') => `swiftc -module-name ${module} -O -D IFAKERX_HME_PUBLIC ${extra} a.swift`;
+  const check = (...lines) => flavor.validateCompileLog(lines.join('\n'), 'public-hme', MODULES);
+  assert.equal(check(line(APP), line(EXTENSION)), true);
+  assert.equal(check(line(APP), line(APP), line(EXTENSION)), true);
+  assert.throws(() => check(line(APP)), /missing for the app or extension/);
+  assert.throws(() => check(line(APP), line(EXTENSION, '-D DEBUG')), /Debug or experimental/);
+  assert.throws(() => check(line(APP), line(EXTENSION, '-D IFAKERX_HME_EXPERIMENT')), /Debug or experimental/);
+  assert.throws(() => check(line(APP), `swiftc -module-name ${EXTENSION} -Onone -D IFAKERX_HME_PUBLIC a.swift`), /optimization/);
+  assert.throws(() => check(line(APP), `swiftc -module-name ${EXTENSION} -D IFAKERX_HME_PUBLIC a.swift`), /optimization/);
+});
+
+test('public compile log needs two distinct modules carrying the flag', () => {
+  const line = (module) => `/usr/bin/swiftc -module-name ${module} -O -DIFAKERX_HME_PUBLIC a.swift`;
+  const rejects = (...lines) => assert.throws(() => flavor.validateCompileLog(lines.join('\n'), 'public-hme', MODULES), /missing for the app or extension/);
+  assert.equal(flavor.validateCompileLog(`${line(APP)}\n${line(EXTENSION)}`, 'public-hme', MODULES), true);
+  rejects(line(APP), line(APP));
+  rejects(line(EXTENSION), line(EXTENSION));
+  rejects('swiftc -O -D IFAKERX_HME_PUBLIC a.swift', 'swiftc -O -D IFAKERX_HME_PUBLIC b.swift');
+  rejects(line(APP), 'swiftc -O -D IFAKERX_HME_PUBLIC b.swift');
+  // The second target compiling without the flag is not evidence for it.
+  rejects(line(APP), `swiftc -module-name ${EXTENSION} -O a.swift`);
+  rejects(line(APP), `echo -module-name ${EXTENSION} -O -D IFAKERX_HME_PUBLIC`);
+});
+
+test('compile log accepts only the expected modules, one per command', () => {
+  assert.deepEqual(flavor.compileModulesFor(APP), MODULES);
+  for (const [name, condition] of [['public-hme', 'IFAKERX_HME_PUBLIC'], ['debug-hme', 'IFAKERX_HME_EXPERIMENT']]) {
+    const line = (module) => `swiftc -module-name ${module} -O -D ${condition} a.swift`;
+    const check = (modules, ...lines) => () => flavor.validateCompileLog(lines.join('\n'), name, modules);
+    const keyboard = { ...MODULES, additionalModules: ['iFakerXKeyboard'] };
+    for (const present of [APP, EXTENSION]) {
+      assert.throws(check(MODULES, line(present), line('iFakerXKeyboard')), /Unexpected module/);
+      assert.throws(check(keyboard, line(present), line('iFakerXKeyboard')), /missing for the app or extension/);
+    }
+    for (const unrelated of ['Other', `${APP}Tests`, `${EXTENSION}2`]) {
+      assert.throws(check(MODULES, line(unrelated), line('Another')), /Unexpected module/);
+      assert.throws(check(MODULES, line(APP), line(EXTENSION), line(unrelated)), /Unexpected module/);
+    }
+    assert.throws(check(MODULES, `${line(APP)} -module-name ${EXTENSION}`), /Multiple module names/);
+    assert.throws(check(MODULES, line(APP), `${line(EXTENSION)} -module-name ${EXTENSION}`), /Multiple module names/);
+    assert.equal(check(keyboard, line(APP), line(EXTENSION), line('iFakerXKeyboard'))(), true);
+    for (const missing of [undefined, {}, { appModule: APP }, { appModule: APP, extensionModule: APP }])
+      assert.throws(check(missing, line(APP), line(EXTENSION)), /module names are required/);
+  }
 });
 
 test('forbidden markers and payload validation', () => {

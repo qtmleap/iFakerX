@@ -8,7 +8,7 @@ import { exportRelease } from './release-export.mjs';
 export async function preparePublicRelease({ repositoryRoot, outputDir, configPath } = {}) {
   const { publicSourceFingerprint } = await import('./public-hme.mjs');
   const before = await publicSourceFingerprint(repositoryRoot);
-  const { prepareHmeRelease } = await import('../../experimental/hme/build.mjs');
+  const { prepareHmeRelease } = await import('../../experimental/hme/build.ts');
   const report = await prepareHmeRelease({ repositoryRoot, outputDir, configPath });
   if (JSON.stringify(await publicSourceFingerprint(repositoryRoot)) !== JSON.stringify(before)) throw new Error('Public source changed during preparation');
   return reportTo(path.resolve(outputDir), { ...report, publicSourceFingerprint: before });

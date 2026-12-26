@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { JSDOM } from 'jsdom';
 import { PHONE_DATA } from '../extension/phone-data.js';
-import { generatePhoneCandidate, isPhoneCandidate, validatePhoneData } from '../extension/phone.js';
-import { scanDocument, fillScanned } from '../extension/analyzer.js';
+import { PHONE_DATA_TTL_DAYS, generatePhoneCandidate, inspectPhoneData, isPhoneCandidate, validatePhoneData } from '../extension/src/phone.ts';
+import { scanDocument, fillScanned } from '../extension/src/analyzer.ts';
 
 const payload = JSON.parse(PHONE_DATA.payload);
 const start = Date.parse(payload.asOf + 'T00:00:00+09:00');
@@ -22,13 +22,46 @@ function page(extra) {
   return document;
 }
 
-test('phone data verifies provenance and exact31-day expiry without extending download time', async () => {
+test('phone data verifies provenance and exact 90-day expiry without extending download time', async () => {
   assert.ok(await validatePhoneData(PHONE_DATA, { now: fresh }));
   assert.equal(await validatePhoneData(PHONE_DATA, { now: start - 1 }), null);
   assert.equal(await validatePhoneData(PHONE_DATA, { now: deadline }), null);
   assert.equal(await validatePhoneData(PHONE_DATA, { now: NaN }), null);
   assert.ok(await validatePhoneData(PHONE_DATA, { now: deadline - 1 }));
-  assert.equal(deadline - start, 31 * 86_400_000);
+  assert.equal(PHONE_DATA_TTL_DAYS, 90);
+  assert.equal(deadline - start, PHONE_DATA_TTL_DAYS * 86_400_000);
+});
+
+test('phone data inspection distinguishes valid, expired, future and invalid snapshots', async () => {
+  const { asOf, expiresAt } = payload;
+  for (const [now, daysRemaining] of [[start, 90], [fresh, 89], [deadline - 86_400_000 - 1, 2], [deadline - 1, 1]]) {
+    const result = await inspectPhoneData(PHONE_DATA, { now });
+    assert.deepEqual({ ...result, policy: null }, { status: 'valid', asOf, expiresAt, daysRemaining, policy: null });
+    assert.deepEqual(result.policy, { start, deadline, prefixes: payload.prefixes });
+  }
+  assert.deepEqual(await inspectPhoneData(PHONE_DATA, { now: deadline }), { status: 'expired', asOf, expiresAt, daysRemaining: 0, policy: null });
+  assert.deepEqual(await inspectPhoneData(PHONE_DATA, { now: start - 1 }), { status: 'not-yet-valid', asOf, expiresAt, daysRemaining: null, policy: null });
+  const invalid = { status: 'invalid', asOf: null, expiresAt: null, daysRemaining: null, policy: null };
+  const shortLived = envelope({ ...payload, expiresAt: new Date(start + 31 * 86_400_000).toISOString() });
+  for (const [data, now] of [[null, fresh], [{ ...PHONE_DATA, sha256: '0'.repeat(64) }, deadline], [shortLived, fresh],
+    [envelope({ ...payload, prefixes: ['090100'] }), deadline], [PHONE_DATA, NaN], [PHONE_DATA, Infinity]]) {
+    assert.deepEqual(await inspectPhoneData(data, { now }), invalid);
+  }
+});
+
+test('phone generation verifies the digest with a supplied crypto.subtle and fails closed', async () => {
+  const random = source([0, 0, 0, 0]);
+  let digests = 0;
+  const digest = (...args) => { digests++; return globalThis.crypto.subtle.digest(...args); };
+  assert.ok(await generatePhoneCandidate({ now: fresh, crypto: { ...random, subtle: { digest } } }));
+  assert.equal(digests, 1);
+  const unused = () => assert.fail('randomness must not be read after a failed verification');
+  for (const subtle of [null, undefined, { digest: async () => { throw new Error('digest failed'); } }, { digest: async () => new ArrayBuffer(32) }]) {
+    const value = await generatePhoneCandidate({ now: fresh });
+    assert.equal(await generatePhoneCandidate({ now: fresh, crypto: { getRandomValues: unused, subtle } }), null);
+    assert.equal(isPhoneCandidate(value, { now: fresh }), false);
+  }
+  assert.equal(await generatePhoneCandidate({ now: fresh, crypto: null }), null);
 });
 
 test('phone data fails closed on corrupt digest, missing data and ambiguous schema', async () => {
@@ -96,4 +129,56 @@ test('expiry during earlier input skips only the phone and leaves other fields u
     assert.equal(document.querySelector('#tel').value, '');
     assert.ok(result.skipped.some(entry => entry.reason === 'phone-unavailable'));
   } finally { Date.now = original; }
+});
+
+const seal = text => ({ payload: text, sha256: createHash('sha256').update(text).digest('hex') });
+const DAY = 86_400_000;
+// Calendar arithmetic without date-string parsing, so impossible dates still get a matching expiry.
+const dated = (year, month, day) => {
+  const from = Date.UTC(year, month - 1, day) - 9 * 3_600_000;
+  const asOf = [year, month, day].map(part => String(part).padStart(2, '0')).join('-');
+  return { from, value: { ...payload, asOf, expiresAt: new Date(from + PHONE_DATA_TTL_DAYS * DAY).toISOString() } };
+};
+function spy() {
+  const counter = { calls: 0 };
+  counter.crypto = { subtle: { digest: (...args) => { counter.calls++; return globalThis.crypto.subtle.digest(...args); } } };
+  return counter;
+}
+
+test('phone data accepts 100,000 UTF-16 units and rejects 100,001 before hashing', async () => {
+  for (const [length, status, digests] of [[100_000, 'valid', 1], [100_001, 'invalid', 0]]) {
+    const data = seal(PHONE_DATA.payload + ' '.repeat(length - PHONE_DATA.payload.length));
+    assert.equal(data.payload.length, length);
+    const counter = spy();
+    assert.equal((await inspectPhoneData(data, { now: fresh, crypto: counter.crypto })).status, status);
+    assert.equal(counter.calls, digests);
+  }
+  // The limit counts code units: surrogate pairs reach it with half as many characters.
+  for (const [text, digests] of [['😀'.repeat(50_000), 1], ['😀'.repeat(50_000) + ' ', 0]]) {
+    const counter = spy();
+    assert.equal((await inspectPhoneData(seal(text), { now: fresh, crypto: counter.crypto })).status, 'invalid');
+    assert.equal(counter.calls, digests);
+  }
+});
+
+test('phone data rejects an impossible calendar date even with a matching expiry', async () => {
+  const impossible = dated(2026, 2, 30);
+  const counter = spy();
+  const result = await inspectPhoneData(envelope(impossible.value), { now: impossible.from + DAY, crypto: counter.crypto });
+  assert.deepEqual(result, { status: 'invalid', asOf: null, expiresAt: null, daysRemaining: null, policy: null });
+  assert.equal(counter.calls, 1);
+  // The same instant under its real date is accepted, so only the calendar check can have refused it.
+  const real = dated(2026, 3, 2);
+  assert.equal(real.value.expiresAt, impossible.value.expiresAt);
+  assert.equal((await inspectPhoneData(envelope(real.value), { now: real.from + DAY })).status, 'valid');
+});
+
+test('phone data accepts a genuine leap day with a 90-day expiry', async () => {
+  const leap = dated(2028, 2, 29);
+  assert.equal(leap.value.expiresAt, '2028-05-28T15:00:00.000Z');
+  const result = await inspectPhoneData(envelope(leap.value), { now: leap.from + DAY });
+  assert.equal(result.status, 'valid');
+  assert.equal(result.asOf, '2028-02-29');
+  assert.equal(result.expiresAt, leap.value.expiresAt);
+  assert.equal(result.daysRemaining, 89);
 });

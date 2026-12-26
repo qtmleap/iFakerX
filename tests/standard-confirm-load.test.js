@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
-import * as analyzer from '../extension/analyzer.js';
-import { createInlineController } from '../extension/inline-controller.js';
+import * as analyzer from '../extension/src/analyzer.ts';
+import { createInlineController } from '../extension/src/inline-controller.ts';
 import { VALUES, MARKUP, POLICY, settle, deferred, fixture } from './helpers/standard-confirm.js';
 
 test('unapproved URLs and subframes never read policy or forms', async () => {

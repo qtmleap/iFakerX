@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
-import * as analyzer from '../extension/analyzer.js';
-import { generateCandidate } from '../extension/generator.js';
-import { createInlineController } from '../extension/inline-controller.js';
+import * as analyzer from '../extension/src/analyzer.ts';
+import { generateCandidate } from '../extension/src/generator.ts';
+import { createInlineController } from '../extension/src/inline-controller.ts';
 import { basePolicy, allowed, settle, features, open, deferred } from './helpers/page-controller.js';
 
 const markup = '<form><input id=user autocomplete=username><input id=password type=password autocomplete=new-password maxlength=20><input id=confirm type=password autocomplete=new-password></form>';

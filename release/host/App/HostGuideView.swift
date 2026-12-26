@@ -148,6 +148,15 @@ struct HostGuideView: View {
                         }
                     }
                     .font(.footnote)
+                    if step.canSkipFallback(extensionStatus: safari.status, canCheckState: HostSafariState.canCheckState) {
+                        Button(HostStrings.text("guide-skip-fallback")) {
+                            safari.showSettingsHelp = false
+                            navigation.skipGuideFallback(allowed: true)
+                        }
+                        .buttonStyle(.borderless)
+                        .font(.footnote)
+                        .accessibilityIdentifier("guide-skip-fallback")
+                    }
                 } else {
                     Toggle(HostStrings.text("manually-enabled"), isOn: $manualConfirmed)
                         .accessibilityIdentifier("guide-manual-enabled")

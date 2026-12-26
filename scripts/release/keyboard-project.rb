@@ -63,7 +63,7 @@ original_target_ids = project.targets.map(&:uuid)
 copy_state = raw_copy_state(original_plist, original_copies.keys, original_target_ids)
 keyboard = project.new_target(:app_extension, keyboard_name, :ios, config.fetch('minimumOS'))
 group = project.main_group.new_group(keyboard_name, keyboard_name)
-%w[ProfileDataset.swift AliasSelection.swift KeyboardEnvironment.swift KeyboardViewController.swift].each do |filename|
+%w[ProfileDataset.swift AliasSelection.swift KeyboardAliasPresenter.swift KeyboardEnvironment.swift KeyboardViewController.swift].each do |filename|
   keyboard.add_file_references([group.new_file(filename)])
 end
 %w[Info.plist Keyboard.entitlements].each { |filename| group.new_file(filename) }

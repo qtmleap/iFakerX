@@ -5,8 +5,9 @@ import os from 'node:os';
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
 import { pathToFileURL } from 'node:url';
-import { PRODUCT_FILES } from '../../scripts/release/preflight.mjs';
+import { EXTENSION_SOURCE_FILES, DATA_FILES } from '../../scripts/release/preflight.mjs';
 import { writeFakeHostSources } from './native-sources.js';
+import { PHONE_DATA_TTL_DAYS } from '../../extension/src/phone.ts';
 
 export const release = await import('../../scripts/release/release.mjs').catch(() => ({}));
 export const repository = path.resolve(import.meta.dirname, '../..');
@@ -15,7 +16,6 @@ export const config = {
   teamId: '5Q94QJ7G98', version: '0.1.0', build: '1', minimumOS: '16.4',
   scope: 'permission-scoped-https', usesNonExemptEncryption: null,
 };
-export const productFiles = [...PRODUCT_FILES];
 export const hosts = ['https://*/*'];
 export const privacy = '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict><key>NSPrivacyTracking</key><false/><key>NSPrivacyTrackingDomains</key><array/><key>NSPrivacyCollectedDataTypes</key><array/><key>NSPrivacyAccessedAPITypes</key><array><dict><key>NSPrivacyAccessedAPIType</key><string>NSPrivacyAccessedAPICategoryUserDefaults</string><key>NSPrivacyAccessedAPITypeReasons</key><array><string>CA92.1</string></array></dict><dict><key>NSPrivacyAccessedAPIType</key><string>NSPrivacyAccessedAPICategoryFileTimestamp</string><key>NSPrivacyAccessedAPITypeReasons</key><array><string>C617.1</string></array></dict></array></dict></plist>\n';
 let importCount = 0;
@@ -67,19 +67,35 @@ export async function write(filename, bytes) {
   await fs.writeFile(filename, bytes);
 }
 
+// Re-date the bundled phone snapshot so unrelated release tests never depend on the calendar.
+async function writeCurrentPhoneData(root) {
+  const source = await fs.readFile(path.join(repository, 'extension/phone-data.js'), 'utf8');
+  const payload = JSON.parse(JSON.parse(source.slice('export const PHONE_DATA = '.length, -2)).payload);
+  payload.asOf = new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 10);
+  payload.expiresAt = new Date(Date.parse(`${payload.asOf}T00:00:00+09:00`) + PHONE_DATA_TTL_DAYS * 86_400_000).toISOString();
+  const encoded = JSON.stringify(payload);
+  const module = `export const PHONE_DATA = ${JSON.stringify({ payload: encoded, sha256: crypto.createHash('sha256').update(encoded).digest('hex') })};\n`;
+  await write(path.join(root, 'extension/phone-data.js'), module);
+  const metadata = JSON.parse(await fs.readFile(path.join(repository, 'data/phones/metadata.json'), 'utf8'));
+  await write(path.join(root, 'data/phones/metadata.json'), JSON.stringify({ ...metadata, asOf: payload.asOf, expiresAt: payload.expiresAt,
+    counts: { ...metadata.counts, unassignedPrefixes: payload.prefixes.length }, sources: payload.sources,
+    output: { sha256: crypto.createHash('sha256').update(module).digest('hex'), bytes: Buffer.byteLength(module) } }));
+}
+
 export async function fixture(context) {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ifakerx-release-'));
+  const root = await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()), 'ifakerx-release-'));
   context.after(() => fs.rm(root, { recursive: true, force: true }));
   await write(path.join(root, 'package.json'), '{"type":"module"}');
-  for (const filename of [...productFiles, 'build.js', 'content.js']) await write(path.join(root, 'extension', filename), await fs.readFile(path.join(repository, 'extension', filename)));
+  // The sources and what they generate. The fixture writes its own address data.
+  for (const filename of EXTENSION_SOURCE_FILES.filter(name => !DATA_FILES.includes(name))) await write(path.join(root, 'extension', filename), await fs.readFile(path.join(repository, 'extension', filename)));
   await write(path.join(root, 'data/names/metadata.json'), await fs.readFile(path.join(repository, 'data/names/metadata.json')));
-  await write(path.join(root, 'data/phones/metadata.json'), await fs.readFile(path.join(repository, 'data/phones/metadata.json')));
+  await writeCurrentPhoneData(root);
   const fixtureImport = nextImport();
-  const builder = await import(`${pathToFileURL(path.join(root, 'extension/build.js')).href}?fixture=${fixtureImport}`);
+  const builder = await import(`${pathToFileURL(path.join(root, 'extension/build.ts')).href}?fixture=${fixtureImport}`);
   await write(path.join(root, 'extension/content.js'), builder.buildContentScript());
   await write(path.join(root, 'extension/inline.js'), builder.buildInlineScript());
   await write(path.join(root, 'extension/background-entry.js'), builder.buildBackgroundScript());
-  for (const filename of ['manifest.json', 'location-profile.js', 'options.html', 'options.js', 'options.css']) await write(path.join(root, 'release', filename), await fs.readFile(path.join(repository, 'release', filename)));
+  for (const filename of ['manifest.json', 'location-profile.ts', 'options.ts', 'options.html', 'options.js', 'options.css']) await write(path.join(root, 'release', filename), await fs.readFile(path.join(repository, 'release', filename)));
   const files = [];
   for (let index = 1; index <= 47; index++) {
     const relative = `data/addresses-${String(index).padStart(2, '0')}.json`;
@@ -214,7 +230,7 @@ export async function stagedWithModifiedBundles(context) {
   const root = await fixture(context);
   const staged = await release.stageRelease({ repositoryRoot: root, outputDir: path.join(root, 'staged') });
   const extensionDir = path.join(root, 'staged/extension');
-  const builder = await import(`${pathToFileURL(path.join(root, 'extension/build.js')).href}?shared=${nextImport()}`);
+  const builder = await import(`${pathToFileURL(path.join(root, 'extension/build.ts')).href}?shared=${nextImport()}`);
   const profile = { kind: 'permission-scoped-https' };
   const inline = `${builder.buildInlineScript({ profile })}\n//variant-inline\n`;
   const background = `${builder.buildBackgroundScript({ profile })}\n//variant-background\n`;

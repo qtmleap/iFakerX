@@ -1,0 +1,193 @@
+name: Integration
+
+on:
+  pull_request:
+  push:
+    branches:
+      - master
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  commitlint:
+    name: Commit Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    if: github.event_name != 'workflow_dispatch'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.5.0"
+
+      - name: Install commitlint (isolated)
+        run: |
+          CL_DIR="$RUNNER_TEMP/commitlint"
+          mkdir -p "$CL_DIR"
+          bun add --cwd "$CL_DIR" @commitlint/cli @commitlint/config-conventional conventional-changelog-conventionalcommits
+          echo "NODE_PATH=$CL_DIR/node_modules" >> "$GITHUB_ENV"
+          cat > "$CL_DIR/commitlint.config.mjs" <<'CONFIG'
+          export default {
+            extends: ['@commitlint/config-conventional'],
+            rules: {
+              'header-max-length': [2, 'always', 128],
+              'type-enum': [
+                2,
+                'always',
+                ['build', 'ui', 'ci', 'docs', 'feat', 'fix', 'perf', 'refactor', 'revert', 'format', 'test', 'chore'],
+              ],
+            },
+          };
+          CONFIG
+
+      - name: Validate PR commits
+        if: github.event_name == 'pull_request'
+        run: |
+          bun "$RUNNER_TEMP/commitlint/node_modules/.bin/commitlint" \
+            --config "$RUNNER_TEMP/commitlint/commitlint.config.mjs" \
+            --cwd "$GITHUB_WORKSPACE" \
+            --from "${{ github.event.pull_request.base.sha }}" \
+            --to "${{ github.event.pull_request.head.sha }}" \
+            --verbose
+
+      - name: Validate last commit
+        if: github.event_name != 'pull_request'
+        run: |
+          bun "$RUNNER_TEMP/commitlint/node_modules/.bin/commitlint" \
+            --config "$RUNNER_TEMP/commitlint/commitlint.config.mjs" \
+            --cwd "$GITHUB_WORKSPACE" \
+            --last \
+            --verbose
+
+  test:
+    name: Test
+    # The host app uses iOS 26.2 APIs and the native tests need Xcode, so this cannot run on Linux or older Xcode.
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      # A cold Swift module cache on a shared runner is far slower than a developer Mac.
+      IFAKERX_SWIFTC_TIMEOUT_MS: "300000"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 26.15.1
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.5.0"
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Typecheck
+        run: bun run typecheck
+
+      # The keyboard packaging tests need a Ruby that can load xcodeproj; fastlane ships one.
+      - name: Install Ruby tooling
+        run: |
+          command -v fastlane >/dev/null || brew install fastlane
+          node --input-type=module -e "const { resolveKeyboardRuby } = await import('./scripts/release/keyboard-development.mjs'); resolveKeyboardRuby();"
+
+      - name: Check source file size
+        run: node scripts/check-source-size.mjs
+
+      # Freshness is enforced by the Release Preflight job; this verifies reproducibility from the sources.
+      - name: Check phone data
+        run: |
+          python3 -m unittest discover -s scripts -p 'test_phone_data.py'
+          python3 scripts/prepare-phone-data.py --check --allow-expired
+
+      - name: SwiftLint
+        run: |
+          command -v swiftlint >/dev/null || brew install swiftlint
+          swiftlint lint --strict
+
+      - name: Unit tests
+        run: |
+          mkdir -p artifacts
+          files=()
+          for file in tests/*.test.js scripts/*.test.mjs; do
+            case "$file" in
+              tests/hme-*|tests/native-hme.*) ;;
+              *) files+=("$file") ;;
+            esac
+          done
+          node --test --test-timeout=600000 "${files[@]}"
+
+  hme:
+    name: HME Test
+    # The native HME tests compile macOS binaries with the default Xcode, as the Test job does. Jobs for macos-15 have been cancelled without ever getting a runner.
+    runs-on: macos-26
+    timeout-minutes: 30
+    env:
+      IFAKERX_SWIFTC_TIMEOUT_MS: "300000"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 26.15.1
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.5.0"
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      # Not `bun run test:hme`: its 60 s per-test timeout is too short for a cold Swift module cache.
+      - name: HME tests
+        run: node --test --test-timeout=600000 tests/hme-*.test.js tests/native-hme.test.js
+
+  preflight:
+    name: Release Preflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 26.15.1
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.5.0"
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Typecheck
+        run: bun run typecheck
+
+      - name: Release preflight
+        run: node scripts/release/release.mjs preflight --root "$GITHUB_WORKSPACE"

@@ -84,6 +84,14 @@ for (status, title, symbol) in homeStates {
     require(status.homeSymbol == symbol, "Only observed enabled Safari may show a success mark")
     require(status.isEnabled == (symbol == "checkmark.circle.fill"), "Unknown, failed and checking must not appear enabled")
 }
+for status in [HostExtensionStatus.checking, .enabled, .disabled, .unknown, .failed] {
+    let ready = HostHomeState(extensionStatus: status, settingsReady: true)
+    require(ready.title == status.homeTitle && ready.symbol == status.homeSymbol && ready.isEnabled == status.isEnabled, "Readable settings must show the observed Safari state")
+    let unready = HostHomeState(extensionStatus: status, settingsReady: false)
+    require(!unready.isEnabled && unready.symbol != "checkmark.circle.fill", "Unreadable settings must never appear active")
+    require((unready == .settingsAttention) == (status != .checking), "Unreadable settings need attention once Safari was checked")
+}
+require(HostHomeState.settingsAttention.title == "home-settings-attention" && HostHomeState.settingsAttention.symbol == "exclamationmark.triangle.fill", "The attention state must be distinct")
 require(HostAppearance(rawValue: "bad") == nil, "Invalid appearance must not become a valid setting")
 require(HostAppearance.allCases.count == 3, "System, light and dark must be selectable")
 require(HostSettingsDestination.allCases == [.siteBehavior, .about], "Settings sidebar must expose only behavior and about destinations")
@@ -102,4 +110,42 @@ for width in [720.0, 768.0, 1024.0, 1366.0] {
 }
 require(!HostSettingsLayout.usesColumns(availableWidth: .infinity, regular: true), "Unresolved geometry must not request columns")
 require(!HostSettingsLayout.usesColumns(availableWidth: .nan, regular: true), "Invalid geometry must not request columns")
+for step in HostGuideStep.allCases {
+    for status in [HostExtensionStatus.checking, .enabled, .disabled, .unknown, .failed] {
+        for canCheckState in [true, false] {
+            require(step.canSkipFallback(extensionStatus: status, canCheckState: canCheckState) == (step == .extensionSettings && (status == .disabled || status == .failed) && canCheckState),
+                "Only an observed disabled or failed state on the settings page may offer to set up later")
+            require(!step.canSkipFallback(extensionStatus: status, canCheckState: canCheckState)
+                || !step.canAdvance(extensionStatus: status, canCheckState: canCheckState, manualConfirmed: true),
+                "Setting up later must never enable the regular path")
+        }
+    }
+}
+var fallback = HostNavigation(completed: false)
+fallback.skipGuideFallback(allowed: true)
+require(fallback.step == .intro && !fallback.completed, "The fallback must not skip from the intro")
+fallback.advance()
+fallback.skipGuideFallback(allowed: false)
+require(fallback.step == .extensionSettings && !fallback.completed, "A disallowed fallback must not mutate navigation")
+fallback.skipGuideFallback(allowed: true)
+require(fallback.step == nil && fallback.completed && fallback.tab == .home, "The first-run fallback must complete the guide on Home")
+var linked = HostNavigation(completed: false)
+linked.openSettings()
+linked.advance()
+linked.skipGuideFallback(allowed: true)
+require(linked.step == nil && linked.completed && linked.tab == .settings, "The fallback must honor a pending Settings link")
+linked.tab = .home
+linked.showGuide()
+linked.advance()
+linked.advance()
+linked.skipGuideFallback(allowed: true)
+require(linked.step == .sitePermission, "The fallback must not skip from the permission page")
+for tab in [HostTab.whitelist, .settings] {
+    var replay = HostNavigation(completed: true)
+    replay.tab = tab
+    replay.showGuide()
+    replay.advance()
+    replay.skipGuideFallback(allowed: true)
+    require(replay.step == nil && replay.completed && replay.tab == tab, "The replay fallback must close without changing the tab")
+}
 print("Native host navigation passed")

@@ -36,7 +36,7 @@ final class NativePolicyStore {
 
     private func locked<T>(exclusive: Bool, _ body: () throws -> T) throws -> T {
         let lockPath = try url("settings.lock").path
-        let descriptor = open(lockPath, O_RDWR | O_CREAT | O_CLOEXEC, 0o600)
+        let descriptor = open(lockPath, O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0o600)
         guard descriptor >= 0 else { throw NativePolicyError("native-unavailable") }
         defer { close(descriptor) }
         let mode = (exclusive ? LOCK_EX : LOCK_SH) | LOCK_NB

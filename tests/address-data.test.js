@@ -2,7 +2,7 @@ import test, { beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
-import { loadAddressCandidate, resetAddressCache, selectFile } from '../extension/address-data.js';
+import { loadAddressCandidate, resetAddressCache, selectFile } from '../extension/src/address-data.ts';
 
 const extensionRoot = new URL('../extension/', import.meta.url);
 const index = JSON.parse(fs.readFileSync(new URL('data/index.json', extensionRoot), 'utf8'));
@@ -135,6 +135,6 @@ test('bundled address resources are private to the extension background', () => 
   assert.equal(manifest.web_accessible_resources, undefined);
   assert.deepEqual(manifest.host_permissions, ['http://localhost/*', 'http://127.0.0.1/*']);
   for (const file of index.files) assert.match(file.path, /^data\/addresses-[0-9]{2}\.json$/);
-  const loader = fs.readFileSync(new URL('address-data.js', extensionRoot), 'utf8');
+  const loader = fs.readFileSync(new URL('src/address-data.ts', extensionRoot), 'utf8');
   assert.doesNotMatch(loader, /https?:\/\/|DecompressionStream|\.gz/);
 });

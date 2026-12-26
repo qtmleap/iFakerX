@@ -3,6 +3,18 @@ import Foundation
 import SwiftUI
 import UIKit
 
+struct NativeInputNotice: View {
+    @ObservedObject var model: NativeSettingsModel
+    var body: some View {
+        if let code = model.inputErrorCode {
+            Section {} footer: {
+                Label(HostStrings.text("error-" + code), systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.red).accessibilityIdentifier("native-input-error")
+            }
+        }
+    }
+}
+
 struct NativePolicyNotice: View {
     @ObservedObject var model: NativeSettingsModel
     var body: some View {
@@ -23,22 +35,49 @@ struct NativePolicyNotice: View {
                 Text(HostStrings.text("legacy-settings-found")).accessibilityIdentifier("legacy-settings-found")
             }
         }
-        if model.reloadNeeded || model.cleanupNeeded {
+        if model.cleanupNeeded {
             Section {
-                if model.cleanupNeeded, let candidate = model.pending {
+                if let candidate = model.pending {
                     Button(HostStrings.text("discard-import")) { model.discard(candidate) }
                 }
             } footer: {
-                VStack(alignment: .leading, spacing: 6) {
-                    if model.reloadNeeded {
-                        Text(HostStrings.text("reload-needed")).accessibilityIdentifier("reload-needed")
-                    }
-                    if model.cleanupNeeded {
-                        Text(HostStrings.text("cleanup-pending")).accessibilityIdentifier("cleanup-pending")
-                    }
-                }
+                Text(HostStrings.text("cleanup-pending")).accessibilityIdentifier("cleanup-pending")
             }
         }
+    }
+}
+
+/// Reminder shown over the content after a save, so it never moves the layout below it. It stays until dismissed.
+struct NativeReloadToast: View {
+    @ObservedObject var model: NativeSettingsModel
+    var body: some View {
+        Group {
+            if model.showsReloadNotice {
+                HStack(spacing: 4) {
+                    Text(HostStrings.text("reload-needed")).font(.subheadline)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityIdentifier("reload-needed")
+                    Button { model.dismissReloadNotice() } label: {
+                        Image(systemName: "xmark").font(.subheadline)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel(HostStrings.text("close"))
+                    .accessibilityIdentifier("native-reload-dismiss")
+                }
+                .padding(.leading, 16)
+                .padding(.trailing, 4)
+                .padding(.vertical, 4)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+                .shadow(color: .black.opacity(0.15), radius: 8, y: 2)
+                .frame(maxWidth: 480)
+                .fixedSize(horizontal: false, vertical: true)
+                .transition(.opacity)
+            }
+        }
+        .animation(.easeOut(duration: 0.2), value: model.showsReloadNotice)
     }
 }
 #endif

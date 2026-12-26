@@ -1,112 +1,4 @@
 import Foundation
-#if canImport(Combine)
-import Combine
-
-enum HmeAvailability {
-    static var supported: Bool {
-        #if os(iOS)
-        if #available(iOS 17.0, *) { return true }
-        #endif
-        return false
-    }
-}
-
-enum HmeStrings {
-    static func text(_ key: String, bundle: Bundle = .main) -> String {
-        let language = Bundle.preferredLocalizations(from: ["en", "ja"], forPreferences: Locale.preferredLanguages).first ?? "en"
-        guard let path = bundle.path(forResource: language, ofType: "lproj"), let localized = Bundle(path: path) else { return key }
-        return localized.localizedString(forKey: key, value: key, table: "ExperimentalHme")
-    }
-}
-
-@MainActor
-final class HmeSettingsModel: ObservableObject {
-    @Published private(set) var enabled = false
-    @Published private(set) var canEdit = false
-    @Published private(set) var errorCode: String?
-    @Published private(set) var entries: [HmeCatalogEntry] = []
-    @Published private(set) var selectedId: String?
-    @Published private(set) var catalogErrorCode: String?
-    var selectedAddress: String? { entries.first { $0.id == selectedId }?.address }
-    var canAddAddress: Bool { enabled && canEdit && catalogRevision != nil }
-    var setupRevision: String? { canAddAddress ? catalogRevision : nil }
-    private var revision: String?
-    private var catalogRevision: String?
-    private let store: NativeHmeStore
-    private let supported: Bool
-
-    init(store: NativeHmeStore, supported: Bool = HmeAvailability.supported) {
-        self.store = store
-        self.supported = supported
-        reload()
-    }
-
-    func reload() {
-        guard supported else {
-            enabled = false; canEdit = false; revision = nil; catalogRevision = nil
-            entries = []; selectedId = nil; errorCode = "unsupported"
-            return
-        }
-        if !apply({ try store.readCatalog() }) { entries = []; selectedId = nil; catalogRevision = nil }
-        do {
-            let value = try store.readPreferences()
-            enabled = value.enabled; revision = value.revision; canEdit = true; errorCode = nil
-        } catch {
-            enabled = false; canEdit = false; revision = nil; errorCode = "settings-unavailable"
-        }
-    }
-
-    @discardableResult
-    private func apply(_ action: () throws -> HmeCatalog) -> Bool {
-        do {
-            let value = try action()
-            entries = value.entries; selectedId = value.selectedId; catalogRevision = value.revision; catalogErrorCode = nil
-            return true
-        } catch let error as HmeError {
-            catalogErrorCode = error.code
-        } catch { catalogErrorCode = "catalog-unavailable" }
-        return false
-    }
-
-    private func refreshAfterFailure() {
-        let code = catalogErrorCode
-        if apply({ try store.readCatalog() }) { catalogErrorCode = code }
-    }
-
-    func addAndSelect(_ address: String, expectedRevision: String? = nil) -> Bool {
-        guard canAddAddress, let catalogRevision else { return false }
-        if let expectedRevision, expectedRevision != catalogRevision {
-            catalogErrorCode = "settings-changed"
-            return false
-        }
-        if apply({ try store.replaceSelectedAddress(address, expectedRevision: catalogRevision) }) { return true }
-        if catalogErrorCode != "invalid-address" { refreshAfterFailure() }
-        return false
-    }
-
-    func select(_ id: String) {
-        guard supported, !apply({ try store.select(id) }) else { return }
-        refreshAfterFailure()
-    }
-
-    func remove(_ id: String) {
-        guard supported, !apply({ try store.remove(id) }) else { return }
-        refreshAfterFailure()
-    }
-
-    func setEnabled(_ value: Bool) {
-        guard canEdit, let revision else { return }
-        do {
-            let saved = try store.setEnabled(value, expectedRevision: revision)
-            self.revision = saved.revision; enabled = saved.enabled; errorCode = nil
-        } catch {
-            reload()
-            errorCode = "settings-unavailable"
-            canEdit = false
-        }
-    }
-}
-
 #if canImport(UIKit)
 import SwiftUI
 import UIKit
@@ -130,6 +22,8 @@ struct HmeSettingsView: View {
     @ObservedObject var model: HmeSettingsModel
     @Environment(\.scenePhase) private var scenePhase
     @State private var adding = false
+    @State private var deletingAlias: HmeCatalogEntry?
+    @State private var deletingOrigin: String?
     var body: some View {
         List {
             HmeSettingsSection(model: model)
@@ -141,19 +35,29 @@ struct HmeSettingsView: View {
                 } else {
                     Text(HmeStrings.text("hme-no-addresses")).foregroundStyle(.secondary)
                 }
-                Button(HmeStrings.text(model.selectedAddress == nil ? "hme-setup" : "hme-change")) { adding = true }
-                    .disabled(!model.canAddAddress)
+                ForEach(model.entries, id: \.id) { entry in
+                    HmeAliasRow(model: model, entry: entry, deleting: $deletingAlias)
+                }
+                Button(HmeStrings.text(model.entries.isEmpty ? "hme-setup" : "hme-add")) { adding = true }
+                    .disabled(!model.canAddMoreAddresses)
                     .accessibilityIdentifier("hme-setup-address")
             } header: {
                 Text(HmeStrings.text("hme-selected"))
             } footer: {
-                if let code = model.catalogErrorCode {
-                    Text(HmeStrings.text(code == "invalid-address" ? "hme-invalid-address" : "hme-catalog-error"))
-                } else {
-                    Text(HmeStrings.text("hme-scope"))
-                }
+                Text(HmeStrings.text(model.catalogMessageKey ?? (model.isFull ? "hme-alias-limit" : model.entries.isEmpty ? "hme-scope" : "hme-alias-note")))
             }
+            HmeSiteRulesSection(model: model, deleting: $deletingOrigin)
         }
+        .alert(HmeStrings.text("hme-alias-delete-title"), isPresented: $deletingAlias.isPresent(), presenting: deletingAlias) { entry in
+            Button(HmeStrings.text("hme-cancel"), role: .cancel) {}
+            Button(HmeStrings.text("hme-alias-delete"), role: .destructive) { model.remove(entry.id) }
+                .accessibilityIdentifier("hme-alias-delete-confirm")
+        } message: { entry in Text(entry.address) }
+        .alert(HmeStrings.text("hme-excluded-delete-title"), isPresented: $deletingOrigin.isPresent(), presenting: deletingOrigin) { origin in
+            Button(HmeStrings.text("hme-cancel"), role: .cancel) {}
+            Button(HmeStrings.text("hme-excluded-delete"), role: .destructive) { model.removeExcludedOrigin(origin) }
+                .accessibilityIdentifier("hme-excluded-delete-confirm")
+        } message: { origin in Text(origin) }
         .sheet(isPresented: $adding) { HmeAppleSetupSheet(model: model, isPresented: $adding) }
         .onChange(of: model.canAddAddress) { canAdd in if !canAdd { adding = false } }
         .onChange(of: scenePhase) { phase in if phase == .active { model.reload() } }
@@ -162,70 +66,129 @@ struct HmeSettingsView: View {
     }
 }
 
+/// One saved address. Both buttons carry an explicit style, otherwise a tap anywhere on the row triggers both.
+struct HmeAliasRow: View {
+    @ObservedObject var model: HmeSettingsModel
+    let entry: HmeCatalogEntry
+    @Binding var deleting: HmeCatalogEntry?
+    private var selected: Bool { entry.id == model.selectedId }
+    var body: some View {
+        HStack {
+            Button { model.select(entry.id) } label: {
+                HStack {
+                    Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                        .foregroundStyle(selected ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                        .accessibilityHidden(true)
+                    Text(entry.address).multilineTextAlignment(.leading)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(entry.address)
+            .accessibilityAddTraits(selected ? .isSelected : [])
+            .accessibilityIdentifier("hme-alias-select-\(entry.address)")
+            Button(role: .destructive) { deleting = entry } label: { Image(systemName: "trash") }
+                .buttonStyle(.borderless)
+                .accessibilityLabel(HmeStrings.text("hme-alias-delete") + " " + entry.address)
+                .accessibilityIdentifier("hme-alias-delete-\(entry.address)")
+        }
+    }
+}
+
 struct HmeAppleSetupSheet: View {
     @ObservedObject var model: HmeSettingsModel
     @Binding var isPresented: Bool
-    @State private var candidate: String?
-    @State private var attempt = 0
-    @State private var expectedRevision: String?
+    @State private var setup: HmeSetupState
+    private var candidate: String? { setup.candidate }
+    private var confirmingUse: Binding<Bool> {
+        Binding(get: { setup.confirming }, set: { if !$0 { setup.dismissConfirmation() } })
+    }
 
     init(model: HmeSettingsModel, isPresented: Binding<Bool>) {
         self.model = model
         self._isPresented = isPresented
-        self._expectedRevision = State(initialValue: model.setupRevision)
+        self._setup = State(initialValue: HmeSetupState(revision: model.setupRevision))
     }
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 24) {
-                Image(systemName: "envelope").font(.system(size: 40)).foregroundStyle(.tint)
-                if let candidate {
-                    Text(candidate)
-                        .textSelection(.enabled)
-                        .accessibilityIdentifier("hme-candidate-address")
-                } else {
-                    Text(HmeStrings.text("hme-guidance")).multilineTextAlignment(.center)
-                    ZStack {
-                        HmeAppleAddressReceiver(active: model.canAddAddress) { candidate = $0 }
-                            .id(attempt)
-                        Label(HmeStrings.text("hme-open-keyboard"), systemImage: "keyboard")
-                            .foregroundStyle(.tint)
-                            .allowsHitTesting(false)
+            ScrollView {
+                VStack(spacing: 24) {
+                    Image(systemName: "envelope").font(.system(size: 40)).foregroundStyle(.tint)
+                    if let candidate {
+                        Text(candidate)
+                            .font(.headline)
+                            .textSelection(.enabled)
+                            .accessibilityIdentifier("hme-candidate-address")
+                        Label(HmeStrings.text("hme-candidate-warning"), systemImage: "exclamationmark.triangle")
+                            .font(.footnote).foregroundStyle(.secondary)
+                            .accessibilityIdentifier("hme-candidate-warning")
+                        Button(HmeStrings.text("hme-choose-again")) { restart() }
+                            .disabled(!model.canAddAddress)
+                            .accessibilityIdentifier("hme-choose-again")
+                    } else {
+                        Text(HmeStrings.text("hme-guidance")).multilineTextAlignment(.center)
+                        Text(HmeStrings.text("hme-avoid-personal-email"))
+                            .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                            .accessibilityIdentifier("hme-avoid-personal-email")
+                        ZStack {
+                            HmeAppleAddressReceiver(active: model.canAddAddress) { setup.receive($0) }
+                                .id(setup.attempt)
+                            Label(HmeStrings.text("hme-open-keyboard"), systemImage: "keyboard")
+                                .foregroundStyle(.tint)
+                                .allowsHitTesting(false)
+                        }
+                        .frame(height: 44)
+                        .background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
+                        Button(HmeStrings.text("hme-retry")) { restart() }
+                            .disabled(!model.canAddAddress)
+                            .accessibilityIdentifier("hme-retry")
+                        Text(HmeStrings.text("hme-no-suggestion"))
+                            .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
                     }
-                    .frame(height: 44)
-                    .background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
-                    Button(HmeStrings.text("hme-retry")) {
-                        expectedRevision = model.setupRevision
-                        attempt += 1
+                    if let message = model.catalogMessageKey {
+                        Text(HmeStrings.text(message)).foregroundStyle(.secondary)
+                            .accessibilityIdentifier("hme-catalog-error")
                     }
-                        .disabled(!model.canAddAddress)
-                    Text(HmeStrings.text("hme-no-suggestion"))
-                        .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 }
-                if model.catalogErrorCode != nil {
-                    Text(HmeStrings.text("hme-catalog-error")).foregroundStyle(.secondary)
-                }
+                .padding(24)
+                .frame(maxWidth: 480)
+                .frame(maxWidth: .infinity)
             }
-            .padding(24)
-            .frame(maxWidth: 480)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .scrollDismissesKeyboard(.never)
+            .accessibilityIdentifier("hme-setup-scroll")
             .navigationTitle(HmeStrings.text("hme-apple-title"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(HmeStrings.text("hme-cancel")) { isPresented = false }
+                        .accessibilityIdentifier("hme-cancel")
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(HmeStrings.text("hme-use")) {
-                        if let candidate, let expectedRevision {
-                            if model.addAndSelect(candidate, expectedRevision: expectedRevision) { isPresented = false }
-                            else { self.candidate = nil }
-                        }
-                    }
-                    .disabled(!model.canAddAddress || candidate == nil || expectedRevision == nil)
+                    Button(HmeStrings.text("hme-use")) { setup.requestUse(canAdd: model.canAddAddress) }
+                        .disabled(!setup.canUse(canAdd: model.canAddAddress))
+                        .accessibilityIdentifier("hme-use")
                 }
             }
+            .alert(HmeStrings.text("hme-confirm-title"), isPresented: confirmingUse) {
+                Button(HmeStrings.text("hme-cancel"), role: .cancel) {}
+                Button(HmeStrings.text("hme-confirm-use")) { useCandidate() }
+                    .accessibilityIdentifier("hme-confirm-use")
+            } message: {
+                Text([candidate, HmeStrings.text("hme-confirm-message")].compactMap { $0 }.joined(separator: "\n\n"))
+            }
+            .onChange(of: model.canAddAddress) { canAdd in setup.availabilityChanged(canAdd: canAdd) }
         }
+    }
+
+    private func restart() { setup.restart(revision: model.setupRevision) }
+
+    private func useCandidate() {
+        guard let (candidate, expectedRevision) = setup.beginSave() else { return }
+        let saved = model.addAndSelect(candidate, expectedRevision: expectedRevision)
+        setup.finishSave(saved: saved, canAdd: model.canAddAddress, revision: model.setupRevision)
+        if saved { isPresented = false }
     }
 }
 
@@ -323,5 +286,4 @@ struct HmeSettingsLink: View {
             .lineLimit(1)
     }
 }
-#endif
 #endif
