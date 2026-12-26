@@ -6,7 +6,7 @@ function replaceCount(source, pattern, replacement, count, description) {
   return source.replace(pattern, typeof replacement === 'function' ? replacement : () => replacement);
 }
 
-function buildConfigOwners(projectText) {
+export function buildConfigOwners(projectText) {
   const listOwners = new Map();
   for (const match of projectText.matchAll(/([A-F0-9]{24}) \/\* [^\n]+ \*\/ = \{\n\t\t\tisa = PBXNativeTarget;([\s\S]*?)\n\t\t\};/g)) {
     const body = match[2];
