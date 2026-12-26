@@ -197,7 +197,7 @@ function scanUsing(doc, scanState, preview) {
   analysis.outcomes = preview && planOutcomes(analysis.entries, preview);
   return {
     ok: true,
-    form: analysis.form.id || analysis.form.getAttribute('name') || '(form)',
+    form: analysis.form.getAttribute('id') || analysis.form.getAttribute('name') || '(form)',
     fields: analysis.entries.map((entry) => ({ role: entry.role, source: entry.source, ...entry.preview, ...analysis.outcomes?.get(entry) })),
     skipped: analysis.skipped,
   };
