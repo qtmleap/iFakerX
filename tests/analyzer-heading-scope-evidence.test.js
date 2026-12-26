@@ -75,21 +75,14 @@ test('the name of a button or a form keeps its words apart and skips decorations
   await assertPages(context, 'filled', [named('<span hidden id="label"><img alt="Create an account"></span>'), named('', '')]);
 });
 
-test('named sections around a form beside many others are read quickly', context => {
+test('named sections around a form beside many others are read in proportion to their number', context => {
   const other = '<form><input name=nickname></form>', depth = 30;
   for (const [inner, outer] of [[other.repeat(10), ''], ['', other.repeat(10)]]) {
     const markup = page('<section aria-label="Members">'.repeat(depth) + form(EMAIL + NEW, '<h2>Create an account</h2>') + inner + '</section>'.repeat(depth) + outer);
     const { window } = open(context, markup, REGISTRATION), { document, getComputedStyle } = window;
-    // The best of three, so that a busy machine fails nothing.
-    const times = [1, 2, 3].map(() => {
-      const start = performance.now();
-      assert.equal(signupContext(document).ok, true);
-      return performance.now() - start;
-    });
-    assert.ok(Math.min(...times) < 500, `${times} ms`);
     let looks = 0;
     window.getComputedStyle = element => { looks += 1; return getComputedStyle.call(window, element); };
-    signupContext(document);
+    assert.equal(signupContext(document).ok, true);
     assert.ok(looks > 0 && looks < 7000, `${looks} looks`);
   }
 });

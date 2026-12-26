@@ -4,8 +4,8 @@ import { PROFILE } from './location-profile.js';
 
 const dir = new URL('./', import.meta.url);
 
-function moduleBundle(filename, exports, dependencies = {}, transform = source => source) {
-  const source = transform(fs.readFileSync(new URL(filename, dir), 'utf8'))
+function sourceBundle(text, filename, exports, dependencies = {}) {
+  const source = text
     .replace(/^[ \t]*\/\/.*\n/gm, '')
     .replace(/^import\s+[^;]+;\s*$/gm, '')
     .replace(/^export\s*\{[^}]*\};\s*$/gm, '')
@@ -13,6 +13,10 @@ function moduleBundle(filename, exports, dependencies = {}, transform = source =
   if (/^\s*(import|export)\b/m.test(source)) throw new Error(`Unsupported module syntax: ${filename}`);
   const names = Object.keys(dependencies);
   return `((${names.join(', ')}) => {\n${source}\nreturn Object.freeze({${exports.join(', ')}});\n})(${Object.values(dependencies).join(', ')})`;
+}
+
+function moduleBundle(filename, exports, dependencies, transform = source => source) {
+  return sourceBundle(transform(fs.readFileSync(new URL(filename, dir), 'utf8')), filename, exports, dependencies);
 }
 
 function from(moduleName, names) {
@@ -59,13 +63,14 @@ function mergeDeclarations(text) {
 
 // Short names for what a module declares for itself or takes from another. One that is also a word in a string or pattern, or a property, keeps
 // its own, as does one that may give a property its name: between a brace or comma and the next, with a default behind it, or as a method.
+// Behind a single dot or before a colon stands a property, but not behind the three of a spread or the question mark of a choice.
 export function shortenConstants(text, source, exports, imports = []) {
   const own = [...source.matchAll(/^(const|let|(?:async )?function) (\w{3,})(?= =|\()/gm)].filter(match => !exports.includes(match[2]));
   const assignable = new Set(own.filter(match => !match[1].endsWith('function')).map(match => match[2])), given = new Map();
   const [header] = /^(?:\(\([^)]*\)=>)?/.exec(text);
   const body = [...own.map(match => match[2]), ...imports.filter(name => name.length > 5)].reduce((parts, name, index) => {
     const short = `$${index.toString(36)}`, word = `(?<![\\w$])${name}(?![\\w$])`;
-    const code = new RegExp(`(?<!\\.)${word}(?!:)`, 'g'), inserted = new RegExp(`(?<!\\\\)\\$\\{${name}\\}`, 'g'), spelled = parts.filter((part, at) => at % 2 === 0);
+    const code = new RegExp(`(?<!(?<!\\.\\.)\\.)${word}(?!:)|(?<=\\?)${word}(?=:)`, 'g'), inserted = new RegExp(`(?<!\\\\)\\$\\{${name}\\}`, 'g'), spelled = parts.filter((part, at) => at % 2 === 0);
     const property = new RegExp(`[{,]\\s*${name}\\s*[,}]|(?<!\\bfunction )${word}\\([^()]*\\)\\s*\\{`), assigned = new RegExp(`(?:[{,]|\\b(?:const|let) )\\s*${name}\\s*=(?![=>])`, 'g');
     if (spelled.some(part => property.test(part)) || spelled.flatMap(part => part.match(assigned) ?? []).length > (assignable.has(name) ? 1 : 0)) return parts;
     const renamed = parts.map((part, at) => at % 2 === 0 ? part.replace(code, () => short) : part.startsWith('`') ? part.replace(inserted, () => `\${${short}}`) : part);
@@ -76,18 +81,22 @@ export function shortenConstants(text, source, exports, imports = []) {
   return header.replace(/\w+/g, name => given.has(name) ? `${name}:${given.get(name)}` : name) + body;
 }
 
-function pageModule(...args) {
-  const source = moduleBundle(...args), lines = source.split('\n').map(line => line.trim()).filter(Boolean);
+// A bundled module without what only a reader needs. Its text calls `Object.freeze` by the name `F`, which the script around it must declare.
+function compactBundle(source, filename, exports, dependencies = {}) {
+  const lines = source.split('\n').map(line => line.trim()).filter(Boolean);
   for (const line of lines) {
-    if (/\S\s+\/\/ /.test(line)) throw new Error(`Unsupported comment behind code: ${args[0]}`);
-    if (line.split('`').length % 2 === 0 && !/\/.*`.*\//.test(line)) throw new Error(`Unsupported template literal: ${args[0]}`);
+    if (/\S\s+\/\/ /.test(line)) throw new Error(`Unsupported comment behind code: ${filename}`);
+    if (line.split('`').length % 2 === 0 && !/\/.*`.*\//.test(line)) throw new Error(`Unsupported template literal: ${filename}`);
   }
   const compact = part => part.replace(/ ([!=]==(?! true\b)|[<>]=?|[-+*|&?]*=|[-+*]) (?![=+-]|!--)/g, '$1').replace(/(?<=^|[)\]]) \+$/, '+').replace(/ *(=>|&&|\|\||\?\?|[(){}[\],;:?]) */g, '$1')
     .replace(/\bObject\.freeze\(/g, 'F(').replace(/(?<!===? )\b(?:true|(false))\b/g, (word, no) => no ? '!1' : '!0').replace(/(?<![\w$.])undefined(?![\w$:])/g, 'void 0').replace(/[;,](?=})|(?<=}=) |(?<=\breturn) (?=!|$)/g, '').replace(/(?<![\w$])\((\w+)\)=>/g, '$1=>');
   const unescaped = literal => /^".*\\"/.test(literal) && !literal.includes("'") ? `'${literal.slice(1, -1).replace(/\\(.)/g, (pair, sign) => sign === '"' ? sign : pair)}'` : literal;
   return shortenConstants(mergeDeclarations(joinLines(lines.map((line, at) => line.includes('//') || !lines[at + 1]?.startsWith('}') ? line : line.replace(/;$/, ''))
-    .map(line => line.split('`').length > 3 || (args[0] === 'analyzer.js' && /^return Object\.freeze/.test(line)) ? line : line.split(LITERAL).map((part, index) => index % 2 ? unescaped(part) : compact(part)).join('')))), source, args[1], Object.keys(args[2] ?? {}).flatMap(names => names.match(/\w+/g)));
+    .map(line => line.split('`').length > 3 || (filename === 'analyzer.js' && /^return Object\.freeze/.test(line)) ? line : line.split(LITERAL).map((part, index) => index % 2 ? unescaped(part) : compact(part)).join('')))), source, exports, Object.keys(dependencies).flatMap(names => names.match(/\w+/g)));
 }
+
+const pageModule = (filename, exports, dependencies, transform) => compactBundle(moduleBundle(filename, exports, dependencies, transform), filename, exports, dependencies);
+export const compactModule = (text, filename, exports, dependencies) => compactBundle(sourceBundle(text, filename, exports, dependencies), filename, exports, dependencies);
 
 export function buildInlineScript({ profile = PROFILE } = {}) {
   return `(() => {
@@ -111,9 +120,9 @@ const pwForm=${pageModule('password-form.js', ['passwordConstraintsFor', 'fitsDe
     ...members('pattern', ['parsePasswordPattern']), ...members('rules', ['parsePasswordRules']) })};
 const phones=${pageModule('phone-data.js', ['PHONE_DATA'])};
 const phone=${pageModule('phone.js', ['generatePhoneCandidate', 'isPhoneCandidate'], { ...members('phones', ['PHONE_DATA']), ...members('gen', ['randomInt']) })};
-const dom=${pageModule('analyzer-dom.js', ['callTexts', 'hiddenReason', 'ineligibleReason', 'isConcealed', 'isUnseen', 'labelledNames', 'labelledNodes', 'lockReason', 'normalized'])};
+const dom=${pageModule('analyzer-dom.js', ['callTexts', 'hiddenReason', 'ineligibleReason', 'isConcealed', 'isUnseen', 'labelledNames', 'labelledNodes', 'lockReason', 'normalized', 'shownTexts', 'visibleText'])};
 const heads=${pageModule('analyzer-headings.js', ['CHANGE', 'CHANGES', 'CONTROLS', 'HEADINGS', 'JP_CHANGE', 'NAV_FOOTER', 'NECESSITY', 'NOTE', 'PART_CAPTION', 'PLACE', 'RESTORE', 'advertises', 'applicableForm', 'blockBeside', 'captionSubject', 'formHeadings', 'hasFields', 'headingRank', 'holdsOnly', 'imagesOf', 'isAside', 'isBrand', 'isData', 'isDataField', 'isField', 'isIdleNote', 'isLinked', 'isPartCaption', 'isRegistrationAction', 'isRegistrationCaption', 'isStepCaption', 'isTitle', 'joined', 'lastingTitles', 'legends', 'memo', 'opens', 'precedes', 'readPage', 'registers', 'registrationText', 'takesData', 'withoutNecessity'],
-    members('dom', ['callTexts', 'hiddenReason', 'ineligibleReason', 'isConcealed', 'isUnseen', 'labelledNames', 'labelledNodes', 'lockReason', 'normalized']))};
+    members('dom', ['callTexts', 'hiddenReason', 'ineligibleReason', 'isConcealed', 'isUnseen', 'labelledNames', 'labelledNodes', 'lockReason', 'normalized', 'shownTexts', 'visibleText']))};
 const owners=${pageModule('analyzer-ownership.js', ['belongsToOtherParty', 'labelTexts', 'namesAround', 'namesOf', 'namesWithin', 'registersOther', 'tails', 'textKey'],
     { ...members('dom', ['callTexts', 'ineligibleReason', 'isUnseen', 'labelledNames']), ...members('heads', ['NECESSITY', 'PLACE', 'blockBeside', 'captionSubject', 'formHeadings', 'hasFields', 'headingRank', 'holdsOnly', 'isBrand', 'isDataField', 'isPartCaption', 'isRegistrationCaption', 'isStepCaption', 'joined', 'legends', 'memo', 'precedes', 'readPage', 'takesData']) })};
 const roles=${pageModule('analyzer-roles.js', ['ADDRESS_ROLES', 'ADDRESS_VALUE_KEYS', 'KANA_ROLES', 'ROLE_ORDER', 'autocompleteTokens', 'autocompleteContext', 'isScoped', 'resolveRole', 'hiddenReason', 'controlIneligibleReason', 'describe'],
@@ -125,7 +134,7 @@ const values=${pageModule('analyzer-values.js', ['hintConstraint', 'fitsHint', '
       ...members('roles', ['ADDRESS_ROLES', 'ADDRESS_VALUE_KEYS', 'KANA_ROLES', 'describe']),
       ...members('splits', ['datePartValues', 'findDateOption', 'fitsRange', 'isEmptyDateSelect', 'optionFor', 'validBirthday']) })};
 const signup=${pageModule('analyzer-signup.js', ['passwordSignals', 'signupContext'],
-    { ...members('dom', ['callTexts', 'hiddenReason', 'ineligibleReason', 'isConcealed', 'labelledNodes', 'normalized']), ...members('heads', ['CHANGE', 'CHANGES', 'CONTROLS', 'HEADINGS', 'JP_CHANGE', 'NAV_FOOTER', 'NECESSITY', 'NOTE', 'PART_CAPTION', 'RESTORE', 'advertises', 'applicableForm', 'captionSubject', 'formHeadings', 'imagesOf', 'isAside', 'isData', 'isField', 'isIdleNote', 'isLinked', 'isRegistrationAction', 'isStepCaption', 'isTitle', 'joined', 'lastingTitles', 'legends', 'memo', 'opens', 'precedes', 'readPage', 'registers', 'registrationText', 'withoutNecessity']),
+    { ...members('dom', ['callTexts', 'hiddenReason', 'ineligibleReason', 'isConcealed', 'labelledNodes', 'normalized', 'shownTexts']), ...members('heads', ['CHANGE', 'CHANGES', 'CONTROLS', 'HEADINGS', 'JP_CHANGE', 'NAV_FOOTER', 'NECESSITY', 'NOTE', 'PART_CAPTION', 'RESTORE', 'advertises', 'applicableForm', 'captionSubject', 'formHeadings', 'imagesOf', 'isAside', 'isData', 'isField', 'isIdleNote', 'isLinked', 'isRegistrationAction', 'isStepCaption', 'isTitle', 'joined', 'lastingTitles', 'legends', 'memo', 'opens', 'precedes', 'readPage', 'registers', 'registrationText', 'withoutNecessity']),
       ...members('owners', ['labelTexts', 'namesAround', 'namesOf', 'namesWithin', 'registersOther', 'tails', 'textKey']), ...members('roles', ['autocompleteTokens', 'controlIneligibleReason', 'isScoped', 'resolveRole']), ...members('values', ['controlFits', 'hintConstraint']) })};
 const analyzer=${pageModule('analyzer.js', ['isAllowedLocation', 'inspectDocument', 'scanDocument', 'fillScanned', 'countFillable', 'createAnalyzerSession'],
     { ...members('locationProfile', ['isProfileLocation']), ...members('phone', ['isPhoneCandidate']), ...members('pwForm', ['passwordConstraintsFor']),

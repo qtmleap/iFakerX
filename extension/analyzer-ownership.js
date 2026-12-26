@@ -52,12 +52,14 @@ const JP_MAKE = '(?:作成|登録|追加|設定|発行|利用)';
 const JP_APART = `別途、?ご?${JP_MAKE}`;
 const JP_NOT = 'では?(?:(?:あり|ござい)ません|な)';
 const JP_MUST = `必要(?:で[すごあ]|と|にな)|必須(?!${JP_NOT})`;
+// That the registration itself has to be made may be said in more ways.
+const JP_NEEDED = `(?:登録|作成|入力)(?:する|し|の)?[はが]?(?:${JP_MUST}|必要(?:が(?:(?:あり|ござい)ま(?!せん)|ある)|[)\\]】]|$)|なければ[ない])`;
 // That the account may be changed offers none.
 const JP_EDIT = '(?:変更|編集|更新)';
 const JP_OFFER = `(?<!${JP_EDIT}(?:する(?:こと|事)|して)?[がはも]?)(?:(?:でき|出来)(?!ません|な)|いただけ|頂け)|${JP_MAKE}(?:[・や]${JP_EDIT})?[はがも]?(?:でき|出来|不?可)|作れ|不要|任意|無料|対象外|必須${JP_NOT}|必要[はが]?(?:な[いし]|ありません)|[要い]り?ません|` +
-  `${JP_APART}|(?:登録後(?!の)|マイページ[かでに])(?![^追作。]{0,8}${JP_EDIT})|こちら(?:から)?(?:[)\\]】]|$)`;
+  `${JP_APART}|(?:登録後(?!の)|マイページ[かでに])(?![^追作。]{0,24}${JP_EDIT})|こちら(?:から)?(?:[)\\]】]|$)`;
 // A later clause asks for it when it opens with the registration itself, which is that of the account.
-const JP_OFFERED = `(?![もは](?!(?:(?!${JP_APART})[^。.!はも]){0,40}(?:${JP_MUST}|入力(?!は?(?:不要|任意))))(?![^)\\]】]{0,60}(?<=[、。,.!がは]|アカウントの?)(?<!別途、)ご?(?:登録|作成|入力)[はが]?(?:${JP_MUST}))、?(?:(?!(?<=す|る|だ|い)が)[^、。,.!?;]){0,40}(?:${JP_OFFER}))`;
+const JP_OFFERED = `(?![もは](?!(?:(?!${JP_APART})[^。.!はも]){0,40}(?:${JP_MUST}|(?<![のを員])${JP_NEEDED}|入力(?!は?(?:不要|任意))))(?![^)\\]】]{0,60}(?<=[、。,.!がは]|アカウントの?)(?<!別途、)ご?${JP_NEEDED})、?(?:(?!(?<=す|る|だ|い)が)[^、。,.!?;]){0,40}(?:${JP_OFFER}))`;
 const JP_ALWAYS = new RegExp(`${JP_DESTINATION}|${JP_DATA}${JP_WAIVED}|(?:${JP_KIN})様?の?(?:ご?(?:連絡先|住所|(?:基本|個人|会員|登録|ユーザー?|アカウント|ログイン)?情報)|アカウント${JP_OFFERED}|(?:ログイン|ユーザー?)?(?:id|名(?![義札入簿]))|プロフィール|生年月日|(?:ログイン)?パスワード|暗証番号|ニックネーム|お?(?:氏名|名前|電話(?:番号)?)|メール(?:アドレス)?)${JP_WAIVED}|` +
   `(?:[([【/:]|[-–—])[おご]?(?:${JP_KIN})${JP_FOR}(?=[)\\]】]|$)`);
 // Whose data a field asks for. These only count as a scope: a registration title may mention them for other reasons.

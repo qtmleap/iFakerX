@@ -6,7 +6,7 @@ import { prepareRelease, assembleHostSource, parseStrings } from '../../scripts/
 import { fingerprint, sha256, validateExtensionWithBuilder } from '../../scripts/release/preflight.mjs';
 import { patchHmeProject } from './project.mjs';
 import { REPORT_SCHEMA_VERSION, HME_LOCALE_FILES } from '../../scripts/release/artifact-flavor.mjs';
-import { buildInlineScript, buildBackgroundScript, joinLines } from '../../extension/build.js';
+import { buildInlineScript, buildBackgroundScript, compactModule } from '../../extension/build.js';
 
 const defaultRoot = fileURLToPath(new URL('../../', import.meta.url));
 
@@ -31,10 +31,17 @@ function browserModule(entry, repositoryRoot, shared = {}) {
     let source = fsSync.readFileSync(absolute, 'utf8').replace(/^[ \t]*\/\/.*\n/gm, '');
     if (canonical === 'extension/analyzer.js') source = replaceOnce(source, 'export function inspectDocument(doc) {\n  return analyze(doc);\n}',
       'export function inspectRegistrationContext(doc) {\n  return signupContext(doc);\n}\n\nexport function inspectDocument(doc) {\n  return analyze(doc);\n}');
+    // The page modules keep to the rules that let the standard page script compact them.
+    const compacts = /^extension\/(?:analyzer|password-|phone)/.test(canonical), dependencies = {};
     source = source.replace(/^import\s+([\s\S]*?)\s+from\s+['"]([^'"]+)['"];?\s*$/gm, (statement, bindings, filename) => {
       if (!filename.startsWith('.')) throw new Error('External HME dependency');
       const dependency = visit(path.relative(repositoryRoot, path.resolve(path.dirname(absolute), filename)));
       const names = bindings.trim();
+      if (compacts) {
+        if (!/^\{[\w\s,]+\}$/.test(names) || / as /.test(names)) throw new Error('Unsupported HME module import');
+        dependencies[names] = dependency;
+        return '';
+      }
       if (names.startsWith('{') && names.endsWith('}')) return `const ${names.replace(/\b(\w+)\s+as\s+(\w+)\b/g, '$1: $2')} = ${dependency};`;
       if (/^\*\s+as\s+\w+$/.test(names)) return `const ${names.replace(/^\*\s+as\s+/, '')} = ${dependency};`;
       throw new Error('Unsupported HME module import');
@@ -49,17 +56,17 @@ function browserModule(entry, repositoryRoot, shared = {}) {
       return '';
     });
     if (/^\s*(?:import|export)\b/m.test(source) || /\bimport\s*\(/.test(source)) throw new Error('Unsupported HME module syntax');
-    // The analyzer modules keep to the rules that let the standard page script join their lines.
-    if (/^extension\/analyzer/.test(canonical)) source = joinLines(source.split('\n').map(line => line.trim()).filter(Boolean));
     const identifier = `hmeModule${modules.size}`;
     modules.set(canonical, identifier);
-    definitions.push(`const ${identifier} = (() => {\n${source}\nreturn Object.freeze({${[...new Set(exports)].join(',')}});\n})();`);
+    const named = [...new Set(exports)];
+    definitions.push(`const ${identifier} = ${compacts ? compactModule(source, path.basename(canonical), named, dependencies) :
+      `(() => {\n${source}\nreturn Object.freeze({${named.join(',')}});\n})()`};`);
     pending.delete(canonical);
     return identifier;
   }
   const root = typeof entry === 'string' ? visit(entry) :
     `Object.freeze({${Object.entries(entry).map(([name, filename]) => `${name}: ${visit(filename)}`).join(', ')}})`;
-  return `(() => {\n${definitions.join('\n')}\nreturn ${root};\n})()`;
+  return `(() => {\nconst F = Object.freeze;\n${definitions.join('\n')}\nreturn ${root};\n})()`;
 }
 
 export function buildHmeRegistrationInspector({ repositoryRoot = defaultRoot } = {}) {

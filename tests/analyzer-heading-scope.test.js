@@ -256,8 +256,8 @@ test('an offer to register beside a contact form is no title of it', async conte
 
 test('the bundle with the anonymous address holds the heading rules once', () => {
   const { inline } = buildHmeScripts({ profile: PROFILE });
-  for (const text of ['const MAIN_LANDMARK = ', 'function formHeadings(', 'function hiddenReason(', 'const ROLE_TEXT = ']) assert.equal(inline.split(text).length, 2, text);
-  assert.ok(Buffer.byteLength(inline) <= 250_000 && Buffer.byteLength(buildInlineScript({ profile: PROFILE })) <= 150_000);
+  for (const text of ['MAIN_LANDMARK=', 'function formHeadings(', 'function hiddenReason(', 'function resolveRole(']) assert.equal(inline.split(text).length, 2, text);
+  assert.ok(Buffer.byteLength(inline) <= 240_000 && Buffer.byteLength(buildInlineScript({ profile: PROFILE })) <= 150_000);
 });
 
 const NO_TITLES = ['会員登録がお済みの方', '会員登録のメリット', 'Registration guide', 'Registration terms', 'Sign up now for our newsletter', 'Register for the webinar', 'Register your product', 'Register guardian'];

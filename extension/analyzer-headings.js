@@ -1,4 +1,4 @@
-import { callTexts, hiddenReason, ineligibleReason, isConcealed, isUnseen, labelledNames, labelledNodes, lockReason, normalized } from './analyzer-dom.js';
+import { callTexts, hiddenReason, ineligibleReason, isConcealed, isUnseen, labelledNames, labelledNodes, lockReason, normalized, shownTexts, visibleText } from './analyzer-dom.js';
 
 export const HEADINGS = 'h1, h2, h3, h4, h5, h6, [role="heading"]';
 export const NAV_FOOTER = 'nav, footer, [role="navigation"], [role="contentinfo"]';
@@ -167,7 +167,7 @@ export const isAside = (heading, form) => !!beside(heading, ASIDE, form);
 export const isLinked = (heading) => !!heading.closest(LINKS) || !!heading.querySelector(LINKS);
 // Only a heading of the upper ranks titles a registration, while any may speak against one.
 export const isTitle = (heading) => headingRank(heading) <= 3;
-export const registers = (heading) => isTitle(heading) && registrationText(captionSubject(heading.textContent)) && !heading.closest(NAV_FOOTER) && !isLinked(heading);
+export const registers = (heading) => isTitle(heading) && registrationText(captionSubject(visibleText(heading))) && !heading.closest(NAV_FOOTER) && !isLinked(heading);
 
 export const hasFields = (node, cache) => memo(cache, 'fields', node, () => fieldsIn(node).length > 0);
 // A form that only searches, chooses or switches something, such as a language, or repeats what it knows, takes no data that a heading could be about.
@@ -226,7 +226,7 @@ export function legends(form, page, all) {
 
 // A form that sets a password and submits it as a registration needs none elsewhere.
 const isRegistrationForm = (form, cache) => memo(cache, 'registration', form, () => fieldsIn(form).some((control) => control.type === 'password') &&
-  [...form.elements, ...imagesOf(form, cache.page ?? cache)].some((control) => /^(?:submit|image)$/.test(control.type) && callTexts(control).some(isRegistrationAction) && !isUnseen(control) && precedes(firstField(form, cache), control, cache)));
+  [...form.elements, ...imagesOf(form, cache.page ?? cache)].some((control) => /^(?:submit|image)$/.test(control.type) && shownTexts(control).some(isRegistrationAction) && !isUnseen(control) && precedes(firstField(form, cache), control, cache)));
 
 // A heading advertises a registration instead of titling one when its block, or what follows up to the next heading of its rank or the first field
 // of the form, offers it. One that nobody sees titles nothing either.
