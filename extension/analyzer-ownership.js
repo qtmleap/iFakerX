@@ -49,10 +49,15 @@ const JP_PARALLEL = '(?:配送情報|配送住所|請求情報|請求住所|電�
 const JP_WAIVED = `(?!(?:情報|id|名)?(?:・${JP_PARALLEL})?(?:の?ご?(?:入力|登録|作成))?[はがの]?不要)`;
 // An account that may be created, here, later or elsewhere, or need not be, is an offer. The clause about it must say so, and none may ask for it.
 const JP_MAKE = '(?:作成|登録|追加|設定|発行|利用)';
-const JP_NEEDED = '必要(?:です|と|にな)|必須(?!では?(?:あり|ござい|な))|入力(?!は?(?:不要|任意))';
-const JP_OFFER = `(?:でき|出来)(?!ません|な)|${JP_MAKE}[はがも]?(?:でき|出来|不?可)|作れ|いただけ|頂け|不要|任意|無料|対象外|必須で|必要[はが]?(?:な[いし]|ありません)|[要い]り?ません|` +
-  `別途${JP_MAKE}|登録後(?!の|に?変更)|マイページ[かでに]|こちら(?:から)?(?:[)\\]】]|$)`;
-const JP_OFFERED = `(?![もは](?!(?:(?!別途${JP_MAKE})[^。.!はも]){0,40}(?:${JP_NEEDED}))(?:(?!(?<=す|る|だ|い)が)[^、。,.!?;]){0,40}(?:${JP_OFFER}))`;
+const JP_APART = `別途、?ご?${JP_MAKE}`;
+const JP_NOT = 'では?(?:(?:あり|ござい)ません|な)';
+const JP_MUST = `必要(?:で[すごあ]|と|にな)|必須(?!${JP_NOT})`;
+// That the account may be changed offers none.
+const JP_EDIT = '(?:変更|編集|更新)';
+const JP_OFFER = `(?<!${JP_EDIT}(?:する(?:こと|事)|して)?[がはも]?)(?:(?:でき|出来)(?!ません|な)|いただけ|頂け)|${JP_MAKE}(?:[・や]${JP_EDIT})?[はがも]?(?:でき|出来|不?可)|作れ|不要|任意|無料|対象外|必須${JP_NOT}|必要[はが]?(?:な[いし]|ありません)|[要い]り?ません|` +
+  `${JP_APART}|(?:登録後(?!の)|マイページ[かでに])(?![^追作。]{0,8}${JP_EDIT})|こちら(?:から)?(?:[)\\]】]|$)`;
+// A later clause asks for it when it opens with the registration itself, which is that of the account.
+const JP_OFFERED = `(?![もは](?!(?:(?!${JP_APART})[^。.!はも]){0,40}(?:${JP_MUST}|入力(?!は?(?:不要|任意))))(?![^)\\]】]{0,60}(?<=[、。,.!がは]|アカウントの?)(?<!別途、)ご?(?:登録|作成|入力)[はが]?(?:${JP_MUST}))、?(?:(?!(?<=す|る|だ|い)が)[^、。,.!?;]){0,40}(?:${JP_OFFER}))`;
 const JP_ALWAYS = new RegExp(`${JP_DESTINATION}|${JP_DATA}${JP_WAIVED}|(?:${JP_KIN})様?の?(?:ご?(?:連絡先|住所|(?:基本|個人|会員|登録|ユーザー?|アカウント|ログイン)?情報)|アカウント${JP_OFFERED}|(?:ログイン|ユーザー?)?(?:id|名(?![義札入簿]))|プロフィール|生年月日|(?:ログイン)?パスワード|暗証番号|ニックネーム|お?(?:氏名|名前|電話(?:番号)?)|メール(?:アドレス)?)${JP_WAIVED}|` +
   `(?:[([【/:]|[-–—])[おご]?(?:${JP_KIN})${JP_FOR}(?=[)\\]】]|$)`);
 // Whose data a field asks for. These only count as a scope: a registration title may mention them for other reasons.
@@ -116,16 +121,24 @@ const attributeOfOtherParty = (node) => ['name', 'id'].some((name) =>
   PARTY_ATTRIBUTE.test((node.getAttribute(name) || '').replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase()));
 
 // The labels of a node, with what the elements that name it show and are called.
-const namesOf = (node, includePlaceholder) => [...labelTexts(node, includePlaceholder), ...labelledNames(node, callTexts)];
-// The names of the groups, regions and dialogs around the form that hold no other.
+export const namesOf = (node, includePlaceholder) => [...labelTexts(node, includePlaceholder), ...labelledNames(node, callTexts)];
+// The names of the groups, regions and dialogs around the form that hold no other. What is around a group with another holds that too.
 const GROUPS = 'fieldset, section, dialog, [role="group"], [role="region"], [role="dialog"], [role="alertdialog"]';
 export function namesAround(form, page) {
   const names = [];
   for (let node = form.parentElement; node; node = node.parentElement) {
-    if (node.matches(GROUPS) && holdsOnly(node, form, page)) names.push(...namesOf(node, false));
+    const own = node.matches(GROUPS) ? namesOf(node, false) : [];
+    if (!own.length) continue;
+    if (!holdsOnly(node, form, page)) break;
+    names.push(...own);
   }
   return names;
 }
+// Those of the groups in the form that hold data of it.
+export const namesWithin = (form) => [...form.querySelectorAll(GROUPS)].flatMap((group) => {
+  const own = namesOf(group, false);
+  return own.length && [...form.elements].some((control) => group.contains(control) && isDataField(control)) ? own : [];
+});
 
 // The headings that may cover fields of the form, last first, each with the block that holds its fields, or none when no heading is foreign.
 // One of several top headings in a block may only advertise, so it must name whose data it is. One that does looks past controls that take no data

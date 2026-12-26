@@ -1,4 +1,4 @@
-import { callTexts, hiddenReason, ineligibleReason, labelledNames, labelledNodes, lockReason, normalized } from './analyzer-dom.js';
+import { callTexts, hiddenReason, ineligibleReason, isConcealed, isUnseen, labelledNames, labelledNodes, lockReason, normalized } from './analyzer-dom.js';
 
 export const HEADINGS = 'h1, h2, h3, h4, h5, h6, [role="heading"]';
 export const NAV_FOOTER = 'nav, footer, [role="navigation"], [role="contentinfo"]';
@@ -57,7 +57,7 @@ const ANYTIME = /いつでも|\balways\b|any ?time/;
 const ELSEWHERE = /マイページ(?:から|で|に)|(?:合わ?せ|連絡|知らせ)(?:$|[、。]|くだ|下さ|から|へ|フォーム|窓口)|\b(?:in|from|via) (?:(?:your|the|my) )?(?:\w+ )?(?:account|profile|settings|dashboard)\b|\bcontact (?:us|support)\b/;
 const NOW = /今すぐ|この(?:ページ|画面|フォーム)|\b(?:now|this (?:page|form|screen))\b/;
 const HERE = /こちら|ここ|下記|以下(?:の|から)|\b(?:here|below)\b/;
-const RECOVERS = /再[設発]|復旧|(?:回復|復元)(?!用)|リセット|忘れ(?!な|ず)|\b(?:reset|recover|forgot|restor(?:e|ing) .*\baccount)/;
+const RECOVERS = /再[設発]|(?:復旧|回復|復元)(?!用)|リセット|忘れ(?!な|ず)|\b(?:reset|recover|forgot|restor(?:e|ing) .*\baccount)/;
 // A recovery at a later time is an offer for then, and without such words a request.
 const PERMITS = /(?:再[設発]|復旧|回復|復元|リセット).*(?:でき|出来|可能)|\b(?:can|able)\b.*\b(?:reset|recover|restore)/;
 // Where a note goes on to something else. A condition or topic before a comma belongs to what follows.
@@ -226,11 +226,12 @@ export function legends(form, page, all) {
 
 // A form that sets a password and submits it as a registration needs none elsewhere.
 const isRegistrationForm = (form, cache) => memo(cache, 'registration', form, () => fieldsIn(form).some((control) => control.type === 'password') &&
-  [...form.elements, ...imagesOf(form, cache.page ?? cache)].some((control) => /^(?:submit|image)$/.test(control.type) && callTexts(control).some(isRegistrationAction) && !ineligibleReason(control) && precedes(firstField(form, cache), control, cache)));
+  [...form.elements, ...imagesOf(form, cache.page ?? cache)].some((control) => /^(?:submit|image)$/.test(control.type) && callTexts(control).some(isRegistrationAction) && !isUnseen(control) && precedes(firstField(form, cache), control, cache)));
 
 // A heading advertises a registration instead of titling one when its block, or what follows up to the next heading of its rank or the first field
-// of the form, offers it.
+// of the form, offers it. One that nobody sees titles nothing either.
 export function advertises(heading, form, cache) {
+  if (isConcealed(heading)) return true;
   if (isRegistrationForm(form, cache)) return false;
   let part = heading;
   if (!form.contains(heading)) part = blockBeside(heading, form) || heading;
