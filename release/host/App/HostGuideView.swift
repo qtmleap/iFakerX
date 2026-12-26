@@ -105,7 +105,7 @@ struct HostGuideView: View {
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("guide-title")
             Text(HostStrings.text(step == .welcome ? "intro-subtitle" : "guide-setup-subtitle"))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(HostTheme.supportingText)
                 .accessibilityIdentifier("guide-last-text")
         }
         .multilineTextAlignment(alignment == .center ? .center : .leading)
@@ -124,9 +124,28 @@ struct HostGuideView: View {
                 .buttonStyle(HostPrimaryButton())
                 .frame(maxWidth: 480)
                 .accessibilityIdentifier("guide-next")
+            if !HostSafariState.canCheckState { manualConfirmation }
         }
         .padding(.horizontal, 24)
         .padding(.bottom, 16)
+    }
+
+    /// Keeps its space on every page, so the primary button does not move during a swipe.
+    private var manualConfirmation: some View {
+        let offered = page.offersManualConfirmation(canCheckState: HostSafariState.canCheckState)
+        return Button { navigation.finish() } label: {
+            Text(HostStrings.text("guide-done"))
+                .font(.subheadline.weight(.semibold))
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 16)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .opacity(offered ? 1 : 0)
+        .allowsHitTesting(offered)
+        .accessibilityHidden(!offered)
+        .accessibilityIdentifier("guide-confirm-manually")
     }
 
     private func pageDot(_ step: HostGuideStep) -> some View {
@@ -150,7 +169,7 @@ struct HostGuideView: View {
 
     private func perform(_ action: HostGuideAction) {
         switch action {
-        case .openSettings: safari.openSettings()
+        case .openSettings, .viewSteps: safari.openSettings()
         case .next, .finish, .confirmManually: navigation.advance()
         }
     }

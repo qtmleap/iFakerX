@@ -55,10 +55,11 @@ extension NativeHostFlowTests {
         XCTAssertTrue(reset.waitForExistence(timeout: 5))
         reset.buttons["Reset"].tap()
         openSettingsDestination("site-behavior-link")
-        let defaults = app.buttons["Default settings"].firstMatch
-        XCTAssertTrue(defaults.waitForExistence(timeout: 5), "Default settings must precede site overrides")
+        let defaults = app.buttons["defaults-link"].firstMatch
+        XCTAssertTrue(defaults.waitForExistence(timeout: 5), "Default behavior must precede site overrides")
+        XCTAssertEqual(defaults.label, "Default behavior")
         defaults.tap()
-        XCTAssertTrue(app.navigationBars["Default settings"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Default behavior"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["defaults-trigger"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["defaults-trigger"].label.contains("When the page opens"))
         XCTAssertTrue(app.buttons["defaults-mode"].label.contains("Confirm"))
@@ -70,7 +71,9 @@ extension NativeHostFlowTests {
             XCTAssertFalse(app.switches[identifier].exists, "The password policy is collapsed while passwords are off")
         }
         XCTAssertFalse(app.steppers["defaults-length"].exists)
-        let bar = app.navigationBars["Default settings"]
+        let bar = app.navigationBars["Default behavior"]
+        // The reset shows the reminder too, and a second save would not restart its timer.
+        XCTAssertTrue(app.staticTexts["reload-needed"].waitForNonExistence(timeout: 12))
         revealAndSet("defaults-password", on: true, under: bar)
         assertReloadToastDismissesItself()
         for identifier in ["defaults-digits", "defaults-lowercase", "defaults-uppercase", "defaults-symbols"] {
@@ -101,8 +104,8 @@ extension NativeHostFlowTests {
         consent.buttons["Cancel"].tap()
         XCTAssertTrue(app.buttons["defaults-mode"].label.contains("Confirm"))
         XCTAssertFalse(app.buttons["defaults-save"].exists)
-        XCTAssertEqual(app.navigationBars.matching(identifier: "Default settings").count, 1)
-        let back = app.navigationBars["Default settings"].buttons["Site behavior"]
+        XCTAssertEqual(app.navigationBars.matching(identifier: "Default behavior").count, 1)
+        let back = app.navigationBars["Default behavior"].buttons["Site behavior"]
         XCTAssertTrue(back.waitForExistence(timeout: 5))
         back.tap()
         XCTAssertTrue(defaults.waitForExistence(timeout: 5))
@@ -161,7 +164,7 @@ extension NativeHostFlowTests {
         XCTAssertGreaterThan(app.staticTexts["app-version"].frame.minX, sidebar.frame.maxX)
         app.buttons["privacy-link"].tap()
         XCTAssertTrue(app.navigationBars["Privacy"].waitForExistence(timeout: 5))
-        app.navigationBars["Privacy"].buttons.element(boundBy: 0).tap()
+        app.navigationBars["Privacy"].buttons.matching(NSPredicate(format: "identifier != %@", "ToggleSidebar")).firstMatch.tap()
         visibleSettingsRow("appearance-picker").tap()
         app.buttons["Dark"].tap()
         assertAppearanceValue("Dark")

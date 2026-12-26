@@ -28,7 +28,7 @@
 "continue-setup" = "設定を続ける";
 "management-summary" = "入力方法・除外サイトはアプリで設定。";
 "how-to" = "使い方";
-"site-defaults" = "個別設定のないサイトは、初期の動作を使います。";
+"site-defaults" = "個別設定のないサイトは、既定の動作を使います。";
 "extension" = "機能拡張";
 "display" = "表示";
 "appearance" = "外観";
@@ -54,6 +54,7 @@
 "home-on" = "有効";
 "home-extension-enabled" = "機能拡張はオンです。Webサイトの許可はSafari設定で確認できます。";
 "home-settings-attention" = "アプリの設定を確認";
+"home-settings-reload" = "設定の再読み込みが必要です";
 "home-off" = "無効";
 "home-check-settings" = "Safariの設定を確認";
 "extension-help-footer" = "「すべてのWebサイト」へのアクセスを許可。";
@@ -117,7 +118,7 @@
 "legacy-settings-found" = "以前の設定があります。";
 "import-legacy-settings" = "旧設定を引き継ぐ";
 "add" = "追加";
-"error-native-unavailable" = "共有設定を読み書きできません。入力補助は停止します。";
+"error-native-unavailable" = "共有設定を読み書きできません。再読み込みしてください。";
 "error-native-invalid-settings" = "設定が不正です。URL・重複・件数を確認してください。";
 "error-invalid-origin" = "公開サイトの正しいHTTPS URLを入力してください。";
 "error-duplicate-origin" = "このサイトは追加済みです。";
@@ -133,7 +134,7 @@
 "error-migration-stale" = "取り込み候補が変わりました。再読み込みして確認してください。";
 "error-stale-settings" = "別の変更がありました。再読み込みしてからやり直してください。";
 "cleanup-pending" = "設定は保存済みです。不要な取り込み候補を削除できませんでした。削除を再試行してください。";
-"default-behavior" = "既定の設定";
+"default-behavior" = "既定の動作";
 "site-overrides" = "サイト別設定";
 "defaults-description" = "個別設定のないサイトに適用します。";
 "defaults-scope" = "除外サイトは対象外。サイト別設定が優先されます。Safariの全プロファイルで共通です。";
@@ -146,7 +147,7 @@
 "guide-later" = "あとで";
 "guide-done" = "設定しました";
 "guide-setup-title" = "Safariで有効にする";
-"guide-setup-subtitle" = "2つの設定をオンにするだけ。";
+"guide-setup-subtitle" = "「設定」アプリを開いて、2つの項目をオンにします。";
 "illustration-autofill-label" = "登録フォームにダミーの氏名・カナ・住所が入力された例";
 "illustration-setup-label" = "iFakerXをオンにし、すべてのWebサイトを許可した設定の例";
 "illustration-name" = "氏名";
@@ -161,6 +162,7 @@
 "home-subtitle-disabled" = "Safari設定でオンにする";
 "home-subtitle-unknown" = "機能拡張と許可を確認";
 "home-subtitle-attention" = "入力補助は停止中です";
+"home-subtitle-reload" = "最新の状態を反映するため、設定を再読み込みしてください。";
 "overview" = "概要";
 "overview-default" = "既定の動作";
 "setup-guide" = "セットアップガイド";

@@ -6,4 +6,4 @@
 "keyboard-full-access" = "フルアクセスは不要です。";
 "keyboard-open-settings" = "設定を開く";
 "keyboard-limitations" = "パスワード欄や、カスタムキーボードを禁止するアプリでは使えません。";
-"keyboard-whitelist-note" = "Safariのホワイトリストは、キーボードでの入力には適用されません。";
+"keyboard-whitelist-note" = "Safariの除外サイトは、キーボードでの入力には適用されません。";

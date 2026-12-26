@@ -212,12 +212,12 @@ struct HostHomeView: View {
     }
 
     private var homeState: HostHomeState {
-        HostHomeState(extensionStatus: safari.status, settingsReady: model.canEdit)
+        HostHomeState(extensionStatus: safari.status, settingsState: model.settingsState)
     }
 
     private var statusTint: Color {
         if homeState.isEnabled { return .green }
-        return homeState.isChecking ? .secondary : .orange
+        return homeState.isWarning ? .orange : .secondary
     }
 
     @ViewBuilder private var statusCard: some View {
@@ -249,7 +249,7 @@ struct HostHomeView: View {
                     .accessibilityIdentifier("home-status-detail")
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            if HostSafariState.canCheckState && !homeState.isChecking && homeState != .settingsAttention {
+            if HostSafariState.canCheckState && !homeState.isChecking && !homeState.needsReload {
                 Button { safari.refresh(); model.reload() } label: {
                     Image(systemName: "arrow.clockwise")
                         .frame(minWidth: 44, minHeight: 44)
@@ -264,23 +264,24 @@ struct HostHomeView: View {
 
     /// Opening Safari is only the main action while something there needs attention.
     @ViewBuilder private var statusAction: some View {
-        if homeState == .settingsAttention {
+        if homeState.needsReload {
             Button(HostStrings.text("reload-settings")) { model.reload() }
                 .buttonStyle(HostPrimaryButton())
                 .accessibilityIdentifier("home-reload-settings")
-        } else if homeState.isEnabled || homeState.isChecking {
-            Button(HostStrings.text("check-safari-settings")) { safari.openSettings() }
-                .buttonStyle(HostSecondaryButton())
-                .accessibilityIdentifier("home-safari-settings")
-        } else {
+        } else if homeState.isWarning {
             Button(HostSettingsHelp.buttonTitle) { safari.openSettings() }
                 .buttonStyle(HostPrimaryButton())
+                .accessibilityIdentifier("home-safari-settings")
+        } else {
+            Button(homeState == .safari(.unknown) ? HostSettingsHelp.buttonTitle : HostStrings.text("check-safari-settings")) { safari.openSettings() }
+                .buttonStyle(HostSecondaryButton())
                 .accessibilityIdentifier("home-safari-settings")
         }
     }
 
     private var overview: some View {
-        let policy = model.snapshot?.policy
+        // After a refused save the loaded copy may be outdated, so no value is shown until a reload succeeds.
+        let policy = model.settingsState == .ready ? model.snapshot?.policy : nil
         return Section(HostStrings.text("overview")) {
             overviewRow("overview-default", symbol: "slider.horizontal.3", action: openSiteBehavior,
                         value: policy.map { HostStrings.text("mode-" + $0.effectiveDefaultBehavior.mode) } ?? "—")

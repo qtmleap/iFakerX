@@ -9,6 +9,15 @@ import { hostSourceFiles } from './helpers/native-sources.js';
 
 const host = fileURLToPath(new URL('../release/host/', import.meta.url));
 
+test('shipped Japanese text calls the list 除外サイト and never ホワイトリスト', () => {
+  for (const file of ['release/host/ja.lproj/Localizable.strings', 'release/host/Main.html', 'release/keyboard/host-locales/ja.strings',
+    'experimental/hme/locales/ja.lproj/ExperimentalHme.strings', 'extension/_locales/ja/messages.json']) {
+    const text = fs.readFileSync(path.join(host, '../..', file), 'utf8');
+    assert.doesNotMatch(text, /ホワイトリスト/, file);
+    assert.match(text, /除外サイト/, file);
+  }
+});
+
 test('native English and Japanese resources provide usable application labels', { skip: process.platform !== 'darwin' }, () => {
   for (const language of ['en', 'ja']) {
     assert.ok(fs.existsSync(path.join(host, `${language}.lproj/Localizable.strings`)), `${language} native resources are missing`);

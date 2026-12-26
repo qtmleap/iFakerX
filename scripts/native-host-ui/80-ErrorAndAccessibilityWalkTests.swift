@@ -76,7 +76,7 @@ extension NativeHostFlowTests {
         let defaults = app.buttons["defaults-link"].firstMatch
         XCTAssertTrue(defaults.waitForExistence(timeout: 5))
         defaults.tap()
-        let bar = app.navigationBars["Default settings"]
+        let bar = app.navigationBars["Default behavior"]
         revealAndSet("defaults-password", on: true, under: bar)
         for name in classes { revealAndSet("defaults-\(name)", on: true, under: bar) }
         for name in classes.dropLast() { revealAndSet("defaults-\(name)", on: false, under: bar) }
@@ -97,6 +97,7 @@ extension NativeHostFlowTests {
         let save = app.buttons["site-save"]
         XCTAssertTrue(save.isEnabled, "Only the password classes may block saving below")
         let sheet = app.navigationBars.containing(.button, identifier: "editor-cancel").firstMatch
+        revealAndSet("site-password", on: true, under: sheet)
         for name in classes { revealAndSet("site-\(name)", on: false, under: sheet) }
         let footer = app.staticTexts["site-password-footer"]
         reveal(footer, under: sheet)
@@ -104,6 +105,11 @@ extension NativeHostFlowTests {
         XCTAssertTrue(save.exists)
         XCTAssertFalse(save.isEnabled, "A site without a password class must not be saved")
         capture("site-no-password-class")
+        revealAndSet("site-password", on: false, under: sheet, searchingUp: true)
+        XCTAssertTrue(footer.waitForNonExistence(timeout: 5), "Turning passwords off collapses the policy")
+        XCTAssertTrue(save.isEnabled, "Hidden password classes must not block saving")
+        revealAndSet("site-password", on: true, under: sheet, searchingUp: true)
+        XCTAssertFalse(save.isEnabled)
         revealAndSet("site-symbols", on: true, under: sheet)
         XCTAssertTrue(save.isEnabled)
         app.buttons["editor-cancel"].tap()
@@ -157,7 +163,7 @@ extension NativeHostFlowTests {
         let link = settingsRow("defaults-link")
         reveal(link, under: app.navigationBars[language == "ja" ? "動作設定" : "Site behavior"])
         link.tap()
-        let bar = app.navigationBars[language == "ja" ? "既定の設定" : "Default settings"]
+        let bar = app.navigationBars[language == "ja" ? "既定の動作" : "Default behavior"]
         for control in [app.buttons["defaults-trigger"], app.buttons["defaults-mode"], app.switches["defaults-phone"]] {
             reveal(control.firstMatch, under: bar)
         }

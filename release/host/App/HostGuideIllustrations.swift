@@ -34,7 +34,7 @@ struct GuideAutofillIllustration: View {
         VStack(alignment: .leading, spacing: 0) {
             Label("example.jp/signup", systemImage: "lock.fill")
                 .font(.footnote)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(HostTheme.supportingText)
                 .lineLimit(1)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 14)
@@ -69,7 +69,7 @@ struct GuideAutofillIllustration: View {
 
     private func field(_ key: String, value: String) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(HostStrings.text(key)).font(.footnote).foregroundStyle(.secondary)
+            Text(HostStrings.text(key)).font(.footnote).foregroundStyle(HostTheme.supportingText)
             Text(value).font(.body).lineLimit(1).minimumScaleFactor(0.7)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -89,11 +89,16 @@ struct GuideSafariSetupIllustration: View {
         return HostStrings.text("illustration-path-old")
     }
 
+    /// The path comes first, because VoiceOver users need the place to go and not only the picture. Commas read better than its arrows.
+    private static var spokenDescription: String {
+        settingsPath.replacingOccurrences(of: " › ", with: ", ") + ". " + HostStrings.text("illustration-setup-label")
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             settingsRows
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(HostStrings.text("illustration-setup-label"))
+                .accessibilityLabel(Self.spokenDescription)
                 .accessibilityAddTraits(.isImage)
             if HostSafariState.canCheckState {
                 Divider()
@@ -107,7 +112,7 @@ struct GuideSafariSetupIllustration: View {
         VStack(alignment: .leading, spacing: 0) {
             Text(Self.settingsPath)
                 .font(.footnote)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(HostTheme.supportingText)
                 .padding(.horizontal, 20)
                 .padding(.vertical, 14)
             Divider()
@@ -140,7 +145,7 @@ struct GuideSafariSetupIllustration: View {
                 .foregroundStyle(statusTint)
                 .accessibilityHidden(true)
             Text(status.title)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(HostTheme.supportingText)
                 .accessibilityIdentifier("guide-extension-status")
             Spacer(minLength: 8)
             if status == .disabled || status == .failed {

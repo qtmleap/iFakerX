@@ -10,6 +10,8 @@ enum HostTheme {
     static let accent = adaptive(light: (0.310, 0.275, 0.898), dark: (0.506, 0.549, 0.973))
     /// Fill behind white text, so it stays darker than `accent` in Dark Mode.
     static let buttonFill = adaptive(light: (0.310, 0.275, 0.898), dark: (0.357, 0.322, 0.941))
+    /// Supporting text that must stay readable at small sizes. The system secondary color is below 4.5:1 on light surfaces.
+    static let supportingText = Color.primary.opacity(0.72)
     static let surface = Color(uiColor: .secondarySystemGroupedBackground)
     static let canvas = Color(uiColor: .systemGroupedBackground)
     /// Hairline that keeps the app icon distinct from a dark surface.

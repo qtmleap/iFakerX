@@ -30,6 +30,7 @@ extension NativeHostFlowTests {
                 }
                 XCTAssertTrue(row.waitForExistence(timeout: 10))
                 XCTAssertTrue(app.staticTexts["excluded-footer"].exists)
+                XCTAssertTrue(app.staticTexts["reload-needed"].waitForNonExistence(timeout: 12), "Captures must not include the reminder")
                 capture(prefix + "-03-whitelist")
                 tapTab("tab-settings", fallback: language == "ja" ? "設定" : "Settings")
                 openSettingsDestination("site-behavior-link")

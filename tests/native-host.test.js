@@ -142,13 +142,22 @@ test('guide shares observed Safari state and pins one primary action outside the
   assert.match(guide, /\.tabViewStyle\([^\n]+\)\s*footer\s*\}/);
   assert.equal(guide.split('accessibilityIdentifier("guide-next")').length, 2);
   assert.match(guide, /page\.action\(extensionStatus: safari\.status, canCheckState: HostSafariState\.canCheckState\)/);
-  assert.match(guide, /case \.openSettings: safari\.openSettings\(\)\s*case \.next, \.finish, \.confirmManually: navigation\.advance\(\)/);
+  assert.match(guide, /case \.openSettings, \.viewSteps: safari\.openSettings\(\)\s*case \.next, \.finish, \.confirmManually: navigation\.advance\(\)/);
+  assert.match(guide, /accessibilityIdentifier\("guide-next"\)\s*if !HostSafariState\.canCheckState \{ manualConfirmation \}/, 'the manual confirmation sits below the primary action');
+  const manual = guide.split('private var manualConfirmation: some View')[1].split('private func pageDot(')[0];
+  assert.match(manual, /Button \{ navigation\.finish\(\) \}[\s\S]*?HostStrings\.text\("guide-done"\)/);
+  assert.match(manual, /\.opacity\(offered \? 1 : 0\)\s*\.allowsHitTesting\(offered\)\s*\.accessibilityHidden\(!offered\)/, 'its space is reserved, so the primary action never moves');
+  assert.doesNotMatch(guide, /\.disabled\(/, 'no guide button is ever disabled');
   assert.match(guide, /ScrollView \{[\s\S]*?\.scrollBounceBehavior\(\.basedOnSize\)/, 'large text stays reachable');
   assert.doesNotMatch(guide, /UIDevice|UIScreen|horizontalSizeClass|verticalSizeClass/);
   const illustrations = readHostFile('App/HostGuideIllustrations.swift');
   assert.match(illustrations, /if HostSafariState\.canCheckState \{\s*Divider\(\)\s*statusRow/, 'no status claim where Safari cannot report one');
   assert.match(illustrations, /Text\(status\.title\)[\s\S]*?accessibilityIdentifier\("guide-extension-status"\)/);
   assert.match(illustrations, /accessibilityIdentifier\("guide-check-again"\)/);
+  assert.match(illustrations, /spokenDescription: String \{\s*settingsPath\.replacingOccurrences[^\n]+HostStrings\.text\("illustration-setup-label"\)/, 'VoiceOver hears where to go');
+  assert.match(illustrations, /\.accessibilityLabel\(Self\.spokenDescription\)/);
+  assert.match(readHostFile('App/HostTheme.swift'), /static let supportingText = Color\.primary\.opacity\(0\.72\)/);
+  assert.doesNotMatch(guide + illustrations, /foregroundStyle\(\.secondary\)/, 'guide text keeps a 4.5:1 contrast');
   assert.match(readHostFile('App/HostRootView.swift'), /\.sheet\(isPresented: rootSettingsHelpPresented\)/);
 });
 
@@ -198,6 +207,31 @@ test('automatic filling consent names the site and is passed to the save', () =>
   }
 });
 
+test('the site editor collapses the password policy and never fails on hidden classes', () => {
+  const editor = readHostFile('Settings/NativeSiteBehaviorsView.swift').split('private struct NativeSiteEditor: View')[1];
+  assert.match(editor, /if site\.fillPassword \{\s*NativePasswordPolicySection\(policy: \$passwordPolicy, prefix: "site"\)\s*\}/);
+  assert.match(editor, /\(!site\.fillPassword \|\| passwordPolicy\.hasClass\)/);
+  assert.match(editor, /saved\.passwordPolicy = passwordPolicy\.hasClass \? passwordPolicy : initialPasswordPolicy/);
+});
+
+test('Home and Settings use one name for the default behavior', () => {
+  for (const [language, name] of [['en', 'Default behavior'], ['ja', '既定の動作']]) {
+    assert.equal(value(language, 'overview-default'), name);
+    assert.equal(value(language, 'default-behavior'), name);
+    assert.ok(value(language, 'site-defaults').toLowerCase().includes(name.toLowerCase()), language);
+  }
+});
+
+test('a rejected entry is reported inline in the footer of its field', () => {
+  for (const file of ['Settings/NativeExcludedSitesView.swift', 'Settings/NativeSiteBehaviorsView.swift']) {
+    assert.match(readHostFile(file), /\} footer: \{\s*Text\(HostStrings\.text\("origin-help"\)\)[^\n]*\s*\.modifier\(NativeInputFooter\(model: model\)\)/, file);
+  }
+  const notice = readHostFile('Settings/NativePolicyNotice.swift').split('struct NativePolicyNotice: View')[0];
+  assert.match(notice, /if let code = model\.inputErrorCode \{[\s\S]*?accessibilityIdentifier\("native-input-error"\)/);
+  assert.match(notice, /struct NativeInputFooter: ViewModifier \{[\s\S]*?content\s*NativeInputNotice\(model: model\)/);
+  assert.doesNotMatch(notice, /\.alert\(|Section/, 'a rejected entry adds no dialog or row');
+});
+
 test('discarding an import candidate asks first with a destructive button', () => {
   const notice = readHostFile('Settings/NativePolicyNotice.swift');
   assert.match(notice, /Button\(HostStrings\.text\("discard-import"\), role: \.destructive\) \{ discarding = candidate \}/);
@@ -237,17 +271,28 @@ test('Home is an informative dashboard with one title and no invented values', (
   assert.match(home, /\.accessibilityIdentifier\("home-" \+ key\)/);
   assert.match(home, /policy\.map [^\n]+\?\? "—"/);
   assert.match(home, /count\.map [^\n]+\?\? "—"/, 'unreadable settings are not reported as zero sites');
+  assert.match(home, /NativePolicyNotice\(model: model, showReloadButton: false\)/, 'Home keeps one reload action, in its status card');
+  assert.match(home, /accessibilityIdentifier\("home-reload-settings"\)/);
+  assert.equal((root + settings()).split('showReloadButton: false').length, 2, 'every other screen keeps the reload button beside its error');
+  assert.match(readHostFile('Settings/NativeSettingsModel.swift'), /var canEdit: Bool \{ snapshot != nil && errorCode == nil \}/, 'any store error puts Home into the state that offers reload');
 });
 
 test('Home claims only the observed extension state and asks for attention when settings are unreadable', () => {
   const root = readHostFile('App/HostRootView.swift');
-  assert.match(root, /HostHomeState\(extensionStatus: safari\.status, settingsReady: model\.canEdit\)/);
+  assert.match(root, /HostHomeState\(extensionStatus: safari\.status, settingsState: model\.settingsState\)/);
   assert.match(root, /Text\(homeState\.title\)\.accessibilityIdentifier\("extension-status"\)/);
   assert.match(root, /Text\(homeState\.subtitle\)[\s\S]*?accessibilityIdentifier\("home-status-detail"\)/);
   assert.match(root, /if homeState\.isEnabled \{ return \.green \}/);
   assert.equal(root.split('.green').length, 2, 'only an observed enabled state is green');
   assert.doesNotMatch(root, /safari\.status\.(?:isEnabled|homeTitle|homeSymbol)/);
-  assert.match(root, /homeState == \.settingsAttention \{\s*Button[^\n]+model\.reload\(\)[\s\S]*?HostPrimaryButton[\s\S]*?homeState\.isEnabled \|\| homeState\.isChecking[\s\S]*?HostSecondaryButton[\s\S]*?HostPrimaryButton/);
+  assert.match(root, /homeState\.needsReload \{\s*Button[^\n]+model\.reload\(\)[\s\S]*?HostPrimaryButton[\s\S]*?else if homeState\.isWarning[\s\S]*?HostPrimaryButton[\s\S]*?\} else \{[\s\S]*?HostSecondaryButton/);
+  assert.match(root, /return homeState\.isWarning \? \.orange : \.secondary/, 'a state Safari cannot report is not a warning');
+  assert.match(root, /let policy = model\.settingsState == \.ready \? model\.snapshot\?\.policy : nil/, 'possibly outdated values are hidden until a reload succeeds');
+  for (const language of ['en', 'ja']) {
+    for (const key of ['home-settings-reload', 'home-subtitle-reload', 'error-native-unavailable', 'error-native-busy', 'error-stale-settings']) {
+      assert.doesNotMatch(value(language, key), /stopped|停止/, `${language} ${key} must not claim that filling stopped`);
+    }
+  }
 });
 
 test('the reload reminder is a self-dismissing overlay and store errors stay inline', () => {

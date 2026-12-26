@@ -72,7 +72,15 @@ extension NativeHostFlowTests {
         let status = app.staticTexts["guide-extension-status"]
         guard #available(iOS 26.2, *) else {
             XCTAssertFalse(status.exists, "No state may be claimed where Safari cannot report it")
-            XCTAssertEqual(next.label, japanese ? "設定しました" : "Done")
+            XCTAssertEqual(next.label, japanese ? "設定手順を見る" : "View setup steps")
+            let confirm = app.buttons["guide-confirm-manually"]
+            XCTAssertEqual(confirm.label, japanese ? "設定しました" : "I’ve turned it on")
+            XCTAssertTrue(next.isEnabled && confirm.isEnabled && confirm.isHittable)
+            XCTAssertGreaterThanOrEqual(confirm.frame.minY, next.frame.maxY)
+            next.tap()
+            XCTAssertTrue(app.buttons["settings-help-close"].waitForExistence(timeout: 5), "The primary action shows the setup steps")
+            app.buttons["settings-help-close"].tap()
+            XCTAssertTrue(app.buttons["settings-help-close"].waitForNonExistence(timeout: 5))
             return
         }
         XCTAssertTrue(status.waitForExistence(timeout: 5))
@@ -103,9 +111,11 @@ extension NativeHostFlowTests {
             }, evaluatedWith: app)
             wait(for: [settled], timeout: 15)
             let details = japanese
-                ? ["有効": "サイトの許可も確認", "機能拡張はオフ": "Safari設定でオンにする", "Safariの設定を確認": "機能拡張と許可を確認", "アプリの設定を確認": "入力補助は停止中です"]
+                ? ["有効": "サイトの許可も確認", "機能拡張はオフ": "Safari設定でオンにする", "Safariの設定を確認": "機能拡張と許可を確認", "アプリの設定を確認": "入力補助は停止中です",
+                   "設定の再読み込みが必要です": "最新の状態を反映するため、設定を再読み込みしてください。"]
                 : ["Enabled": "Check website access", "Extension is off": "Turn it on in Safari",
-                   "Check Safari settings": "Check extension and access", "Check app settings": "Filling is stopped"]
+                   "Check Safari settings": "Check extension and access", "Check app settings": "Filling is stopped",
+                   "Reload settings to verify": "Reload to check the current active settings."]
             XCTAssertEqual(app.staticTexts["home-status-detail"].label, details[status.label], status.label)
             capture("home-state-\(language)-portrait")
             if isPad {

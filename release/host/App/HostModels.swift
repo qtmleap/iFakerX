@@ -14,13 +14,14 @@ enum HostTab: String {
 
 /// What the one primary button of a guide page does.
 enum HostGuideAction {
-    case next, finish, openSettings, confirmManually
+    case next, finish, openSettings, viewSteps, confirmManually
 
     var title: String {
         switch self {
         case .next: return HostStrings.text("guide-continue")
         case .finish: return HostStrings.text("get-started")
         case .openSettings: return HostStrings.text("open-safari-settings")
+        case .viewSteps: return HostStrings.text("view-settings-guide")
         case .confirmManually: return HostStrings.text("guide-done")
         }
     }
@@ -29,12 +30,16 @@ enum HostGuideAction {
 enum HostGuideStep: Int, CaseIterable {
     case welcome, setup
 
-    /// Setup never blocks: it opens Safari settings until the extension is seen enabled, or trusts the user where that cannot be observed.
+    /// Setup never blocks. It leads to Safari settings until the extension is seen enabled, and shows the steps where Safari cannot report that.
     func action(extensionStatus: HostExtensionStatus, canCheckState: Bool) -> HostGuideAction {
         guard self == .setup else { return .next }
         if extensionStatus.isEnabled { return .finish }
-        return canCheckState ? .openSettings : .confirmManually
+        guard canCheckState else { return .viewSteps }
+        return extensionStatus == .unknown ? .confirmManually : .openSettings
     }
+
+    /// Where Safari cannot report its state, the user may say that setup is done. This is never the main action.
+    func offersManualConfirmation(canCheckState: Bool) -> Bool { self == .setup && !canCheckState }
 }
 
 enum HostSettingsDestination: String, CaseIterable, Hashable {
@@ -99,17 +104,40 @@ enum HostExtensionStatus {
     }
 }
 
+/// What is known about the stored settings that Safari fills with.
+enum HostSettingsState: Equatable {
+    case ready
+    /// A refused save or a busy store. The stored settings may still be in use, so nothing is claimed about filling.
+    case reloadNeeded
+    /// Reading the store failed or found no usable settings, so filling is stopped.
+    case unavailable
+
+    /// A busy store or a refused import does not show that the stored settings are unusable, even when none are loaded.
+    private static let conflicts: Set<String> = ["native-busy", "stale-settings", "native-already-active", "migration-stale", "migration-missing"]
+
+    init(isLoaded: Bool, errorCode: String?) {
+        if isLoaded { self = errorCode == nil ? .ready : .reloadNeeded }
+        else { self = errorCode.map(Self.conflicts.contains) == true ? .reloadNeeded : .unavailable }
+    }
+}
+
 /// What Home may claim: the observed Safari state, or that the app settings behind it need attention.
 enum HostHomeState: Equatable {
-    case safari(HostExtensionStatus), settingsAttention
+    case safari(HostExtensionStatus), settingsReloadNeeded, settingsAttention
 
-    init(extensionStatus: HostExtensionStatus, settingsReady: Bool) {
-        self = settingsReady || extensionStatus == .checking ? .safari(extensionStatus) : .settingsAttention
+    init(extensionStatus: HostExtensionStatus, settingsState: HostSettingsState) {
+        switch settingsState {
+        case _ where extensionStatus == .checking: self = .safari(.checking)
+        case .ready: self = .safari(extensionStatus)
+        case .reloadNeeded: self = .settingsReloadNeeded
+        case .unavailable: self = .settingsAttention
+        }
     }
 
     var title: String {
         switch self {
         case .safari(let status): return status.homeTitle
+        case .settingsReloadNeeded: return HostStrings.text("home-settings-reload")
         case .settingsAttention: return HostStrings.text("home-settings-attention")
         }
     }
@@ -117,6 +145,7 @@ enum HostHomeState: Equatable {
     var symbol: String {
         switch self {
         case .safari(let status): return status.homeSymbol
+        case .settingsReloadNeeded: return "arrow.clockwise.circle"
         case .settingsAttention: return "exclamationmark.triangle.fill"
         }
     }
@@ -124,12 +153,16 @@ enum HostHomeState: Equatable {
     var subtitle: String {
         switch self {
         case .safari(let status): return status.homeSubtitle
+        case .settingsReloadNeeded: return HostStrings.text("home-subtitle-reload")
         case .settingsAttention: return HostStrings.text("home-subtitle-attention")
         }
     }
 
     var isEnabled: Bool { self == .safari(.enabled) }
     var isChecking: Bool { self == .safari(.checking) }
+    var needsReload: Bool { self == .settingsReloadNeeded || self == .settingsAttention }
+    /// Only an observed problem is a warning. A state Safari cannot report stays neutral.
+    var isWarning: Bool { needsReload || self == .safari(.disabled) || self == .safari(.failed) }
 }
 
 struct HostNavigation {
@@ -158,7 +191,9 @@ struct HostNavigation {
         if completed { step = nil } else { finish() }
     }
 
-    private mutating func finish() {
+    /// Completes the guide from its last action, or when the user says that setup is done.
+    mutating func finish() {
+        guard step != nil else { return }
         completed = true
         step = nil
         tab = settingsPending ? .settings : .home

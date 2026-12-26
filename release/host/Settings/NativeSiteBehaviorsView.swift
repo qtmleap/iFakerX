@@ -127,6 +127,12 @@ private struct NativeSiteEditor: View {
 
     private var hasUnsavedChanges: Bool { site != selection.site || passwordPolicy != initialPasswordPolicy }
 
+    /// The password classes count only while their section is shown.
+    private var canSave: Bool {
+        NativeSettingsModel.selectableTriggers.contains(site.trigger) && (!site.fillPassword || passwordPolicy.hasClass)
+            && !site.origin.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     var body: some View {
         NavigationStack {
             Form {
@@ -165,9 +171,12 @@ private struct NativeSiteEditor: View {
                         Text(HostStrings.text("all-profiles"))
                     }
                 }
-                NativePasswordPolicySection(policy: $passwordPolicy, prefix: "site")
+                if site.fillPassword {
+                    NativePasswordPolicySection(policy: $passwordPolicy, prefix: "site")
+                }
                 NativePolicyNotice(model: model)
             }
+            .animation(.default, value: site.fillPassword)
             .onAppear { model.clearInputError() }
             .navigationTitle(HostStrings.text(selection.originalOrigin == nil ? "add-site-behavior" : "edit-site-behavior"))
             .navigationBarTitleDisplayMode(.inline)
@@ -177,7 +186,7 @@ private struct NativeSiteEditor: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(HostStrings.text("save")) { save() }
-                        .disabled(!NativeSettingsModel.selectableTriggers.contains(site.trigger) || !passwordPolicy.hasClass || site.origin.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .disabled(!canSave)
                         .accessibilityIdentifier("site-save")
                 }
             }
@@ -205,7 +214,8 @@ private struct NativeSiteEditor: View {
     private func save() {
         var saved = site
         saved.origin = NativeOrigin.addingDefaultScheme(site.origin)
-        saved.passwordPolicy = passwordPolicy
+        // An unusable policy can only be left behind in the collapsed section, where it must not fail the save.
+        saved.passwordPolicy = passwordPolicy.hasClass ? passwordPolicy : initialPasswordPolicy
         if model.saveSite(saved, originalOrigin: selection.originalOrigin, expectedRevision: selection.revision, approvedOrigin: approvedOrigin) {
             dismiss()
         } else if model.inputErrorCode == NativeSettingsModel.approvalNeededCode {

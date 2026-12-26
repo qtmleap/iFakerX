@@ -54,6 +54,7 @@
 "home-on" = "Enabled";
 "home-extension-enabled" = "Extension is enabled. Allow website access in Safari settings.";
 "home-settings-attention" = "Check app settings";
+"home-settings-reload" = "Reload settings to verify";
 "home-off" = "Disabled";
 "home-check-settings" = "Check Safari settings";
 "extension-help-footer" = "Allow access to All Websites.";
@@ -117,7 +118,7 @@
 "legacy-settings-found" = "Previous settings are available.";
 "import-legacy-settings" = "Import previous settings";
 "add" = "Add";
-"error-native-unavailable" = "Shared settings are unavailable. Filling is stopped.";
+"error-native-unavailable" = "Shared settings could not be read or saved. Reload settings.";
 "error-native-invalid-settings" = "Invalid settings. Check the URL, duplicates and entry limit.";
 "error-invalid-origin" = "Enter a valid public HTTPS URL.";
 "error-duplicate-origin" = "This site is already in the list.";
@@ -133,7 +134,7 @@
 "error-migration-stale" = "The import proposal changed. Reload and review it again.";
 "error-stale-settings" = "Settings changed while you were editing. Reload and try again.";
 "cleanup-pending" = "Your settings are saved. The unused import proposal could not be removed; retry its removal.";
-"default-behavior" = "Default settings";
+"default-behavior" = "Default behavior";
 "site-overrides" = "Site overrides";
 "defaults-description" = "Applies to sites without their own settings.";
 "defaults-scope" = "Excluded sites never run. Sites with their own settings keep them. Applies to all Safari profiles.";
@@ -144,9 +145,9 @@
 "check-safari-settings" = "Check Safari Settings";
 "guide-continue" = "Continue";
 "guide-later" = "Later";
-"guide-done" = "Done";
+"guide-done" = "I’ve turned it on";
 "guide-setup-title" = "Turn it on in Safari";
-"guide-setup-subtitle" = "Just two settings to turn on.";
+"guide-setup-subtitle" = "Open the Settings app and turn on both switches.";
 "illustration-autofill-label" = "A signup form filled with a dummy name, kana and address";
 "illustration-setup-label" = "Safari settings with iFakerX turned on and All Websites allowed";
 "illustration-name" = "Name";
@@ -161,6 +162,7 @@
 "home-subtitle-disabled" = "Turn it on in Safari";
 "home-subtitle-unknown" = "Check extension and access";
 "home-subtitle-attention" = "Filling is stopped";
+"home-subtitle-reload" = "Reload to check the current active settings.";
 "overview" = "Overview";
 "overview-default" = "Default behavior";
 "setup-guide" = "Setup guide";

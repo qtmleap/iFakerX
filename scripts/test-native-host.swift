@@ -79,12 +79,23 @@ require(warm.step == nil && warm.tab == .settings, "A Settings link closes a rep
 for status in statuses {
     for canCheckState in [true, false] {
         require(HostGuideStep.welcome.action(extensionStatus: status, canCheckState: canCheckState) == .next, "Welcome always continues")
-        let expected: HostGuideAction = status == .enabled ? .finish : canCheckState ? .openSettings : .confirmManually
+        let expected: HostGuideAction = status == .enabled ? .finish : !canCheckState ? .viewSteps : status == .unknown ? .confirmManually : .openSettings
         require(HostGuideStep.setup.action(extensionStatus: status, canCheckState: canCheckState) == expected,
-            "Setup may only claim completion for an observed enabled extension or an explicit manual confirmation")
+            "Setup must lead to the Safari settings or their steps until the extension is seen enabled")
     }
 }
-require(HostGuideAction.openSettings.title == "open-safari-settings" && HostGuideAction.confirmManually.title == "guide-done", "Each action is labeled")
+require(HostGuideStep.setup.offersManualConfirmation(canCheckState: false), "Manual setup can be confirmed where Safari reports nothing")
+require(!HostGuideStep.setup.offersManualConfirmation(canCheckState: true) && !HostGuideStep.welcome.offersManualConfirmation(canCheckState: false),
+    "Manual confirmation is offered nowhere else")
+var confirmed = HostNavigation(completed: false)
+confirmed.selectStep(.setup)
+confirmed.finish()
+require(confirmed.step == nil && confirmed.completed && confirmed.tab == .home, "Confirming setup finishes the guide")
+confirmed.tab = .settings
+confirmed.finish()
+require(confirmed.tab == .settings, "A closed guide cannot finish again")
+require(HostGuideAction.openSettings.title == "open-safari-settings" && HostGuideAction.confirmManually.title == "guide-done"
+    && HostGuideAction.viewSteps.title == "view-settings-guide", "Each action is labeled")
 
 require(HostExtensionStatus.enabled.title == "extension-enabled", "Enabled must not claim site permission")
 require(HostExtensionStatus.disabled.title == "extension-disabled", "Disabled state must remain explicit")
@@ -103,13 +114,29 @@ for (status, title, symbol) in homeStates {
     require(status.isEnabled == (symbol == "checkmark.circle.fill"), "Unknown, failed and checking must not appear enabled")
 }
 for status in statuses {
-    let ready = HostHomeState(extensionStatus: status, settingsReady: true)
+    let ready = HostHomeState(extensionStatus: status, settingsState: .ready)
     require(ready.title == status.homeTitle && ready.symbol == status.homeSymbol && ready.subtitle == status.homeSubtitle
         && ready.isEnabled == status.isEnabled, "Readable settings must show the observed Safari state")
-    let unready = HostHomeState(extensionStatus: status, settingsReady: false)
-    require(!unready.isEnabled && unready.symbol != "checkmark.circle.fill", "Unreadable settings must never appear active")
-    require((unready == .settingsAttention) == (status != .checking), "Unreadable settings need attention once Safari was checked")
+    require(ready.isWarning == (status == .disabled || status == .failed) && !ready.needsReload, "Only an observed problem is a warning")
+    for (state, expected) in [(HostSettingsState.unavailable, HostHomeState.settingsAttention), (.reloadNeeded, .settingsReloadNeeded)] {
+        let unready = HostHomeState(extensionStatus: status, settingsState: state)
+        require(!unready.isEnabled && unready.symbol != "checkmark.circle.fill", "Unusable settings must never appear active")
+        require(unready == (status == .checking ? .safari(.checking) : expected), "Unusable settings are reported once Safari was checked")
+        require(unready.needsReload == (status != .checking) && unready.isWarning == (status != .checking), "Unusable settings ask for a reload")
+    }
 }
+require(HostSettingsState(isLoaded: true, errorCode: nil) == .ready, "Loaded settings are ready")
+for code in ["stale-settings", "native-busy", "native-unavailable", "native-invalid-settings"] {
+    require(HostSettingsState(isLoaded: true, errorCode: code) == .reloadNeeded, "A failed change says nothing about the stored settings: " + code)
+}
+for code in ["native-busy", "stale-settings", "native-already-active", "migration-stale", "migration-missing"] {
+    require(HostSettingsState(isLoaded: false, errorCode: code) == .reloadNeeded, "A conflict does not show that settings are unusable: " + code)
+}
+for code in [nil, "native-unavailable", "native-invalid-settings", "native-settings-absent"] {
+    require(HostSettingsState(isLoaded: false, errorCode: code) == .unavailable, "Unread settings stop filling")
+}
+require(HostHomeState.settingsReloadNeeded.title == "home-settings-reload" && HostHomeState.settingsReloadNeeded.subtitle == "home-subtitle-reload"
+    && HostHomeState.settingsReloadNeeded.symbol != HostHomeState.settingsAttention.symbol, "A needed reload must not say that filling stopped")
 require(HostHomeState.settingsAttention.title == "home-settings-attention" && HostHomeState.settingsAttention.symbol == "exclamationmark.triangle.fill"
     && HostHomeState.settingsAttention.subtitle == "home-subtitle-attention", "The attention state must be distinct")
 require(HostAppearance(rawValue: "bad") == nil, "Invalid appearance must not become a valid setting")
