@@ -41,15 +41,15 @@ function replaceOnce(source: string, anchor: string, replacement: string): strin
   return source.replace(anchor, () => replacement);
 }
 
-// The standard and HME parts are one graph, so they share a single copy of the analyzer. What the HME part takes of it is evaluated at once.
+// The standard and HME parts are one graph, so they share a single copy of the analyzer. It is only evaluated by the first look at a form: a page that is
+// refused, or never asks for one, pays nothing for it. The HME page itself is installed at once, as its port has to connect before the standard one.
 const INLINE = `
 import { installPage } from '../../extension/src/page-controller.ts';
 import { isProfileLocation } from '../../extension/src/location-profile.ts';
-import { signupContext } from '../../extension/src/analyzer-signup.ts';
-import { installHmePage } from './selected-page.ts';
 
 const createHmeController = () => {
-  try { return installHmePage({ document, browserApi: globalThis.browser, inspectRegistration: signupContext }); }
+  try { return require('./selected-page.ts').installHmePage({ document, browserApi: globalThis.browser,
+    inspectRegistration: doc => require('../../extension/src/analyzer-signup.ts').signupContext(doc) }); }
   catch { return { captureRegistration: () => null, notifyStandardFill: () => {}, prepareConfirm: ({ defaultMessage }) => defaultMessage, prepareEmailFill: async () => null, reportEmails: scan => scan }; }
 };
 
@@ -87,6 +87,15 @@ function start() {
 start();
 `;
 
+// The HME page reads the analyzer through the email analyzer alone, so in the page script each function of that loads it by its first call.
+const EMAIL_ANALYZER = '../experimental/hme/email-analyzer.ts', LOADED_EMAIL_ANALYZER = '../experimental/hme/__email-analyzer.ts';
+const EMAIL_FUNCTIONS = ['controlIneligibleReason', 'createEmailSession', 'describe', 'formControls', 'inspectEmailForm', 'sameControls'];
+
+function lazyEmailAnalyzer(repositoryRoot: string): Record<string, string> {
+  return { [EMAIL_ANALYZER]: EMAIL_FUNCTIONS.map(name => `export const ${name} = (...args) => require('./__email-analyzer.ts').${name}(...args);\n`).join(''),
+    [LOADED_EMAIL_ANALYZER]: fsSync.readFileSync(path.join(repositoryRoot, 'experimental/hme/email-analyzer.ts'), 'utf8') };
+}
+
 const BACKGROUND = `
 import { installBackground } from '../../extension/src/background.ts';
 import { PROFILE } from '../../extension/src/location-profile.ts';
@@ -119,7 +128,7 @@ export function buildHmeScripts({ profile = { kind: 'permission-scoped-https' },
   const extensionDir = extensionDirectory(repositoryRoot);
   const inline = '../experimental/hme/__inline.ts', background = '../experimental/hme/__background.ts';
   return {
-    inline: bundle({ entry: inline, files: { [inline]: INLINE, ...PAGE_FEATURES }, format: 'iife', minify: true, profile }, extensionDir),
+    inline: bundle({ entry: inline, files: { [inline]: INLINE, ...PAGE_FEATURES, ...lazyEmailAnalyzer(repositoryRoot) }, format: 'iife', minify: true, profile }, extensionDir),
     background: bundle({ entry: background, files: { [background]: BACKGROUND }, format: 'iife', minify: true, profile, lazyNames: true }, extensionDir),
   };
 }
