@@ -4,8 +4,8 @@ import { existsSync, lstatSync, mkdtempSync, readFileSync, realpathSync, rmSync 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { JSDOM, ResourceLoader, VirtualConsole } from 'jsdom';
-import * as analyzer from '../extension/analyzer.js';
-import { createInlineController } from '../extension/inline-controller.js';
+import * as analyzer from '../extension/src/analyzer.ts';
+import { createInlineController } from '../extension/src/inline-controller.ts';
 import { SCENARIOS, DEFAULT_VALUES } from './fixtures/registration-corpus.js';
 import { buildRegistrationDemo } from '../scripts/build-registration-demo.mjs';
 import { buildNativeRegistrationChecks } from '../scripts/build-native-registration-checks.mjs';

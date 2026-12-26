@@ -6,8 +6,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { normalizeSiteOrigin } from '../release/location-profile.js';
-import { validateSettings } from '../extension/site-settings.js';
+import { normalizeSiteOrigin } from '../release/location-profile.ts';
+import { validateSettings } from '../extension/src/site-settings.ts';
 import { hostSourceFiles, readHostGroup, policyTestSources } from './helpers/native-sources.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));

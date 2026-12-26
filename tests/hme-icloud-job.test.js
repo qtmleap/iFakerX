@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { createHash, webcrypto } from 'node:crypto';
 
-const { icloudJob } = await import('../experimental/hme/icloud-job.js').catch(() => ({}));
+const { icloudJob } = await import('../experimental/hme/icloud-job.ts').catch(() => ({}));
 const operationId = '12345678-1234-4234-8234-123456789abc';
 const documentEpoch = 'document-epoch';
 const salt = 'a'.repeat(64);

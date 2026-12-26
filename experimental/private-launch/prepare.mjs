@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createHash } from 'node:crypto';
 
 const experiment = path.dirname(fileURLToPath(import.meta.url));
@@ -11,7 +11,7 @@ for (const relative of ['', 'release', 'release/host', 'release/host/App', 'scri
   const directory = path.join(root, relative);
   if (await fs.realpath(directory) !== directory) throw new Error('Probe source must not traverse symlinks');
 }
-for (const relative of ['release/config.json', 'release/host/SafariWebExtensionHandler.swift', 'release/options.js',
+for (const relative of ['release/config.json', 'release/host/SafariWebExtensionHandler.swift', 'release/options.js', 'release/options.ts',
   'scripts/release/app-links.mjs', 'scripts/release/artifact-flavor.mjs', 'release/host/App/HostAppLinks.swift', 'release/host/SceneDelegate.swift']) {
   if ((await fs.lstat(path.join(root, relative))).isSymbolicLink()) throw new Error('Probe mutation target must not be a symlink');
 }
@@ -52,8 +52,12 @@ await fs.writeFile(scenePath, replaceOnce(await fs.readFile(scenePath, 'utf8'),
 const optionsPath = path.join(root, 'release/options.js');
 const original = await fs.readFile(optionsPath, 'utf8');
 const launcher = await fs.readFile(path.join(experiment, 'launcher.mjs'), 'utf8');
-const options = launcher + '\n' + replaceOnce(original, '  try { openApp(destination); } catch {}',
-  '  void launchOwnApp({ document, browser, fallback: openApp }).catch(() => {});');
+// The page is generated, and preflight refuses one that differs from its source, so the source is what changes.
+const optionsSourcePath = path.join(root, 'release/options.ts');
+await fs.writeFile(optionsSourcePath, launcher + '\n' + replaceOnce(await fs.readFile(optionsSourcePath, 'utf8'), '  try { openApp(destination); } catch {}',
+  '  void launchOwnApp({ document, browser, fallback: openApp }).catch(() => {});'));
+const { buildReleaseOptionsScript } = await import(pathToFileURL(path.join(root, 'extension/build.ts')).href);
+const options = buildReleaseOptionsScript();
 await fs.writeFile(optionsPath, options);
 const hashesPath = path.join(root, 'scripts/release/app-links.mjs');
 const oldHash = createHash('sha256').update(original).digest('hex');

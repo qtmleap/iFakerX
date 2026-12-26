@@ -6,7 +6,7 @@ import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { hostSourceFiles, repositoryRoot } from './helpers/native-sources.js';
-import { createHmeSelectedClient } from '../experimental/hme/selected-client.js';
+import { createHmeSelectedClient } from '../experimental/hme/selected-client.ts';
 
 const FIRST = 'first.alias@icloud.com', SECOND = 'second.alias@icloud.com';
 

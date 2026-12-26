@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { installPage } from '../extension/page-controller.js';
-import { createInlineController } from '../extension/inline-controller.js';
-import * as analyzer from '../extension/analyzer.js';
-import { generateCandidate, NAME_STYLES } from '../extension/generator.js';
+import { installPage } from '../extension/src/page-controller.ts';
+import { createInlineController } from '../extension/src/inline-controller.ts';
+import * as analyzer from '../extension/src/analyzer.ts';
+import { generateCandidate, NAME_STYLES } from '../extension/src/generator.ts';
 import { origin, defaults, nextTurn, RAW_EVENTS, fixture } from './helpers/excluded-sites-integration.js';
 
 for (const [name, options] of [

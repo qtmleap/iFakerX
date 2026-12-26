@@ -1,8 +1,8 @@
 // Whose data the headers of a table give to each of its cells, and a form whose own controls are called like its properties.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fillScanned, scanDocument } from '../extension/analyzer.js';
-import { belongsToOtherParty } from '../extension/analyzer-ownership.js';
+import { fillScanned, scanDocument } from '../extension/src/analyzer.ts';
+import { belongsToOtherParty } from '../extension/src/analyzer-ownership.ts';
 import { ALIAS, EMAIL, FULL_NAME, HME, REGISTRATION, STANDARD, TITLE, VALUES, form, open, page, runBundle } from './helpers/heading-scope.js';
 
 const NEW = '<input id=password type=password autocomplete=new-password>';

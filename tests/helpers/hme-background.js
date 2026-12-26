@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { webcrypto, createHash } from 'node:crypto';
-import { defaultSettings } from '../../extension/site-settings.js';
+import { defaultSettings } from '../../extension/src/site-settings.ts';
 
 export const SRC = 'https://signup.example.org/register';
 
@@ -60,7 +60,7 @@ export function rig({ enabled = true, claimFails = null, mainFails = null, hold 
 }
 
 export async function install(r) {
-  const { installHmeBackground } = await import('../../experimental/hme/background.js');
+  const { installHmeBackground } = await import('../../experimental/hme/background.ts');
   installHmeBackground({ browserApi: r.browserApi, nativeClient: r.nativeClient, nativeSettings: r.nativeSettings,
     installStandard: api => { api.runtime.onConnect.addListener(port => { r.standard.push(port); port.onMessage.addListener(message => r.coreMessages.push(message)); }); } });
 }

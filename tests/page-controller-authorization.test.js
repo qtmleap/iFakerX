@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
-import * as analyzer from '../extension/analyzer.js';
-import { generateCandidate, NAME_STYLES } from '../extension/generator.js';
-import { generatePhoneCandidate } from '../extension/phone.js';
+import * as analyzer from '../extension/src/analyzer.ts';
+import { generateCandidate, NAME_STYLES } from '../extension/src/generator.ts';
+import { generatePhoneCandidate } from '../extension/src/phone.ts';
 import { PHONE_DATA } from '../extension/phone-data.js';
 import { module, origin, MARKUP, settle, basePolicy, allowed, isAllowedLocation, stubAnalyzer, deferred, messages, features, open, stubSession } from './helpers/page-controller.js';
 

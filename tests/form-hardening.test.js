@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
-import * as analyzer from '../extension/analyzer.js';
-import { buildInlineScript } from '../extension/build.js';
-import { generateFormPassword, matchesPasswordConstraints } from '../extension/password-form.js';
-import { parsePasswordRules } from '../extension/password-rules.js';
+import * as analyzer from '../extension/src/analyzer.ts';
+import { buildInlineScript } from '../extension/build.ts';
+import { generateFormPassword, matchesPasswordConstraints } from '../extension/src/password-form.ts';
+import { parsePasswordRules } from '../extension/src/password-rules.ts';
 import { PHONE_DATA } from '../extension/phone-data.js';
-import { createEmailSession } from '../experimental/hme/email-analyzer.js';
+import { createEmailSession } from '../experimental/hme/email-analyzer.ts';
 import { fixture, loadClock, mountLoadForm, settle } from './helpers/standard-confirm.js';
 import { allowed, basePolicy, features, open, stubSession } from './helpers/page-controller.js';
 
@@ -99,7 +99,9 @@ test('counting fillable fields writes nothing, keeps the pending scan and is bun
   assert.equal(analyzer.countFillable(entries, {}), 0);
   assert.equal(valueOf(document, '#family'), '');
   assert.equal(fillScanned(document, VALUES).ok, true);
-  assert.match(buildInlineScript(), /return Object\.freeze\(\{[^}]*\bfillScanned, countFillable\b/);
+  const script = buildInlineScript();
+  assert.match(script, /(?<![\w$.])countFillable:/);
+  assert.match(script, /\.countFillable\(/);
 });
 
 test('choices inside a wrapping or referenced label do not hide the prefecture', context => {

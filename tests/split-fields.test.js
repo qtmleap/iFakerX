@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
-import { scanDocument, fillScanned } from '../extension/analyzer.js';
+import { scanDocument, fillScanned } from '../extension/src/analyzer.ts';
 
 const PASSWORD = '<input type=password autocomplete=new-password>';
 const VALUES = { family: '山田', birthday: '1990/01/02', postalCode: '1234567', prefecture: '東京都', city: '千代田区', town: '千代田' };

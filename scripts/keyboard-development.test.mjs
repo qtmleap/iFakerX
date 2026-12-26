@@ -6,7 +6,7 @@ import os from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { fingerprint, sha256 } from './release/preflight.mjs';
 import { assembleHostSource } from './release/host-assembly.mjs';
-import { composeHmeHostSource } from '../experimental/hme/build.mjs';
+import { composeHmeHostSource } from '../experimental/hme/build.ts';
 import { validateNativeBundle } from './release/release-bundle.mjs';
 import { validateKeyboardResources, KEYBOARD_PRIVACY_SHA256 } from './release/keyboard-contract.mjs';
 import { runCommand } from './release/release-io.mjs';

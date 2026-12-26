@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
-import { defaultSettings } from '../extension/site-settings.js';
-import { buildHmeScripts } from '../experimental/hme/build.mjs';
+import { defaultSettings } from '../extension/src/site-settings.ts';
+import { buildHmeScripts } from '../experimental/hme/build.ts';
 
 const event = () => {
   const listeners = [];
@@ -16,7 +16,7 @@ const alias = 'fixture.alias@icloud.com';
 const profile = { kind: 'permission-scoped-https' };
 
 async function harness(options = {}) {
-  const { installHmeBackground } = await import('../experimental/hme/selected-background.js');
+  const { installHmeBackground } = await import('../experimental/hme/selected-background.ts');
   const settings = defaultSettings();
   const preferences = { schemaVersion: 1, revision, enabled: true };
   const siteRules = { schemaVersion: 1, revision: siteRulesRevision, excludedOrigins: [] };
@@ -118,7 +118,7 @@ test('an exclusion landing at any read of the fill never discloses the alias', a
 });
 
 test('selected native client rejects forged replies and never calls web APIs', async () => {
-  const { createHmeSelectedClient } = await import('../experimental/hme/selected-client.js');
+  const { createHmeSelectedClient } = await import('../experimental/hme/selected-client.ts');
   let bad = false;
   const client = createHmeSelectedClient({ browserApi: { runtime: { sendNativeMessage: async (application, message) => ({ protocol: 1, requestId: message.requestId, ok: true,
     context: { profileId: 'default' }, selection: { revision: catalogRevision, preferences: { schemaVersion: 1, revision, enabled: true }, siteRules: { schemaVersion: 1, revision: siteRulesRevision, excludedOrigins: [] }, alias: bad ? 'private@privaterelay.appleid.com' : alias } }) } } });
@@ -127,14 +127,16 @@ test('selected native client rejects forged replies and never calls web APIs', a
   await assert.rejects(client.readSelected(), /invalid-reply/);
 });
 
-test('built HME runtime cannot create iCloud tabs or call private Web APIs', () => {
+test('built HME runtime cannot create iCloud tabs or call private Web APIs', async () => {
+  const job = await (await import('node:fs/promises')).readFile(new URL('../experimental/hme/icloud-job.ts', import.meta.url), 'utf8');
+  for (const marker of ['maildomainws', 'reserve-dispatched']) assert.ok(job.includes(marker), `${marker} still marks the private job`);
   const bundles = buildHmeScripts({ profile });
-  for (const script of Object.values(bundles)) assert.doesNotMatch(script, /https:\/\/www\.icloud\.com|maildomainws|startIcloudJob|function icloudJob|approve-create|needs-creation/);
+  for (const script of Object.values(bundles)) assert.doesNotMatch(script, /https:\/\/www\.icloud\.com|maildomainws|startIcloudJob|function icloudJob|approve-create|needs-creation|reserve-dispatched/);
 });
 
 for (const scenario of ['stable', 'dom-change', 'user-email', 'hidden', 'pagehide']) {
 test(`selected page startup and asynchronous guard: ${scenario}`, async () => {
-  const { installHmePage } = await import('../experimental/hme/selected-page.js');
+  const { installHmePage } = await import('../experimental/hme/selected-page.ts');
   const dom = new JSDOM('<form><input type=email><input autocomplete=name></form>', { url: 'https://one.example.org/register', pretendToBeVisual: true });
   const { window } = dom;
   window.HTMLElement.prototype.getClientRects = () => [{ width: 100, height: 20 }];
@@ -178,7 +180,7 @@ test('legacy issuance commands are rejected by the selected-only runtime', async
 });
 
 async function pageFixture({ email = '' } = {}) {
-  const { installHmePage } = await import('../experimental/hme/selected-page.js');
+  const { installHmePage } = await import('../experimental/hme/selected-page.ts');
   const dom = new JSDOM('<form><input type=email><input autocomplete=name></form>', { url: 'https://one.example.org/register', pretendToBeVisual: true });
   const { window } = dom, { document } = window;
   window.HTMLElement.prototype.getClientRects = () => [{ width: 100, height: 20 }];

@@ -1,8 +1,7 @@
 // What keeps a heading about someone else from claiming the fields: a benefit beside it, a choice below it, or being the logo of the site.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { scanDocument } from '../extension/analyzer.js';
-import { shortenConstants } from '../extension/build.js';
+import { scanDocument } from '../extension/src/analyzer.ts';
 import { EMAIL, REGISTRATION, TITLE, UNTITLED, assertPages, form, open, page } from './helpers/heading-scope.js';
 
 const OWN = '<h2>Create an account</h2>';
@@ -55,9 +54,4 @@ test('credentials and names of a child in a registration title are theirs', asyn
   await assertPages(context, 'foreign', [...others, "Create account - Children's hospital credentials"].map(title => fields => page(`<h1>${title}</h1>`, form(fields))));
   for (const title of others) await assertPages(context, 'refused', [fields => page(TITLE, form(fields))], { title, path: '/register' });
   await assertPages(context, 'filled', ["Create account - Children's Hospital", '会員登録（お子様のアカウントが不要）', '新規登録（お子様のログインパスワードは不要）'].map(title => fields => page(`<h1>${title}</h1>`, form(fields))), UNTITLED);
-});
-
-test('a constant that gives a property its name keeps its own', () => {
-  const source = 'const LONG_NAME = 1;\nconst OTHER_NAME = 2;';
-  assert.equal(shortenConstants('const LONG_NAME=1;const OTHER_NAME=2;return {LONG_NAME,value:OTHER_NAME+1};', source, []), 'const LONG_NAME=1;const $1=2;return {LONG_NAME,value:$1+1};');
 });

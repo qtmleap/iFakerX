@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
-import { scanDocument, fillScanned, isAllowedLocation } from '../extension/analyzer.js';
+import { scanDocument, fillScanned, isAllowedLocation } from '../extension/src/analyzer.ts';
 
 const VALUES = {
   family: '山田', given: '太郎', fullName: '山田 太郎',

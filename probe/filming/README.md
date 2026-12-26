@@ -18,6 +18,6 @@ Preview: <http://100.119.207.36:8789/> (Tailscale only). The server exposes only
 node --test tests/filming-site.test.js tests/filming-server.test.js
 ```
 
-The jsdom integration test exercises the actual `extension/analyzer.js`: name, postal code, prefecture, city, town, username, and password. This is not a real Safari extension test.
+The jsdom integration test exercises the actual `extension/src/analyzer.ts`: name, postal code, prefecture, city, town, username, and password. This is not a real Safari extension test.
 
 Responsive browser previews and lossless WebP manifests are in `artifacts/filming-site/`. Recording will use iPhone Simulator. Before recording, serve this page over trusted HTTPS for the permission-scoped release extension and verify genuine Safari confirmation/filling; the HTTP preview alone does not establish that behavior.

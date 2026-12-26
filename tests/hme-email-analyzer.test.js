@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
-import { inspectDocument } from '../extension/analyzer.js';
-import { matchesHtmlPattern } from '../extension/analyzer-values.js';
-import { inspectEmailForm, createEmailSession } from '../experimental/hme/email-analyzer.js';
+import { inspectDocument } from '../extension/src/analyzer.ts';
+import { matchesHtmlPattern } from '../extension/src/analyzer-values.ts';
+import { inspectEmailForm, createEmailSession } from '../experimental/hme/email-analyzer.ts';
 
 const ALIAS = 'sample@icloud.com';
 const ICLOUD_PATTERN = '^[\\w\\-]+(\\.[\\w\\-]+)*@icloud\\.com$';

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { webcrypto, createHash } from 'node:crypto';
-import { defaultSettings } from '../extension/site-settings.js';
+import { defaultSettings } from '../extension/src/site-settings.ts';
 import { ICLOUD, rig, install, connect, settleTo, ready } from './helpers/hme-background.js';
 
 test('source and broker complete once with durable claims before MAIN writes', async () => {

@@ -1,10 +1,10 @@
 // Which headings around a form name it, which only speak against it, and which belong to something beside it.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fillScanned, scanDocument } from '../extension/analyzer.js';
-import { signupContext } from '../extension/analyzer-signup.js';
-import { buildInlineScript, joinLines } from '../extension/build.js';
-import { buildHmeScripts } from '../experimental/hme/build.mjs';
+import { fillScanned, scanDocument } from '../extension/src/analyzer.ts';
+import { signupContext } from '../extension/src/analyzer-signup.ts';
+import { buildInlineScript } from '../extension/build.ts';
+import { buildHmeScripts } from '../experimental/hme/build.ts';
 import { ALIAS, EMAIL, FULL_NAME, HME, PROFILE, STANDARD, UNTOUCHED, VALUES, assertUntouched, detect, fillName, open, refusal, runBundle, withUsername } from './helpers/heading-scope.js';
 
 const REGISTRATION = { title: 'Create account', path: '/register' };
@@ -255,9 +255,12 @@ test('an offer to register beside a contact form is no title of it', async conte
 });
 
 test('the bundle with the anonymous address holds the heading rules once', () => {
-  const { inline } = buildHmeScripts({ profile: PROFILE });
-  for (const text of ['MAIN_LANDMARK=', 'function formHeadings(', 'function hiddenReason(', 'function resolveRole(']) assert.equal(inline.split(text).length, 2, text);
-  assert.ok(Buffer.byteLength(inline) <= 240_000 && Buffer.byteLength(buildInlineScript({ profile: PROFILE })) <= 150_000);
+  const { inline } = buildHmeScripts({ profile: PROFILE }), standard = buildInlineScript({ profile: PROFILE });
+  // One string each of the element, heading, ownership and role modules.
+  for (const text of [':scope > summary', 'vetoApart', '保護者|親権者|両親|家族|配偶者', 'furigana kana']) {
+    for (const script of [standard, inline]) assert.equal(script.split(text).length, 2, text);
+  }
+  assert.ok(Buffer.byteLength(inline) <= 240_000 && Buffer.byteLength(standard) <= 150_000);
 });
 
 const NO_TITLES = ['会員登録がお済みの方', '会員登録のメリット', 'Registration guide', 'Registration terms', 'Sign up now for our newsletter', 'Register for the webinar', 'Register your product', 'Register guardian'];
@@ -321,9 +324,4 @@ test('a scan reads styles in proportion to the controls and compares positions i
   const [few, many] = [10, 40].map(count => countDuringScan(context, `<main><h1>Create an account</h1>${form(own)}${other.repeat(count)}</main>`, window => window.Node.prototype, 'compareDocumentPosition'));
   // jsdom sorts what it selects, which takes slightly more than linear time.
   assert.ok(many <= few * 6, `${few} ${many}`);
-});
-
-test('a line with a comment is never joined to the next', () => {
-  for (const comment of ['foo();//bar', 'foo(); //bar', 'foo(//bar', 'foo // bar,']) for (const next of ['baz();', ')', '}', '&& baz']) assert.equal(joinLines([comment, next]), `${comment}\n${next}`);
-  assert.equal(joinLines(['foo(', 'bar,', 'baz', ');', 'qux()']), 'foo(bar,baz);qux()');
 });

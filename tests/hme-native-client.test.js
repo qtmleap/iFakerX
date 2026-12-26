@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 test('native HME client validates the independent envelope and never retries a timed-out claim', async () => {
-  const { createHmeNativeClient } = await import('../experimental/hme/native-client.js');
+  const { createHmeNativeClient } = await import('../experimental/hme/native-client.ts');
   let calls = 0;
   const profileId = crypto.randomUUID();
   const preferences = { schemaVersion: 1, revision: crypto.randomUUID(), enabled: false };

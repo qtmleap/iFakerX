@@ -12,10 +12,13 @@
     "build:names": "python3 scripts/prepare-name-data.py",
     "update:phones": "python3 scripts/prepare-phone-data.py --refresh",
     "test:phones": "python3 -m unittest discover -s scripts -p 'test_phone_data.py' && python3 scripts/prepare-phone-data.py --check && node --test tests/phone.test.js",
-    "build": "node extension/build.js",
+    "build": "bun extension/build.ts",
+    "typecheck": "bunx tsc --noEmit",
     "serve": "node probe/server.js"
   },
   "devDependencies": {
-    "jsdom": "^26.0.0"
+    "@types/node": "^22.15.0",
+    "jsdom": "^26.0.0",
+    "typescript": "^5.8.3"
   }
 }

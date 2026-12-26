@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
-import { scanDocument, fillScanned } from '../extension/analyzer.js';
-import { generateCandidate } from '../extension/generator.js';
+import { scanDocument, fillScanned } from '../extension/src/analyzer.ts';
+import { generateCandidate } from '../extension/src/generator.ts';
 
 const PASSWORD = '<input type=password autocomplete=new-password>';
 const BIRTHDAY = '<input id=birthday type=tel placeholder="YYYY/MM/DD" minlength=10 maxlength=10>';

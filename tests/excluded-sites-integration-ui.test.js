@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { JSDOM } from 'jsdom';
-import { initializeOptions } from '../extension/options.js';
+import { initializeOptions } from '../extension/src/options.ts';
 import { catalogs } from './fixtures/locales.js';
 import { origin, defaults, nextTurn, fixture } from './helpers/excluded-sites-integration.js';
 

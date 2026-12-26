@@ -1,9 +1,9 @@
 // Badges, bracketed headings and the clauses of a note that ask for a recovery or a change, or only tell of one.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isIdleNote } from '../extension/analyzer-headings.js';
+import { isIdleNote } from '../extension/src/analyzer-headings.ts';
 import { REGISTRATION, TITLE, UNTITLED, assertPages, form, open, page } from './helpers/heading-scope.js';
-import { signupContext } from '../extension/analyzer-signup.js';
+import { signupContext } from '../extension/src/analyzer-signup.ts';
 
 const captioned = text => fields => page(TITLE, form(fields, `<h2>${text}</h2>`));
 const under = text => fields => page('<h2>Register your child</h2>', form(fields, `<h2>${text}</h2>`));

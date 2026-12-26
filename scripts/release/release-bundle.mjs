@@ -21,7 +21,7 @@ export async function validateNativeBundle({ appPath, report, run = runCommand, 
   const extension = path.join(appPath, 'PlugIns', `${config.appName} Extension.appex`);
   const allFiles = await listFiles(appPath);
   const debugFiles = [`${config.appName}.debug.dylib`, `PlugIns/${config.appName} Extension.appex/${config.appName} Extension.debug.dylib`];
-  if (allFiles.some((filename) => /(?:\.debug|__preview)\.dylib$|(?:^|\/)(?:build\.js|package\.json)$/.test(filename) && !(development && debugFiles.includes(filename)))) throw new Error('Debug dylib or tooling found in archive');
+  if (allFiles.some((filename) => /(?:\.debug|__preview)\.dylib$|(?:^|\/)(?:build\.[jt]s|bun-worker\.ts|package\.json|tsconfig\.json)$|\.[cm]?ts$/.test(filename) && !(development && debugFiles.includes(filename)))) throw new Error('Debug dylib or tooling found in archive');
   if (!report.hostResources || JSON.stringify(Object.keys(report.hostResources).sort()) !== JSON.stringify([...HOST_RESOURCE_FILES].sort())) throw new Error('Missing containing app resource hashes');
   for (const [filename, hash] of Object.entries(report.hostResources)) if (sha256(await fs.readFile(path.join(appPath, filename))) !== hash) throw new Error(`Containing app resource mismatch: ${filename}`);
   if (!report.hostLocalizations || JSON.stringify(Object.keys(report.hostLocalizations).sort()) !== JSON.stringify([...localeFiles].sort())) throw new Error('Missing native localization dictionaries');

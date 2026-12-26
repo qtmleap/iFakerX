@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
-import { signupContext } from '../extension/analyzer-signup.js';
-import { createEmailSession } from '../experimental/hme/email-analyzer.js';
-import { createRegistrationAdapter } from '../experimental/hme/registration-adapter.js';
+import { signupContext } from '../extension/src/analyzer-signup.ts';
+import { createEmailSession } from '../experimental/hme/email-analyzer.ts';
+import { createRegistrationAdapter } from '../experimental/hme/registration-adapter.ts';
 
 function fixture() {
   const dom = new JSDOM('<form id=first><input type=email><input autocomplete=name><input type=checkbox></form><form id=second><input value=filled></form>', { url: 'https://signup.example.org/register', pretendToBeVisual: true });

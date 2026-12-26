@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
-import { buildInlineScript } from '../extension/build.js';
-import { installBackground } from '../extension/background.js';
+import { buildInlineScript } from '../extension/build.ts';
+import { installBackground } from '../extension/src/background.ts';
 
 // The page side is the production bundle of the real page-controller and page-session sources; the other end of its port
 // is the real background and site authority, reading a native snapshot that each test can replace.

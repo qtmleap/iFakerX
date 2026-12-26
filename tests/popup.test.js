@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { JSDOM } from 'jsdom';
-import { LABELS, initPopup } from '../extension/popup.js';
+import { LABELS, initPopup } from '../extension/src/popup.ts';
 import { findExperimentMarkers } from '../scripts/release/artifact-flavor.mjs';
 import { catalogs, localeBody } from './fixtures/locales.js';
 import { defaults, fixture, origin } from './helpers/excluded-sites-integration.js';

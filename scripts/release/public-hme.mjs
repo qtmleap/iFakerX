@@ -3,11 +3,11 @@ import path from 'node:path';
 import { assembleHostSource, parseStrings } from './release.mjs';
 import { fingerprint, sha256 } from './preflight.mjs';
 import { HME_LOCALE_FILES, STANDARD_LOCALE_FILES, findForbiddenHmeMarkers } from './artifact-flavor.mjs';
-import { composeHmeHostSource, validateHmeExtension } from '../../experimental/hme/build.mjs';
+import { composeHmeHostSource, validateHmeExtension } from '../../experimental/hme/build.ts';
 import { STANDALONE_APP_SOURCES } from './host-sources.mjs';
 
-const HME_INPUTS = ['build.mjs', 'project.mjs', 'selected-background.js', 'selected-page.js', 'selected-client.js',
-  'authority.js', 'email-analyzer.js', 'registration-adapter.js',
+const HME_INPUTS = ['build.ts', 'project.mjs', 'selected-background.ts', 'selected-page.ts', 'selected-client.ts',
+  'authority.ts', 'email-analyzer.ts', 'registration-adapter.ts', 'protocol.ts', 'types.ts',
   'native/HmeStore.swift', 'native/HmeSiteRules.swift', 'native/HmeBridge.swift', 'native/HmeSetupState.swift',
   'native/HmeSettingsModel.swift', 'native/HmeSiteRulesView.swift', 'native/HmeSettingsView.swift',
   ...HME_LOCALE_FILES.map(filename => 'locales/' + filename)];
@@ -20,8 +20,7 @@ export async function publicSourceFingerprint(repositoryRoot) {
   for (const directory of ['extension', 'release', 'scripts/release']) {
     for (const [filename, hash] of Object.entries(await fingerprint(path.join(root, directory)))) result[directory + '/' + filename] = hash;
   }
-  for (const filename of HME_INPUTS) {
-    const relative = 'experimental/hme/' + filename;
+  for (const relative of ['tsconfig.json', ...HME_INPUTS.map(filename => 'experimental/hme/' + filename)]) {
     const info = await fs.lstat(path.join(root, relative));
     if (!info.isFile() || info.isSymbolicLink()) throw new Error('Invalid public source input');
     result[relative] = sha256(await fs.readFile(path.join(root, relative)));

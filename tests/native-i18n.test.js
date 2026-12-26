@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { JSDOM } from 'jsdom';
 
-const i18n = await import('../extension/i18n.js').catch(() => ({}));
+const i18n = await import('../extension/src/i18n.ts').catch(() => ({}));
 const read = file => fs.readFileSync(new URL('../' + file, import.meta.url), 'utf8');
 const readJson = file => JSON.parse(read(file));
 const exists = file => fs.existsSync(new URL('../' + file, import.meta.url));
@@ -91,7 +91,8 @@ test('applying translations uses textContent and never parses untrusted labels a
   assert.equal(dom.window.document.querySelector('p').textContent, '<b id="x">bold</b>');
   assert.equal(dom.window.document.getElementById('x'), null);
   dom.window.close();
-  for (const file of ['extension/popup.js', 'extension/options.js', 'extension/i18n.js'])
+  // The authored modules, and the generated pages that ship them.
+  for (const file of ['extension/src/popup.ts', 'extension/src/options.ts', 'extension/src/i18n.ts', 'extension/popup.js', 'extension/options.js'])
     assert.doesNotMatch(read(file), /innerHTML|outerHTML|insertAdjacentHTML|document\.write/, file);
 });
 

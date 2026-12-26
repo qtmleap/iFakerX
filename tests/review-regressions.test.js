@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
-import { scanDocument, fillScanned } from '../extension/analyzer.js';
-import { createSiteAuthority } from '../extension/site-permissions.js';
+import { scanDocument, fillScanned } from '../extension/src/analyzer.ts';
+import { createSiteAuthority } from '../extension/src/site-permissions.ts';
 
 test('an incompatible password skips the complete pair without blocking safe name fields', (context) => {
   const page = new JSDOM('<form><input id="family" autocomplete="family-name"><input id="password" type="password" autocomplete="new-password"><input id="confirm" type="password" autocomplete="new-password" maxlength="8"></form>', { url: 'http://localhost:8769/signup' });

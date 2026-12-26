@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { defaultSettings } from '../extension/site-settings.js';
+import { defaultSettings } from '../extension/src/site-settings.ts';
 
 const siteRules = { schemaVersion: 1, revision: crypto.randomUUID(), excludedOrigins: [] };
 
 test('HME authority trusts current browser tabs, native context and fresh policy, not page claims', async () => {
-  const { createHmeAuthority } = await import('../experimental/hme/authority.js');
+  const { createHmeAuthority } = await import('../experimental/hme/authority.ts');
   const profile = { kind: 'permission-scoped-https' };
   const settings = defaultSettings(); settings.scopeConfirmed = true;
   const preferences = { schemaVersion: 1, revision: crypto.randomUUID(), enabled: true };
@@ -38,7 +38,7 @@ test('HME authority trusts current browser tabs, native context and fresh policy
 });
 
 test('HME authority pins an expected native profile independent of the stored context', async () => {
-  const { createHmeAuthority } = await import('../experimental/hme/authority.js');
+  const { createHmeAuthority } = await import('../experimental/hme/authority.ts');
   const settings = defaultSettings();
   const profileId = crypto.randomUUID();
   const url = 'https://signup.example.org/register';
@@ -50,7 +50,7 @@ test('HME authority pins an expected native profile independent of the stored co
 });
 
 test('default profile remains pinned and private or unknown browsing is denied', async () => {
-  const { createHmeAuthority } = await import('../experimental/hme/authority.js');
+  const { createHmeAuthority } = await import('../experimental/hme/authority.ts');
   const settings = defaultSettings();
   const url = 'https://signup.example.org/register';
   let incognito = false;
@@ -69,7 +69,7 @@ test('default profile remains pinned and private or unknown browsing is denied',
 });
 
 test('site exclusions deny only their own origin and unreadable rules deny every site', async () => {
-  const { createHmeAuthority } = await import('../experimental/hme/authority.js');
+  const { createHmeAuthority } = await import('../experimental/hme/authority.ts');
   const settings = defaultSettings();
   const url = 'https://signup.example.org/register', origin = 'https://signup.example.org';
   let rules = siteRules, policyReads = 0;

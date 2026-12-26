@@ -30,7 +30,7 @@ test('filming server exposes only its static assets and refuses submitted data',
   assert.equal((await request('/demo.js')).status, 200);
   assert.equal((await request('/', 'HEAD')).body, '');
   for (const method of ['POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'TRACE']) assert.equal((await request('/', method)).status, 405, method);
-  for (const path of ['/?name=synthetic', '/?name', '/?','/../package.json', '/%2e%2e/package.json', '/extension/analyzer.js', '/missing']) {
+  for (const path of ['/?name=synthetic', '/?name', '/?','/../package.json', '/%2e%2e/package.json', '/extension/src/analyzer.ts', '/missing']) {
     assert.equal((await request(path)).status, 404, path);
   }
 });

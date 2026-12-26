@@ -3,10 +3,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { JSDOM } from 'jsdom';
-import { fillScanned, scanDocument } from '../extension/analyzer.js';
-import { isEmailLabel } from '../extension/analyzer-roles.js';
-import { signupContext } from '../extension/analyzer-signup.js';
-import { buildHmeScripts } from '../experimental/hme/build.mjs';
+import { fillScanned, scanDocument } from '../extension/src/analyzer.ts';
+import { isEmailLabel } from '../extension/src/analyzer-roles.ts';
+import { signupContext } from '../extension/src/analyzer-signup.ts';
+import { buildHmeScripts } from '../experimental/hme/build.ts';
 
 const VALUES = { family: '山田', given: '太郎', username: 'taro-abc123', birthday: '1990/01/02', postalCode: '1234567', prefecture: '東京都', city: '千代田区', town: '千代田', password: 'Zz9!Zz9!Zz9!Zz9!' };
 const PASSWORD = '<input id=password type=password autocomplete=new-password>';

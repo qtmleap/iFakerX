@@ -49,6 +49,9 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
+      - name: Typecheck
+        run: bun run typecheck
+
       - name: Check tag matches the release version
         run: |
           if [ "$GITHUB_REF_TYPE" = "tag" ]; then
@@ -128,6 +131,12 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version: 26.15.1
+
+      # The release scripts bundle the extension with Bun.
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.5.0"
 
       - name: Install fastlane
         run: command -v fastlane >/dev/null || brew install fastlane

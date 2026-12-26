@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const settingsModule = await import('../extension/site-settings.js').catch(() => ({}));
+const settingsModule = await import('../extension/src/site-settings.ts').catch(() => ({}));
 const settingKey = 'ifakerxSitePolicyV3';
 const legacyKey = 'ifakerxSiteSettings';
 const lanProfile = { kind: 'debug-lan', origin: 'http://192.168.1.115:8770' };

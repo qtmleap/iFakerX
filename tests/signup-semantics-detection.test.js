@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { inspectDocument, scanDocument, fillScanned } from '../extension/analyzer.js';
+import { inspectDocument, scanDocument, fillScanned } from '../extension/src/analyzer.ts';
 import { VALUES, IDENTITY, PASSWORD, SIGNUP, withPage, utmeMarkup } from './helpers/signup-semantics.js';
 
 test('observed Qiita scoped email heading supports unannotated password and preserves consent', () => {

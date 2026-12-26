@@ -3,9 +3,9 @@ import test from 'node:test';
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
-import { fillScanned, scanDocument } from '../extension/analyzer.js';
-import { formHeadings, headingRank } from '../extension/analyzer-roles.js';
-import { signupContext } from '../extension/analyzer-signup.js';
+import { fillScanned, scanDocument } from '../extension/src/analyzer.ts';
+import { formHeadings, headingRank } from '../extension/src/analyzer-roles.ts';
+import { signupContext } from '../extension/src/analyzer-signup.ts';
 import { SCENARIOS } from './fixtures/registration-corpus.js';
 import { ALIAS, HME, STANDARD, assertUntouched, runBundle, withUsername } from './helpers/heading-scope.js';
 

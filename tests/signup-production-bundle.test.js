@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
-import { buildInlineScript } from '../extension/build.js';
+import { buildInlineScript } from '../extension/build.ts';
 import { SEMANTIC_SCENARIOS } from './fixtures/registration-semantic-corpus.js';
 import { webcrypto } from 'node:crypto';
 import { PHONE_DATA } from '../extension/phone-data.js';

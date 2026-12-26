@@ -98,6 +98,9 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
+      - name: Typecheck
+        run: bun run typecheck
+
       # The keyboard packaging tests need a Ruby that can load xcodeproj; fastlane ships one.
       - name: Install Ruby tooling
         run: |
@@ -180,6 +183,17 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version: 26.15.1
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.5.0"
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Typecheck
+        run: bun run typecheck
 
       - name: Release preflight
         run: node scripts/release/release.mjs preflight --root "$GITHUB_WORKSPACE"

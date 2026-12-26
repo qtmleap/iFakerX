@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { normalizeSiteOrigin } from '../release/location-profile.js';
+import { normalizeSiteOrigin } from '../release/location-profile.ts';
 
 // The Swift half of this contract is PolicyVectorsTests.swift, which tests/native-policy.test.js runs over the same file.
 const { origins } = JSON.parse(fs.readFileSync(new URL('./fixtures/native-policy-vectors.json', import.meta.url), 'utf8'));

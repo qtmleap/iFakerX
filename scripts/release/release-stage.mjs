@@ -19,8 +19,7 @@ export async function stageRelease({ repositoryRoot, outputDir, configPath } = {
   for (const size of ICON_SIZES) await write(path.join(extensionDir, `icons/icon-${size}.png`), await fs.readFile(path.join(root, `release/assets/extension-icon-${size}.png`)));
   const manifestPath = path.join(extensionDir, 'manifest.json');
   const manifest = JSON.parse(await fs.readFile(path.join(root, 'release/manifest.json'), 'utf8'));
-  await write(path.join(extensionDir, 'location-profile.js'), await fs.readFile(path.join(root, 'release/location-profile.js')));
-  const builder = await import(pathToFileURL(path.join(root, 'extension/build.js')).href);
+  const builder = await import(pathToFileURL(path.join(root, 'extension/build.ts')).href);
   const profile = { kind: 'permission-scoped-https' };
   await write(path.join(extensionDir, 'inline.js'), builder.buildInlineScript({ profile }));
   await write(path.join(extensionDir, 'background-entry.js'), builder.buildBackgroundScript({ profile }));

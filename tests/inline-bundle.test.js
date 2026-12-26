@@ -2,11 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
+import { spawnSync } from 'node:child_process';
 import { JSDOM } from 'jsdom';
-import * as analyzer from '../extension/analyzer.js';
-import * as builder from '../extension/build.js';
-import { buildHmeScripts } from '../experimental/hme/build.mjs';
-import { NAME_POOLS } from '../extension/generator.js';
+import * as analyzer from '../extension/src/analyzer.ts';
+import * as builder from '../extension/build.ts';
+import { buildHmeScripts } from '../experimental/hme/build.ts';
+import { NAME_POOLS } from '../extension/src/generator.ts';
 import { nameReply } from './helpers/name-reply.js';
 
 test('pure inline inspection returns target references without consuming popup scan', () => {
@@ -47,6 +48,22 @@ test('inline bundle is generated in sync, private and idempotent, rejects synthe
     assert.equal(input.value, '');
     assert.equal(dom.window.document.querySelector('ifakerx-suggestion'), null);
   } finally { dom.window.close(); }
+});
+
+test('the other generated scripts are in sync and parse', () => {
+  for (const [filename, build] of [['extension/content.js', builder.buildContentScript], ['extension/background-entry.js', builder.buildBackgroundScript]]) {
+    const script = fs.readFileSync(new URL('../' + filename, import.meta.url), 'utf8');
+    assert.equal(script, build(), filename);
+    assert.doesNotThrow(() => new vm.Script(script), filename);
+  }
+  // The pages load these as modules.
+  for (const [filename, build] of [['extension/popup.js', builder.buildPopupScript], ['extension/options.js', builder.buildOptionsScript], ['release/options.js', builder.buildReleaseOptionsScript]]) {
+    const script = fs.readFileSync(new URL('../' + filename, import.meta.url), 'utf8');
+    assert.equal(script, build(), filename);
+    const parsed = spawnSync(process.execPath, ['--input-type=module', '--check'], { input: script, encoding: 'utf8' });
+    assert.equal(parsed.status, 0, filename + ': ' + parsed.stderr);
+  }
+  assert.doesNotThrow(() => new vm.Script(builder.buildInlineScript()));
 });
 
 test('inline bundle gates unapproved hosts before even reading settings', () => {
@@ -111,7 +128,7 @@ test('page scripts stay small and carry no name pools', () => {
   const production = { kind: 'permission-scoped-https' };
   const tuple = /\["[^"]+",\s*"[ァ-ヶヷ-ヺー]+",\s*"[a-z]+"\]/;
   assert.match(builder.buildBackgroundScript(), tuple, 'the pattern recognizes a pool entry');
-  // The HME script carries its own analyzer copy, so its budget is larger.
+  // The HME script adds the parts of the anonymous address, so its budget is larger.
   for (const [script, limit] of [[builder.buildInlineScript(), 150_000], [fs.readFileSync(new URL('../extension/inline.js', import.meta.url), 'utf8'), 150_000],
     [builder.buildInlineScript({ profile: production }), 150_000], [buildHmeScripts({ profile: production }).inline, 240_000]]) {
     assert.ok(Buffer.byteLength(script) < limit, `${Buffer.byteLength(script)} bytes`);

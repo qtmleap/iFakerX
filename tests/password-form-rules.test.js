@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
-import { generateCandidate } from '../extension/generator.js';
-import { inspectDocument, scanDocument, fillScanned } from '../extension/analyzer.js';
-import { parsePasswordPattern } from '../extension/password-pattern.js';
-import { parsePasswordRules } from '../extension/password-rules.js';
+import { generateCandidate } from '../extension/src/generator.ts';
+import { inspectDocument, scanDocument, fillScanned } from '../extension/src/analyzer.ts';
+import { parsePasswordPattern } from '../extension/src/password-pattern.ts';
+import { parsePasswordRules } from '../extension/src/password-rules.ts';
 
 const policy = { length: 32, digits: true, lowercase: true, uppercase: true, symbols: true };
 

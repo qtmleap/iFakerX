@@ -1,8 +1,8 @@
 // Captions that ask to manage, recover or change an account, however they are marked, and the badges and brackets before a registration title.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isIdleNote, isRegistrationCaption } from '../extension/analyzer-headings.js';
-import { signupContext } from '../extension/analyzer-signup.js';
+import { isIdleNote, isRegistrationCaption } from '../extension/src/analyzer-headings.ts';
+import { signupContext } from '../extension/src/analyzer-signup.ts';
 import { REGISTRATION, TITLE, UNTITLED, assertPages, form, open, page } from './helpers/heading-scope.js';
 
 const captioned = text => fields => page(TITLE, form(fields, `<h2>${text}</h2>`));

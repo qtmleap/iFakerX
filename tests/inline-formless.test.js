@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
-import { installHmePage } from '../experimental/hme/selected-page.js';
+import { installHmePage } from '../experimental/hme/selected-page.ts';
 import { MARKUP, fixture, loadClock, mountLoadForm } from './helpers/standard-confirm.js';
 
 // Startup reads the policy once to initialize and once before the first look at the page.

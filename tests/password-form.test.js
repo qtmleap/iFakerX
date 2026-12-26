@@ -5,8 +5,8 @@ import { pathToFileURL } from 'node:url';
 import { JSDOM } from 'jsdom';
 
 const source = process.env.IFAKERX_TEST_SOURCE || new URL('../', import.meta.url).pathname;
-const analyzer = await import(pathToFileURL(path.join(source, 'extension/analyzer.js')));
-const { generateCandidate } = await import(pathToFileURL(path.join(source, 'extension/generator.js')));
+const analyzer = await import(pathToFileURL(path.join(source, 'extension/src/analyzer.ts')));
+const { generateCandidate } = await import(pathToFileURL(path.join(source, 'extension/src/generator.ts')));
 const defaults = { length: 32, digits: true, lowercase: true, uppercase: true, symbols: true };
 
 function attempt(context, attributes = '', confirmationAttributes = '', passwordPolicy = defaults) {

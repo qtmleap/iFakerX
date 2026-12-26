@@ -1,11 +1,11 @@
 import { JSDOM } from 'jsdom';
-import * as analyzer from '../../extension/analyzer.js';
-import { generateCandidate, NAME_STYLES } from '../../extension/generator.js';
-import { createInlineController } from '../../extension/inline-controller.js';
-import { createPageSession } from '../../extension/page-session.js';
+import * as analyzer from '../../extension/src/analyzer.ts';
+import { generateCandidate, NAME_STYLES } from '../../extension/src/generator.ts';
+import { createInlineController } from '../../extension/src/inline-controller.ts';
+import { createPageSession } from '../../extension/src/page-session.ts';
 import { nameReply } from './name-reply.js';
 
-export const module = await import('../../extension/page-controller.js').catch(() => ({}));
+export const module = await import('../../extension/src/page-controller.ts').catch(() => ({}));
 
 export const origin = 'http://localhost:8769';
 

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
-import { defaultSettings } from '../extension/site-settings.js';
+import { defaultSettings } from '../extension/src/site-settings.ts';
 
 const alias = 'fixture.alias@icloud.com';
 const revision = '11111111-1111-4111-8111-111111111111';
@@ -26,7 +26,7 @@ function gate() {
 }
 
 async function harness() {
-  const { installHmeBackground } = await import('../experimental/hme/selected-background.js');
+  const { installHmeBackground } = await import('../experimental/hme/selected-background.ts');
   const settings = defaultSettings();
   const tabs = new Map([[1, { id: 1, url, active: true, incognito: false }]]);
   const gates = { pinned: null, preferences: null };
@@ -199,7 +199,7 @@ test('an overlapping fill closes the port and discloses nothing', async () => {
 });
 
 test('the real page stops waiting as soon as the background retires its document', { timeout: 5000 }, async () => {
-  const { installHmePage } = await import('../experimental/hme/selected-page.js');
+  const { installHmePage } = await import('../experimental/hme/selected-page.ts');
   const unit = await harness();
   unit.gates.preferences = gate();
   const dom = new JSDOM('<form><input type=email><input autocomplete=name></form>', { url, pretendToBeVisual: true });

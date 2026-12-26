@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 
-export const module = await import('../../extension/site-permissions.js').catch(() => ({}));
+export const module = await import('../../extension/src/site-permissions.ts').catch(() => ({}));
 
 export const KEY = 'ifakerxSitePolicyV3';
 

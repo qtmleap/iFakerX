@@ -1,8 +1,8 @@
 // What the words of a title, a note or a label ask for: a waiver beside another purpose, the account of a child, and a password that exists already.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isIdleNote } from '../extension/analyzer-headings.js';
-import { signupContext } from '../extension/analyzer-signup.js';
+import { isIdleNote } from '../extension/src/analyzer-headings.ts';
+import { signupContext } from '../extension/src/analyzer-signup.ts';
 import { EMAIL, REGISTRATION, TITLE, UNTITLED, assertPages, detect, form, open, page } from './helpers/heading-scope.js';
 
 const titled = text => fields => page(form(fields, `<h1>${text}</h1>`));

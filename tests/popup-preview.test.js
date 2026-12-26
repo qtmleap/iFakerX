@@ -2,9 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { JSDOM } from 'jsdom';
-import { initPopup } from '../extension/popup.js';
+import { initPopup } from '../extension/src/popup.ts';
 import { PHONE_DATA } from '../extension/phone-data.js';
-import { generatePhoneCandidate } from '../extension/phone.js';
+import { generatePhoneCandidate } from '../extension/src/phone.ts';
 import { localeBody } from './fixtures/locales.js';
 import { allowed, basePolicy, features, open } from './helpers/page-controller.js';
 
