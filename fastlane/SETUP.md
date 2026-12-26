@@ -40,4 +40,4 @@ Nodeの検査結果とエラーはfastlane上にも表示します。秘密鍵�
 
 `export` は Xcode の既存署名状態を使います。App Store 用プロファイルがなければ失敗し、証明書の作成・失効、プロファイルの強制再生成、Apple ID での再認証は行いません。gym / build_app / xcodeproj によるプロジェクト操作を避け、Xcode 27 のプロジェクトと `app-store-connect` 書き出し方式を既存パイプラインで扱います。
 
-アーカイブ成功と配布用 IPA の検証成功は別です。IPA の検証成功も Apple の検証・アップロード・TestFlight 公開とは別です。詳細は `docs/testflight-readiness.md` を参照してください。
+アーカイブ成功と配布用 IPA の検証成功は別です。IPA の検証成功も Apple の検証・アップロード・TestFlight 公開とは別です。

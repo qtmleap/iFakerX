@@ -1,6 +1,6 @@
 # iFakerX Safari autofill probe
 
-Safari-permission-scoped HTTPS beta implementation with separate local-only debug profiles. See `docs/poc-design.md` and `docs/poc-plan.md`.
+Safari-permission-scoped HTTPS beta implementation with separate local-only debug profiles.
 Synthetic credentials only; the fixture server is not a real service.
 
 ## Layout
@@ -21,8 +21,6 @@ bun run test:data
 bun run serve        # PORT=8769 by default
 scripts/package-safari.sh   # macOS + Xcode
 ```
-
-Experimental device runners use `IFAKERX_DEVICE_UDID` to select an explicitly connected test device.
 
 ## Behaviour
 Popup (Japanese): generate candidate → scan page → preview destinations and candidate values → optional password/invalid test telephone → explicit fill.
@@ -52,7 +50,7 @@ Use a Tailscale-only static preview for browsing. Native extension checks requir
 The permanent HTTPS demo also accepts `/1` through `/107` in manifest/list order, without redirects. Build it with `node scripts/build-registration-demo.mjs NEW_OUTPUT_DIRECTORY --numbered-navigation` so list and previous/next links use numbered URLs. Existing `/cases/<id>.html` URLs remain available. Omit the flag for a standalone static preview with file-based links. Check its worker locally with `node scripts/deploy-registration-demo.mjs SITE_DIRECTORY NEW_REPORT_DIRECTORY check`. The explicit `deploy` operation updates the two existing managed demo workers using configured Cloudflare credentials, backing up both workers and journaling each upload; inspect that journal instead of replaying an uncertain upload.
 
 ## Limitations
-- jsdom tests do not prove Safari dialog presentation, visibility or password-manager integration. Earlier panel screenshots are historical, not evidence for the standard-confirmation build. See the device matrix and `artifacts/standard-confirm-20261016/progress.md` for current native results.
+- jsdom tests do not prove Safari dialog presentation, visibility or password-manager integration. Earlier panel screenshots are historical, not evidence for the standard-confirmation build. See `artifacts/standard-confirm-20261016/progress.md` for current native results.
 - The product stores site preferences in the local App Group; generated names/passwords and page values are not persisted. Safari controls static bootstrap loading. Excluded/denied pages and unavailable or invalid settings must perform no form analysis, proposal, generation or filling. Guard code may still load. Exclusion removal requires a new page; it does not resume stopped documents or grant Safari access.
 - `popup.js` uses the `browser.*` namespace; bundled resource fetches use only `browser.runtime.getURL`. No CDN or remote address lookup is used.
 - Visibility checks read declared styles: `display`, `visibility`, `hidden`, `opacity: 0`, `content-visibility: hidden`, clipped or off-screen positions and closed `<details>`. Concealed headings, buttons and payment fields still count against a form.
@@ -83,7 +81,7 @@ The first command creates a separate extension copy under ignored `artifacts/` r
 
 For the currently generated Apple projects, build with Xcode scheme `iFakerXProbe (macOS)` or `iFakerXProbe (iOS)`. These old artifacts are historical only. New builds require iOS/iPadOS16.4 or later; iPhone7/iPadAir2 are excluded. The signed LAN variant uses `iFakerXLanProbe (iOS)`. App icons are intentionally absent from this disposable probe; the packager reports icon warnings.
 
-When generating a new LAN profile directory, create a fresh packager project with `--copy-resources`. Rebuilding an existing project may retain its previous profile's resource paths. Verify the built extension resources and all address-shard hashes before installation; the currently verified paths are recorded in the device matrix.
+When generating a new LAN profile directory, create a fresh packager project with `--copy-resources`. Rebuilding an existing project may retain its previous profile's resource paths. Verify the built extension resources and all address-shard hashes before installation.
 
 ## Data sources
 
@@ -112,7 +110,7 @@ Postal preparation downloads the official archive only when the local cache is a
 
 ## Address and registration evidence
 
-`python3 scripts/prepare-postal-data.py` prepares the official Japan Post source (downloading only when the archive is absent). Then `node scripts/bundle-addresses.mjs` creates the bundled 47 plain-JSON prefecture shards. The extension can fill coherent postal/prefecture/city/town fields, never house numbers or billing/shipping. Initial data is bundled and replaced with app updates. See [data strategy](docs/address-data.md) and [device verification matrix](docs/device-verification.md).
+`python3 scripts/prepare-postal-data.py` prepares the official Japan Post source (downloading only when the archive is absent). Then `node scripts/bundle-addresses.mjs` creates the bundled 47 plain-JSON prefecture shards. The extension can fill coherent postal/prefecture/city/town fields, never house numbers or billing/shipping. Initial data is bundled and replaced with app updates. See [data strategy](docs/address-data.md).
 
 The [registration corpus](docs/registration-patterns.md) contains 107 local scenarios. The original 100 field/safety cases remain, with the card-form expectation tightened to refusal; six separately observed semantic reproductions cover additional registration structures, and one more covers a label. MUJI's email-only stage intentionally returns `nothing-to-fill`. These are not live-site compatibility claims.
 
@@ -120,7 +118,7 @@ Node tests cover the extension, fixture, corpus and LAN boundary; Python tests c
 
 ## Beta preparation
 
-See [TestFlight readiness](docs/testflight-readiness.md), `release/config.json` and `scripts/release/` for the permission-scoped HTTPS Release packaging path (version 1.0.0, build 12; minimum iOS/iPadOS16.4). It excludes the LAN debug profile and development tooling and does not upload or invite testers. App Store Connect identity/metadata, final native verification and publisher declarations remain separate gates.
+See `release/config.json` and `scripts/release/` for the permission-scoped HTTPS Release packaging path (version 1.0.0, build 12; minimum iOS/iPadOS16.4). It excludes the LAN debug profile and development tooling and does not upload or invite testers. App Store Connect identity/metadata, final native verification and publisher declarations remain separate gates.
 
 ## Development keyboard
 
@@ -128,4 +126,4 @@ The explicit `debug-hme` keyboard build embeds `jp.qleap.ifakerx.Keyboard` in th
 
 Add iFakerX in Settings → General → Keyboard → Keyboards. Full Access is not required. Tap a value to fill one field: name and coherent address come from the canonical bundled data; email uses the app's selected anonymous address and stops if it is unavailable or changed. Secure fields and apps that prohibit custom keyboards are unsupported. The Safari whitelist cannot be applied to keyboard input because the keyboard does not receive the website's host.
 
-Focused checks: `node --test scripts/keyboard-*.test.mjs` and `python3 -m unittest discover -s scripts -p test_main_keyboard_device.py`. The real-writer Swift contract must run on a Mac; a missing Swift compiler is not a native pass. The physical acceptance runner is under `experimental/keyboard-device-tests`; it retains boolean results, not aliases or screenshots.
+Focused checks: `node --test scripts/keyboard-*.test.mjs`. The real-writer Swift contract must run on a Mac; a missing Swift compiler is not a native pass.

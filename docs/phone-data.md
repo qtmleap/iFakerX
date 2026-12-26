@@ -21,7 +21,7 @@ python3 scripts/prepare-phone-data.py --refresh
 python3 scripts/prepare-phone-data.py --check
 python3 scripts/prepare-phone-data.py --check --allow-expired
 python3 -m unittest discover -s scripts -p 'test_phone_data.py'
-npm test
+bun run test
 ```
 
 `--refresh` は公式HTTPSページとそこから参照する070のExcelを取得し、検証後に原本・ハッシュ・生成モジュールを更新します。別URLへのリダイレクト、古い基準日への巻き戻し、取得失敗はエラーです。原本ペアのreceiptも照合するため、途中で中断された混在データを新しいデータとして再生成できません。失敗時に有効期限を延長しません。
