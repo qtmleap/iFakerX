@@ -65,6 +65,7 @@ async function advance(job, stage, permission) {
   assert.equal(state.ok, true);
   assert.equal(state.busy, true);
   await settle();
+  for (let index = 0; index < 100 && job.read().busy; index += 1) await new Promise(resolve => setTimeout(resolve, 10));
   return job.read();
 }
 async function ready(job) {

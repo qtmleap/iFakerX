@@ -1,11 +1,17 @@
 // What an element is called, and whether anybody sees or can use it.
 export const normalized = (text) => String(text || '').normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
 
-// The name of an element by its label or content, with what the graphics in it are called where they stand.
-const spoken = (node) => node.nodeType === 3 ? node.data : node.getAttribute?.('aria-label') || node.getAttribute?.('alt') || [...node.childNodes].map(spoken).join('');
+// The name of an element by its label or content, with what the graphics in it are called where they stand, apart from the words beside them, and without
+// what is hidden from it. Elements that follow each other are words of their own.
+function spoken(node) {
+  if (node.nodeType === 3) return node.data;
+  const name = node.getAttribute?.('aria-label') || node.getAttribute?.('alt') || (/^(?:svg|br)$/.test(node.localName) && `${node.textContent} `);
+  return name ? ` ${name} ` : [...node.childNodes].filter((child) => child.getAttribute?.('aria-hidden') !== 'true')
+    .map((child) => (child.nodeType === 1 && [1, 8].includes(child.previousSibling?.nodeType) ? ' ' : '') + spoken(child)).join('');
+}
 // What it is called and shows by itself, by its name first and as its bare text last.
 const ownTexts = (el) => [...[el, ...el.querySelectorAll('img, svg, [role="img"]')].flatMap((node) => [spoken(node), node.getAttribute('alt')]), el.localName === 'input' ? el.value : el.textContent];
-export const labelledNodes = (el) => (el.getAttribute('aria-labelledby') || '').split(/\s+/).map((id) => el.ownerDocument.getElementById(id)).filter(Boolean);
+export const labelledNodes = (el) => (el.getAttribute('aria-labelledby')?.match(/\S+/g) ?? []).map((id) => el.ownerDocument.getElementById(id)).filter(Boolean);
 // What the elements named by `aria-labelledby` say, one by one and, when there are several, as the one name they make up, heard or seen.
 export function labelledNames(el, read = ownTexts) {
   const names = labelledNodes(el).map((node) => [read(node)].flat());
