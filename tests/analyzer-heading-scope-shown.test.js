@@ -1,7 +1,9 @@
 // Parts of a title, a button or a label that nobody sees or hears: what they may not speak for, and what they do not speak against.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ALIAS, EMAIL, HME, STANDARD, TITLE, UNTITLED, assertPages, assertUntouched, detect, form, page, runBundle, withUsername } from './helpers/heading-scope.js';
+import { shownTexts, visibleText } from '../extension/analyzer-dom.js';
+import { signupContext } from '../extension/analyzer-signup.js';
+import { ALIAS, EMAIL, HME, STANDARD, TITLE, UNTITLED, assertPages, assertUntouched, detect, form, open, page, runBundle, withUsername } from './helpers/heading-scope.js';
 
 const PLAIN = '<label>Password<input id=password type=password></label>';
 const pressed = button => fields => page(TITLE, `<form>${fields}${button}</form>`);
@@ -59,4 +61,57 @@ test('a password that is not to be one of before is new', context => {
   const own = label => page(TITLE, form(`${EMAIL}<label>${label}<input type=password autocomplete=new-password></label>`));
   for (const label of ['以前使用していないパスワード', '今から設定するパスワード', '今後ご利用になるパスワード', '現在のパスワードとは異なるパスワード', '以前と違うパスワード', 'Please enter your password', 'パスワード（確認）', 'New password (not your current password)'])
     assert.equal(detect(context, own(label), UNTITLED).ok, true, label);
+});
+
+test('a hidden part before what a button, a heading or a label shows hides no veto', async context => {
+  const old = label => fields => page(TITLE, form(`${fields}<label>${label}<input type=password></label>`));
+  await assertPages(context, 'refused', HIDDEN.flatMap(how => [pressed(`<button><span ${how}>Sign up</span>Reset password</button>`), old(`<span ${how}>New</span> Current password`),
+    fields => page(TITLE, form(fields, `<h2><span ${how}>Create an account</span> Reset password</h2>`)), fields => page(TITLE, form(`<fieldset><legend><span ${how}>Sign up</span> Reset password</legend>${fields}</fieldset>`)),
+    fields => page(TITLE, `<span id=l><i ${how}>New</i> Current password</span>`, form(`${fields}<input type=password aria-labelledby=l>`))]));
+  await assertPages(context, 'filled', HIDDEN.flatMap(how => [pressed(`<button><span ${how}>Now</span> Sign up</button>`), old(`<span ${how}>Your</span> New password`)]));
+});
+
+test('a hidden part of what names a button registers nothing', async context => {
+  await assertInferred(context, false, HIDDEN.flatMap(how => [pressed(`<button aria-labelledby=t><span id=t><span ${how}>Sign up</span> Submit</span></button>`),
+    fields => page(TITLE, `<span id=b><span ${how}>Sign up</span> Next</span><form>${fields}<button aria-labelledby=b>Next</button><a href="/login">Log in</a></form>`)]));
+  await assertInferred(context, true, ['<button aria-labelledby=t><span id=t>Sign up</span></button>', '<button aria-labelledby=t><span id=t><b>Sign</b> <i>up</i></span></button>'].map(pressed));
+});
+
+test('a part that is moved, cut or closed away registers nothing', async context => {
+  const away = ['style="visibility:hidden"', 'style="clip-path:inset(50%)"', 'style="position:absolute;clip:rect(0,0,0,0)"', 'style="display:block;height:0;overflow:hidden"', 'inert'];
+  await assertInferred(context, false, [...away.map(how => `<span ${how}><b>Sign up</b></span>`), '<details><summary></summary>Sign up</details>', '<details><summary></summary><b>Sign up</b></details>', '<span style="opacity:0"><b><img alt="Sign up"></b></span>']
+    .map(part => pressed(`<button>${part} Submit</button>`)));
+  // The page of the built scripts lays everything out on the screen.
+  for (const how of ['position:absolute;left:-9999px', 'position:fixed;right:-9999px', 'transform:translateX(-9999px)', 'margin-left:-9999px'])
+    assert.equal(detect(context, pressed(`<button><span style="${how}">Sign up</span> Submit</button>`)(EMAIL + PLAIN), UNTITLED).ok, false, how);
+});
+
+test('the parts of a heading or a button are looked at once each, however deep they stand', context => {
+  const icon = count => `<svg>${'<path d="M0 0"/>'.repeat(count)}</svg>`, spans = count => `${'<span>'.repeat(count)}Sign up${'</span>'.repeat(count)}`, flat = count => '<span>Sign up </span>'.repeat(count);
+  const nest = (markup, depth) => `${'<div>'.repeat(depth)}${markup}${'</div>'.repeat(depth)}`;
+  const looks = (read, markup, depth) => {
+    const { window } = open(context, nest(markup, depth), UNTITLED), { getComputedStyle } = window;
+    let count = 0;
+    window.getComputedStyle = element => { count += 1; return getComputedStyle.call(window, element); };
+    assert.notEqual(read(window.document.querySelector('h1, button')), undefined);
+    return count;
+  };
+  for (const tag of ['h1', 'button']) for (const read of [visibleText, shownTexts]) {
+    const count = (inner, depth = 15) => looks(read, `<${tag}>${inner}</${tag}>`, depth);
+    // Only the graphic is looked at, not its paths.
+    assert.ok(count(`${icon(30)}Sign up`) <= 60, `${count(`${icon(30)}Sign up`)} looks`);
+    assert.equal(count(`${icon(30)}Sign up`), count(`${icon(1)}Sign up`));
+    for (const parts of [spans, flat]) {
+      const step = count(parts(40)) - count(parts(20));
+      assert.ok(step >= 20 && step <= 60, `${step} looks for 20 parts`);
+      assert.equal(count(parts(60)) - count(parts(40)), step);
+      assert.equal(count(parts(40), 30) - count(parts(20), 30), step);
+    }
+    const graphics = '<b><img alt="Sign up"></b>', more = count(graphics.repeat(40)) - count(graphics.repeat(20));
+    assert.equal(count(graphics.repeat(60)) - count(graphics.repeat(40)), more);
+  }
+  const whole = inner => looks(root => signupContext(root.ownerDocument), page(`<h1>${inner}</h1>`, `<form>${EMAIL}${PLAIN}<button>${inner}</button></form>`), 15);
+  const [one, two, three] = [20, 40, 60].map(count => whole(`${icon(30)}${spans(count)}`));
+  assert.equal(three - two, two - one);
+  assert.ok(two < 3000, `${two} looks`);
 });

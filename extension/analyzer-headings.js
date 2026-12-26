@@ -1,4 +1,4 @@
-import { callTexts, hiddenReason, ineligibleReason, isConcealed, isUnseen, labelledNames, labelledNodes, lockReason, normalized, shownTexts, visibleText } from './analyzer-dom.js';
+import { allTexts, callTexts, hiddenReason, ineligibleReason, isConcealed, isUnseen, labelledNames, labelledNodes, lockReason, normalized, shownTexts, visibleText } from './analyzer-dom.js';
 
 export const HEADINGS = 'h1, h2, h3, h4, h5, h6, [role="heading"]';
 export const NAV_FOOTER = 'nav, footer, [role="navigation"], [role="contentinfo"]';
@@ -221,7 +221,7 @@ export function legends(form, page, all) {
     }
   }
   return [...groups].filter((group) => all || group.contains(form) || !hasFields(group, page)).map((group) => group.querySelector(':scope > legend'))
-    .filter((legend) => legend && !ineligibleReason(legend)).flatMap(callTexts);
+    .filter((legend) => legend && !ineligibleReason(legend)).flatMap(allTexts);
 }
 
 // A form that sets a password and submits it as a registration needs none elsewhere.
