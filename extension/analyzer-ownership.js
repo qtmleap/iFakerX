@@ -122,8 +122,8 @@ const titlesOtherParty = (text) => statesOtherOwner(text) || (!isRegistrationCap
 const attributeOfOtherParty = (node) => ['name', 'id'].some((name) =>
   PARTY_ATTRIBUTE.test((node.getAttribute(name) || '').replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase()));
 
-// The labels of a node, with what the elements that name it show and are called.
-export const namesOf = (node, includePlaceholder) => [...labelTexts(node, includePlaceholder), ...labelledNames(node, callTexts), ...labelledNames(node, shownTexts)];
+// The labels of a node, with what these and the elements that name it show and are called.
+export const namesOf = (node, includePlaceholder) => [...labelTexts(node, includePlaceholder), ...[...node.labels ?? []].flatMap(allTexts), ...labelledNames(node, callTexts), ...labelledNames(node, shownTexts)];
 // The names of the groups, regions and dialogs around the form that hold no other. What is around a group with another holds that too.
 const GROUPS = 'fieldset, section, dialog, [role="group"], [role="region"], [role="dialog"], [role="alertdialog"]';
 export function namesAround(form, page) {
@@ -154,8 +154,8 @@ function headingParts(form) {
   const fields = [...form.elements].filter(isDataField);
   // The ranks of the visible benefits in each block beside the form. A heading in no such block shares its own with none.
   const benefits = (heading) => memo(cache, 'benefits', blockBeside(heading, form) ?? heading, () => new Set());
-  for (const heading of headings) if (callTexts(heading).some((text) => BENEFIT.test(captionSubject(joined(text)))) && !isUnseen(heading)) benefits(heading).add(headingRank(heading));
-  const isPanel = (heading) => !form.contains(heading) && callTexts(heading).every(isOffer) && benefits(heading).has(headingRank(heading));
+  for (const heading of headings) if (shownTexts(heading).some((text) => BENEFIT.test(captionSubject(joined(text)))) && !isUnseen(heading)) benefits(heading).add(headingRank(heading));
+  const isPanel = (heading) => !form.contains(heading) && textsOf(heading).every(isOffer) && benefits(heading).has(headingRank(heading));
   const parts = headings.map((heading, index) => {
     const texts = textsOf(heading), owner = texts.some(statesOtherOwner);
     const holds = (node) => takesData(node, cache) || (form.contains(node) && hasFields(node, cache) && (!owner || (texts.some(isAlone) && [...node.querySelectorAll('select, [type=radio]')].some((control) => precedes(heading, control, cache) && !isUnseen(control)))));
@@ -184,14 +184,29 @@ function underForeignHeading(el, scan) {
   return false;
 }
 
+// The headers of a row, with those of rows before it that reach down to it, the terms before a description, or the legend of a group.
+function captionsOf(node, scan) {
+  if (node.localName === 'dd') {
+    const terms = [];
+    for (let at = node.previousElementSibling; at && (at.localName === 'dt' || !terms.length); at = at.previousElementSibling) if (at.localName === 'dt') terms.push(at);
+    return terms;
+  }
+  if (node.localName !== 'tr') return node.querySelectorAll(':scope > legend');
+  const { rows, spans } = memo(scan, 'rows', node.parentNode, () => {
+    const rows = [...node.parentNode.children].filter((row) => row.localName === 'tr');
+    // A span of zero reaches the last row.
+    return { rows, spans: rows.flatMap((row, at) => [...row.querySelectorAll(':scope > th[rowspan]')].map((header) => ({ header, at, end: at + (header.rowSpan || Infinity) }))) };
+  });
+  const index = rows.indexOf(node);
+  return [...node.querySelectorAll(':scope > th'), ...spans.filter(({ at, end }) => at < index && index < end).map(({ header }) => header)];
+}
+
 // True when a control, a group around it or the heading over it asks for the data of a recipient, payer or relative.
 export function belongsToOtherParty(el, scan = new Map()) {
   if (attributeOfOtherParty(el) || namesOf(el).some(namesOtherParty)) return true;
   if (el.form && (attributeOfOtherParty(el.form) || namesOf(el.form, false).some(titlesOtherParty))) return true;
   for (let node = el.parentElement; node && node !== el.form; node = node.parentElement) {
-    const caption = node.localName === 'tr' ? node.querySelector(':scope > th') :
-      node.localName === 'dd' ? node.previousElementSibling : node.querySelector(':scope > legend');
-    if (namesOf(node, false).some(titlesOtherParty) || (caption && memo(scan, 'captions', caption, () => allTexts(caption).some(titlesOtherParty)))) return true;
+    if (namesOf(node, false).some(titlesOtherParty) || [...captionsOf(node, scan)].some((caption) => memo(scan, 'captions', caption, () => allTexts(caption).some(titlesOtherParty)))) return true;
     if (node.localName === 'fieldset' && attributeOfOtherParty(node)) return true;
   }
   return underForeignHeading(el, scan);
