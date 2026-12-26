@@ -3,6 +3,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { fingerprint, validateConfig } from './preflight.mjs';
+import { buildConfigOwners } from './project.mjs';
 import { runCommand, validateNativeBundle } from './release.mjs';
 import { validateArtifactFlavor, hostLocaleFilesFor, hmeCompilationArguments, validateBuildSettingsOutput, validateCompileLog, compileModulesFor } from './artifact-flavor.mjs';
 import { validateKeyboardManifest, validateKeyboardEntitlements, keyboardBundleEntries } from './keyboard-contract.mjs';
@@ -55,17 +56,19 @@ export async function readDevelopmentSigning(filename, config) {
 }
 
 export function patchDevelopmentSigning(source, config, signing) {
+  const configOwners = buildConfigOwners(source);
   let targets = 0;
-  const result = source.replace(/([A-F0-9]{24}) \/\* ([^\n]+) \*\/ = \{\n\t\t\tisa = XCBuildConfiguration;\n\t\t\tbuildSettings = \{([\s\S]*?)\n\t\t\t\};\n\t\t\tname = (Debug|Release);\n\t\t\};/g, (block, identifier, title) => {
-    if (!title.includes('PBXNativeTarget')) return block;
-    const extension = title.includes(`"${config.appName} Extension"`);
+  const result = source.replace(/([A-F0-9]{24}) \/\* ([^\n]+) \*\/ = \{\n\t\t\tisa = XCBuildConfiguration;(?:\n\t\t\tbaseConfigurationReference = [^;]+;)?\n\t\t\tbuildSettings = \{([\s\S]*?)\n\t\t\t\};\n\t\t\tname = (Debug|Release);\n\t\t\};/g, (block, identifier, title) => {
+    const owner = title.includes('PBXNativeTarget') ? title : (configOwners.get(identifier) || title);
+    if (!owner.includes('PBXNativeTarget')) return block;
+    const extension = owner.includes(`"${config.appName} Extension"`);
     const bundleId = `${config.bundleId}${extension ? '.Extension' : ''}`;
-    if (!extension && !title.includes(`"${config.appName}"`)) throw new Error('Unexpected development target');
+    if (!extension && !owner.includes(`"${config.appName}"`)) throw new Error('Unexpected development target');
     if ((block.match(/CODE_SIGN_STYLE = Automatic;/g) || []).length !== 1 || /PROVISIONING_PROFILE|CODE_SIGN_IDENTITY|ENABLE_DEBUG_DYLIB/.test(block)) throw new Error('Unexpected inherited development signing');
     targets += 1;
     return block.replace('CODE_SIGN_STYLE = Automatic;', `CODE_SIGN_STYLE = Manual;\n\t\t\t\tENABLE_DEBUG_DYLIB = NO;\n\t\t\t\tCODE_SIGN_IDENTITY = "${signing.certificateSha1}";\n\t\t\t\tPROVISIONING_PROFILE_SPECIFIER = "${signing.profiles[bundleId]}";`);
   });
-  if (targets !== 4) throw new Error('Unexpected development configuration count');
+  if (targets !== 4) throw new Error(`Unexpected development configuration count (${targets})`);
   return result;
 }
 
