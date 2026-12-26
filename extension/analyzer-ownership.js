@@ -27,9 +27,11 @@ function labelText(node) {
   return copy.textContent;
 }
 
+// The labels of a control. A form has none, but calls its own controls by their names, such as one named `labels`.
+const labelsOf = (el) => el.localName !== 'form' && typeof el.labels?.[Symbol.iterator] === 'function' ? [...el.labels] : [];
+
 export function labelTexts(el, includePlaceholder = true) {
-  const out = [];
-  if (el.labels?.forEach) for (const label of el.labels) out.push(labelText(label));
+  const out = labelsOf(el).map(labelText);
   const aria = el.getAttribute('aria-label');
   if (aria) out.push(aria);
   out.push(...labelledNames(el, labelText));
@@ -123,7 +125,7 @@ const attributeOfOtherParty = (node) => ['name', 'id'].some((name) =>
   PARTY_ATTRIBUTE.test((node.getAttribute(name) || '').replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase()));
 
 // The labels of a node, with what these and the elements that name it show and are called.
-export const namesOf = (node, includePlaceholder) => [...labelTexts(node, includePlaceholder), ...[...node.labels ?? []].flatMap(allTexts), ...labelledNames(node, callTexts), ...labelledNames(node, shownTexts)];
+export const namesOf = (node, includePlaceholder) => [...labelTexts(node, includePlaceholder), ...labelsOf(node).flatMap(allTexts), ...labelledNames(node, callTexts), ...labelledNames(node, shownTexts)];
 // The names of the groups, regions and dialogs around the form that hold no other. What is around a group with another holds that too.
 const GROUPS = 'fieldset, section, dialog, [role="group"], [role="region"], [role="dialog"], [role="alertdialog"]';
 export function namesAround(form, page) {
@@ -184,29 +186,63 @@ function underForeignHeading(el, scan) {
   return false;
 }
 
-// The headers of a row, with those of rows before it that reach down to it, the terms before a description, or the legend of a group.
-function captionsOf(node, scan) {
-  if (node.localName === 'dd') {
-    const terms = [];
-    for (let at = node.previousElementSibling; at && (at.localName === 'dt' || !terms.length); at = at.previousElementSibling) if (at.localName === 'dt') terms.push(at);
-    return terms;
-  }
-  if (node.localName !== 'tr') return node.querySelectorAll(':scope > legend');
-  const { rows, spans } = memo(scan, 'rows', node.parentNode, () => {
-    const rows = [...node.parentNode.children].filter((row) => row.localName === 'tr');
-    // A span of zero reaches the last row.
-    return { rows, spans: rows.flatMap((row, at) => [...row.querySelectorAll(':scope > th[rowspan]')].map((header) => ({ header, at, end: at + (header.rowSpan || Infinity) }))) };
+// Where the cells of a table stand, and its headers that span rows or title a column. No span leaves its group of rows, and one of zero reaches the end of it.
+function readTable(table) {
+  const places = new Map(), headers = [], spans = [], columns = [];
+  let group, taken;
+  [...table?.rows ?? []].forEach((line, row) => {
+    if (line.parentNode !== group) [group, taken] = [line.parentNode, []];
+    let start = 0;
+    for (const cell of line.cells) {
+      while (taken[start] > row) start += 1;
+      const place = { cell, group, row, start, end: start + cell.colSpan, last: row + (cell.rowSpan || Infinity) };
+      if (cell.rowSpan !== 1) for (let column = start; column < place.end; column += 1) taken[column] = place.last;
+      start = place.end;
+      places.set(cell, place);
+      if (cell.localName !== 'th') continue;
+      const scope = cell.getAttribute('scope') || '', head = group.localName === 'thead';
+      headers.push(cell);
+      if (/^col/i.test(scope) || (head && !/^row/i.test(scope))) columns.push({ ...place, head });
+      if (!head && cell.rowSpan !== 1) spans.push(place);
+    }
   });
-  const index = rows.indexOf(node);
-  return [...node.querySelectorAll(':scope > th'), ...spans.filter(({ at, end }) => at < index && index < end).map(({ header }) => header)];
+  return { places, headers, spans, columns: columns.reverse() };
+}
+
+// The last elements of a kind before a node that nothing of another kind divides.
+function lastBefore(node, kind) {
+  const found = [];
+  for (let at = node.previousElementSibling; at && (at.localName === kind || !found.length); at = at.previousElementSibling) if (at.localName === kind) found.push(at);
+  return found;
+}
+
+// The headers of a cell: the nearest before it in its row, those that span rows down to it, and those it names or, without any, those of its columns. Of the headers
+// between the rows only the last ones above it count, as they end what the earlier ones say.
+function headersOf(cell, scan) {
+  const found = lastBefore(cell, 'th').concat(cell.localName === 'th' ? cell : []);
+  const table = cell.closest('table'), { places, headers, spans, columns } = memo(scan, 'tables', table, () => readTable(table)), place = places.get(cell);
+  if (!place) return found;
+  const { group, row, start, end } = place, ids = cell.getAttribute('headers')?.match(/\S+/g) ?? [], named = headers.filter((header) => ids.includes(header.id));
+  let least = 0;
+  return found.concat(spans.filter((span) => span.group === group && span.row <= row && row < span.last && span.start < start).map((span) => span.cell),
+    named.length ? named : columns.filter((column) => {
+      if (column.row >= row || column.start >= end || start >= column.end || (!column.head && column.row < least - 1)) return false;
+      if (!column.head) least = column.row;
+      return true;
+    }).map((column) => column.cell));
+}
+
+// The headers of a cell in a row, the terms before a description, or the legend of a group.
+function captionsOf(node, cell, scan) {
+  return node.localName === 'tr' ? headersOf(cell, scan) : node.localName === 'dd' ? lastBefore(node, 'dt') : node.querySelectorAll(':scope > legend');
 }
 
 // True when a control, a group around it or the heading over it asks for the data of a recipient, payer or relative.
 export function belongsToOtherParty(el, scan = new Map()) {
   if (attributeOfOtherParty(el) || namesOf(el).some(namesOtherParty)) return true;
   if (el.form && (attributeOfOtherParty(el.form) || namesOf(el.form, false).some(titlesOtherParty))) return true;
-  for (let node = el.parentElement; node && node !== el.form; node = node.parentElement) {
-    if (namesOf(node, false).some(titlesOtherParty) || [...captionsOf(node, scan)].some((caption) => memo(scan, 'captions', caption, () => allTexts(caption).some(titlesOtherParty)))) return true;
+  for (let node = el.parentElement, inner = el; node && node !== el.form; inner = node, node = node.parentElement) {
+    if (namesOf(node, false).some(titlesOtherParty) || [...captionsOf(node, inner, scan)].some((caption) => memo(scan, 'captions', caption, () => allTexts(caption).some(titlesOtherParty)))) return true;
     if (node.localName === 'fieldset' && attributeOfOtherParty(node)) return true;
   }
   return underForeignHeading(el, scan);

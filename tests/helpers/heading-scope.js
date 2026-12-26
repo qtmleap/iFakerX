@@ -39,8 +39,8 @@ export function refusal(context, markup, page) {
   return ok ? 'ok' : reason;
 }
 
-// Runs a built content script on the page and reports what it wrote and asked.
-export async function runBundle(context, script, markup, mode, page, fillPassword = false) {
+// Runs a built content script on the page, after `prepare` changed it, and reports what it wrote and asked.
+export async function runBundle(context, script, markup, mode, page, fillPassword = false, prepare = () => {}) {
   const dom = open(context, markup, page, { origin: ORIGIN, runScripts: 'outside-only', pretendToBeVisual: true });
   const { window } = dom;
   const box = { x: 0, y: 0, top: 0, left: 0, right: 120, bottom: 24, width: 120, height: 24 };
@@ -65,6 +65,7 @@ export async function runBundle(context, script, markup, mode, page, fillPasswor
   window.browser = { i18n: { getUILanguage: () => 'en' }, runtime: { id: 'unit', onMessage: event, getURL: name => `safari-web-extension://unit/${name}`, connect } };
   window.confirm = message => { confirmations.push(message); return true; };
   context.after(() => window.dispatchEvent(new window.Event('pagehide')));
+  prepare(window);
   script.runInContext(dom.getInternalVMContext());
   for (let turn = 0; turn < 40; turn++) await new Promise(resolve => setImmediate(resolve));
   return { name: window.document.getElementById('name')?.value ?? '', username: window.document.getElementById('username')?.value ?? '', email: window.document.getElementById('email').value, filled: asked.includes('selected-fill'), confirmations };
