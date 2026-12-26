@@ -73,7 +73,7 @@ export function patchProject(projectText, input) {
   });
   let hostPhases = 0;
   let extensionPhases = 0;
-  output = output.replace(/([A-F0-9]{24}) \/\* Resources \*\/ = \{\n\t\t\tisa = PBXResourcesBuildPhase;\n\t\t\tfiles = \(([\s\S]*?)\n\t\t\t\);\n\t\t\};/g, (block, identifier, files) => {
+  output = output.replace(/([A-F0-9]{24}) \/\* Resources \*\/ = \{\n\t\t\tisa = PBXResourcesBuildPhase;[\s\S]*?\n\t\t\tfiles = \(([\s\S]*?)\n\t\t\t\);[\s\S]*?\n\t\t\};/g, (block, identifier, files) => {
     let reference;
     if (files.includes('/* Main.html in Resources */')) {
       hostPhases += 1;
@@ -84,7 +84,9 @@ export function patchProject(projectText, input) {
     } else throw new Error('Unsupported project resources phase');
     return block.replace('files = (', `files = (\n\t\t\t\t${reference} /* PrivacyInfo.xcprivacy in Resources */,`);
   });
-  if ([hostGroups, extensionGroups, hostPhases, extensionPhases].some((count) => count !== 1)) throw new Error('Unsupported project template privacy resource groups or phases');
+  if ([hostGroups, extensionGroups, hostPhases, extensionPhases].some((count) => count !== 1)) {
+    throw new Error(`Unsupported project template privacy resource groups or phases (hostGroups=${hostGroups}, extensionGroups=${extensionGroups}, hostPhases=${hostPhases}, extensionPhases=${extensionPhases})`);
+  }
   const localeIds = ['FACADE000000000000000005', 'FACADE000000000000000006', 'FACADE000000000000000007', 'FACADE000000000000000008'];
   if (localeIds.some((identifier) => output.includes(identifier)) || output.includes('Localizable.strings')) throw new Error('Unexpected existing localization project entries');
   output = replaceCount(output, /\/\* End PBXBuildFile section \*\//g,
