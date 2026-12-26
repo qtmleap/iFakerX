@@ -20,7 +20,7 @@ const NO_ACCOUNT = new RegExp('^(?:(?:account|member|user) )?(?:sign[ -]?up|regi
   'products?|devices?|appliances?|warrant(?:y|ies)|domains?|vehicles?|purchases?|pets?|interest))\\b');
 // The name of a place for children, whose possessive is nobody's, unless it is that of the user's children or what follows is data about them.
 export const PLACE = "(?<!\\b(?:your|my) )children['’]s (?:hospital|museum|clinic|cent(?:er|re)|theat(?:er|re)|library|place(?! of)|foundation|charity)s?\\b" +
-  '(?! (?:\\w[\\w-]* )?(?:(?:record|number|id|portal id|(?:user)?name|account|profile|detail|phone|contact|e-?mail|date[ -]of[ -]birth|birth ?date|birthday(?! part)|(?:log|sign)[ -]?in|password)s?|(?:address|info)\\w*)\\b)';
+  '(?! (?:\\w[\\w-]* )?(?:(?:record|number|id|portal id|(?:user)?name|account|profile|detail|phone|contact|e-?mail|date[ -]of[ -]birth|birth ?date|birthday(?! part)|(?:log|sign)[ -]?in|password|credential|nickname|dob|pin)s?|(?:address|info)\\w*)\\b)';
 // Titles that do not keep the fields for the registrant: they name whose data they register.
 const REGISTERS_OTHER = new RegExp('^(?:(?:\\w+ )?regist(?:er|ration)\\b[^(\\-–—]*\\b|(?:(?:\\w+ )?sign[ -]?up(?: for)?|create (?:(?:an?|your|my|new|free) )*account for) (?:(?:an?|the|your|my|new|another) )*)' +
   `(?:shipping|billing|delivery|recipient|address|guardian|parent|(?!${PLACE})child(?:ren)?\\b|spouse|emergency)(?! portal)`);
@@ -43,21 +43,26 @@ export const NOTE = /(?!^)(?:[([【]([^)\]】]*)[)\]】]?|※(.*))/g;
 // What is done to login data or an account that exists. An advice not to forget it is no recovery.
 export const JP_CHANGE = '変更|編集|更新|再[設発登作通取]|復旧(?!用)|リセット|忘れ(?!な|ず)|削除|解除|退会';
 export const CHANGE = '(?:reset|chang|updat|edit|recover|forgot|delet)';
-export const CHANGES = new RegExp(`${JP_CHANGE}|(?:アカウント|会員|プロフィール)(?:情報)?の?設定|\\b(?:${CHANGE}|manage\\b)|^(?:(?:your|my) )?(?:(?:account|security) )*(?:settings|preferences|security)[.!]?$`);
+export const CHANGES = new RegExp(`${JP_CHANGE}|(?:アカウント|会員|プロフィール)(?:情報)?の?設定|\\b(?:${CHANGE}|manage (?:(?:your|the|my) )?(?:account|profile|password|settings|login|sign))|^(?:(?:your|my) )?(?:(?:account|security) )*(?:settings|preferences|security)(?:[.!]|$)`);
 // A note that something cannot be changed, or that news are sent, offers no change.
 const NO_CHANGE = /(?:変更|編集|更新)(?:は?不可|.{0,5}(?:でき|出来)ません)|\bcan(?:not| not|['’]t) be (?:changed|edited|updated|modified)\b|\b(?:for|send|get|receive|e-?mail|order|news)(?: (?!password|log|sign)\w+){0,2} updates\b(?! (?:to|of)\b)/g;
 // One about what the data serves, about later or about a change elsewhere asks for nothing, unless it offers a change on this page. Who forgot
 // something is here to recover it.
 const SERVES = /[にで](?:使用|使い|利用|必要)[^のな]*$|定期的に|^used\b/;
 const LATER = /(?:後|あと)(?:から|で)|登録後(?!の[^はがも可]*$)|\blater\b|\bafter (?:sign|regist)/;
-const ELSEWHERE = /いつでも|\balways\b|any ?time|マイページ(?:から|で|に)|(?:合わ?せ|連絡|知らせ)(?:$|[、。]|くだ|下さ|から|へ|フォーム|窓口)|\b(?:in|from|via) (?:(?:your|the|my) )?(?:\w+ )?(?:account|profile|settings|dashboard)\b|\bcontact (?:us|support)\b/;
+const ANYTIME = /いつでも|\balways\b|any ?time/;
+const ELSEWHERE = /マイページ(?:から|で|に)|(?:合わ?せ|連絡|知らせ)(?:$|[、。]|くだ|下さ|から|へ|フォーム|窓口)|\b(?:in|from|via) (?:(?:your|the|my) )?(?:\w+ )?(?:account|profile|settings|dashboard)\b|\bcontact (?:us|support)\b/;
 const NOW = /今すぐ|この(?:ページ|画面|フォーム)|\b(?:now|this (?:page|form|screen))\b/;
 const HERE = /こちら|ここ|下記|以下(?:の|から)|\b(?:here|below)\b/;
 const RECOVERS = /再[設発]|復旧|リセット|忘れ(?!な|ず)|\b(?:reset|recover|forgot)/;
+// A recovery at a later time is an offer for then, and without such words a request.
+const PERMITS = /(?:再[設発]|復旧|リセット).*(?:でき|出来|可能)|\b(?:can|able)\b.*\b(?:reset|recover)/;
 // Where a note goes on to something else. A condition or topic before a comma belongs to what follows.
-const CLAUSE = /[.!?;。]|(?<!は|場合|際|時|後|とき|方)、|,? (?:and )?(?:then|always (?:use|choose|keep)|(?<=and )(?:sign|log)[ -]?in)\b/;
-const DEMANDS = /^ ?(?:please )?(?:change|update|edit|delete) (?:your|the|my|password|account|log|sign)|[のを](?:変更|編集|更新|削除)(?:する|し|して(?:ください|下さい)?)?$/;
-const isIdle = (text) => SERVES.test(text) || (!/忘れ(?!な|ず)|\bforgot/.test(text) && (LATER.test(text) || ELSEWHERE.test(text)));
+const CLAUSE = /[.!?;。]|(?<!は|場合|際|時|後|とき|方)、|(?<!(?:^|[.!?;,] ?)(?:to|if|when)\b[^,.]*), (?=you can|always|later|after)|,? (?:and )?(?:then|always (?:use|choose|keep)|(?<=and )(?:sign|log)[ -]?in)\b/;
+// To change something, by a verb or by a clause that names nothing else, which no advice behind it takes back.
+const DEMANDS = new RegExp('^ ?(?:please )?(?:change|update|edit|delete|manage) (?:your|the|my|password|account|profile|log|sign)|^ ?(?:(?:your|my|account|security|password|profile|log[ -]?in|e-?mail) )+(?:settings|preferences|security|changes?|updates?)$|' +
+  '(?:[のを]|^(?:パスワード|アカウント|会員|プロフィール|ログイン|登録|メールアドレス)(?:情報|内容)?)(?:変更|編集|更新|削除)(?:する|し|して(?:ください|下さい)?)?$|^(?:アカウント|会員|プロフィール)(?:情報)?の?設定$');
+const isIdle = (text) => SERVES.test(text) || (!/忘れ(?!な|ず)|\bforgot/.test(text) && (ELSEWHERE.test(text) || ((LATER.test(text) || ANYTIME.test(text)) && (!RECOVERS.test(text) || PERMITS.test(text)))));
 // No caption is longer than this, and to look for its ends would take long.
 const CAPTION_LENGTH = 512;
 export function isIdleNote(note) {
@@ -124,13 +129,13 @@ export const headingRank = (heading) => Number(/^\s*(\d+)\s*$/.exec(heading.getA
 // It must state an owner. One without words over the data of the form in its section titles that instead, unless it is a link or a registration
 // heading follows, and one that names the form is no logo. A link beside what the heading shows, such as one for help, makes none.
 const PAGE_LINK = 'a[href]:not([href^="#"])';
-export function isBrand(heading, form) {
+export function isBrand(heading, form, cache) {
   if (headingRank(heading) !== 1 || form.contains(heading) || labelledNames(form, (node) => node).includes(heading)) return false;
   const words = hasWords(heading.textContent), links = [...heading.querySelectorAll(PAGE_LINK)], section = heading.closest(SECTION);
-  const shown = (node) => words ? normalized(node.textContent) : node.querySelectorAll('img, svg').length;
-  const isTitledBy = (other) => precedes(heading, other) && opens(other, form, {}) && registers(other) && !ineligibleReason(other) && (other.closest('form') ?? other.closest(SECTION)).contains(form);
-  return !!heading.closest(PAGE_LINK) || links.some((link) => shown(link) === shown(heading)) || (!words && !links.length &&
-    (![...form.elements].some((control) => section?.contains(control) && isField(control) && isData(control)) || headingsIn(section).some(isTitledBy)));
+  const graphics = (node) => node.querySelectorAll('img, svg').length, shown = graphics(heading);
+  const isFullLink = (link) => graphics(link) === shown && (words ? normalized(link.textContent) === normalized(heading.textContent) : shown > 0);
+  return !!heading.closest(PAGE_LINK) || links.some(isFullLink) || (!words && !links.length &&
+    (![...form.elements].some((control) => section?.contains(control) && isDataField(control)) || titlesIn(form, section, cache).some((other) => precedes(heading, other))));
 }
 
 function topHeadings(headings) {
@@ -172,6 +177,7 @@ export const registers = (heading) => isTitle(heading) && registrationText(capti
 export const hasFields = (node, cache) => memo(cache, 'fields', node, () => fieldsIn(node).length > 0);
 // A form that only searches, chooses or switches something, such as a language, or repeats what it knows, takes no data that a heading could be about.
 export const isData = (control) => control.localName !== 'select' && !/^(?:checkbox|radio|range|color)$/.test(control.type) && !lockReason(control) && !isSearch(control);
+export const isDataField = (control) => isField(control) && isData(control);
 export const takesData = (node, cache) => memo(cache, 'data', node, () => fieldsIn(node).some(isData));
 const firstField = (form, cache) => memo(cache, 'first', form, () => fieldsIn(form)[0]);
 // True for a heading before the form, or in it before its first field.
@@ -257,10 +263,10 @@ export const PART_CAPTION = /^(?:(?:your|account|basic|personal|user|member|cont
 
 // That its fields are required or optional, or may be changed later, makes a caption no other.
 // Only for text whose spaces are collapsed, as it looks for the end of each run of them from every space.
-export const NECESSITY = /[(\[【]?\s*(必須|任意|required|optional)\s*[)\]】]?/g;
-export const withoutNecessity = (text) => text.length > CAPTION_LENGTH ? text : text.replace(NECESSITY, '').replace(/^[ *※:]+|[ *※:]+$/g, '');
+export const NECESSITY = /[(\[【]?\s*(?:(?:入力)?(?:必須|任意)(?:項目|事項)?|required|optional|mandatory)\s*[)\]】]?/g;
+export const withoutNecessity = (text) => text.length > CAPTION_LENGTH ? text : text.replace(NECESSITY, '').replace(/^[-–—: *※]+|[-–—: *※]+$/g, '');
 // A note made up of nothing but these words. Any other, such as whose data it is, makes another caption.
-const NECESSITY_NOTE = /^(?=.*(?:必須|任意|required|optional))(?:[ *※:=.,。のがはにを]|全て|すべて|全|入力|必須|任意|項目|事項|欄|印|マーク|です|all|these|the|an?|fields?|items?|information|are|is|marked|with|by|indicates?|denotes?|means|asterisks?|required|optional)+$/;
+const NECESSITY_NOTE = /^(?=.*(?:必須|任意|required|optional|mandatory))(?:[ *※:=.,。のがはにを]|全て|すべて|全|入力|必須|任意|項目|事項|欄|印|マーク|です|となり|になり|ます|all|these|the|an?|fields?|items?|information|are|is|marked|with|by|indicates?|denotes?|means|asterisks?|required|optional|mandatory)+$/;
 export const isPartCaption = (heading) => captionsOf(heading).some((text) => PART_CAPTION.test(captionSubject(withoutNecessity(` ${captionSubject(text)}`
   .replace(NOTE, (note, inner, behind) => NECESSITY_NOTE.test(inner ?? behind) || isIdleNote(inner ?? behind) ? '' : note)))));
 
@@ -281,10 +287,10 @@ export function lastingTitles(headings, form) {
   return lasting;
 }
 
-// A section around the form, or without one the form itself, is titled as a registration by a heading before the fields that no later one replaces.
-const isTitled = (form, own, cache) => memo(cache, 'titled', own || form, () => [...lastingTitles(headingsIn(own || form).filter((heading) =>
+// The headings before the fields that title a section around the form, or without one the form itself, as a registration and that no later one replaces.
+const titlesIn = (form, own, cache) => memo(cache, 'titled', own || form, () => [...lastingTitles(headingsIn(own || form).filter((heading) =>
   (form.contains(heading) || (heading.closest(SECTION).contains(form) && !heading.closest('form'))) && !heading.closest(NAV_FOOTER) && !ineligibleReason(heading) && !isAside(heading, form) &&
-  opens(heading, form, cache) && !(registers(heading) && advertises(heading, form, cache))), form)].some(registers));
+  opens(heading, form, cache) && !(registers(heading) && advertises(heading, form, cache))), form)].filter(registers));
 
 // True for a heading between the section and the form that names something besides a step.
 function isInterrupted(section, form) {
@@ -313,9 +319,9 @@ function isSectionApart(section, form, veto, cache) {
       headingsIn(blockBeside(form, section) || form).some((heading) => !isStepCaption(heading) && visible(heading)) ||
       isInterrupted(section, form);
   }
-  if (isTitled(form, null, cache)) return true;
+  if (titlesIn(form, null, cache).length) return true;
   for (let own = form.closest(SECTION); own && !own.contains(section); own = own.parentElement?.closest(SECTION)) {
-    if (isTitled(form, own, cache)) return true;
+    if (titlesIn(form, own, cache).length) return true;
   }
   return false;
 }
@@ -340,7 +346,7 @@ function readOutline(root, page) {
     if (node.localName !== 'form') { headings.push(node); claims.set(node, [last]); continue; }
     spans.set(node, [start, headings.length]);
     if (ineligibleReason(node) || (node.elements.length && !takesData(node, page) &&
-      ![...node.elements].some((control) => !node.contains(control) && isField(control) && isData(control)))) continue;
+      ![...node.elements].some((control) => !node.contains(control) && isDataField(control)))) continue;
     for (; start < headings.length; start += 1) claims.get(headings[start]).push(node);
     last = node;
   }

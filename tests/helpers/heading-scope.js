@@ -78,3 +78,28 @@ export async function assertUntouched(context, markup, page) {
     assert.deepEqual(await runBundle(context, script, fields, mode, page), UNTOUCHED, `${name} ${mode} ${markup}`);
   }
 }
+
+export const REGISTRATION = { title: 'Create account', path: '/register' };
+export const UNTITLED = { title: 'Acme', path: '/start' };
+export const TITLE = '<h1>Create an account</h1>';
+const NAME = '<input id=name autocomplete=name>';
+const NEW = '<input id=password type=password autocomplete=new-password>';
+export const form = (fields, title = '', attributes = '') => `<form ${attributes}>${title}${fields}<button>Next</button></form>`;
+export const page = (...parts) => `<main>${parts.join('')}</main>`;
+
+// A layout gets the fields of a form and returns the page. Every page is read by the modules and by both built scripts.
+// `foreign` pages are registrations of someone else, `refused` ones none at all, and nothing is written on either.
+export async function assertPages(context, kind, layouts, target = REGISTRATION) {
+  for (const layout of layouts) {
+    const markup = layout(NAME + EMAIL + NEW);
+    if (kind === 'filled') {
+      assert.equal(fillName(context, markup, target), FULL_NAME, layout(''));
+      assert.equal((await runBundle(context, HME, layout(EMAIL), 'auto', target)).email, ALIAS, layout(''));
+      assert.notEqual((await runBundle(context, STANDARD, withUsername(layout(EMAIL)), 'auto', target)).username, '', layout(''));
+    } else {
+      assert.equal(detect(context, markup, target).ok, kind === 'foreign', layout(''));
+      if (kind === 'foreign') assert.equal(refusal(context, markup, target), 'nothing-to-fill', layout(''));
+      await assertUntouched(context, layout(EMAIL), target);
+    }
+  }
+}
