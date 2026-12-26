@@ -1,11 +1,11 @@
 import Foundation
 
 #if canImport(UIKit)
+import Combine
+import SafariServices
+import SwiftUI
 import UIKit
 import WebKit
-import SwiftUI
-import SafariServices
-import Combine
 
 class ViewController: UIViewController {
     @IBOutlet var webView: WKWebView!
@@ -27,7 +27,7 @@ class ViewController: UIViewController {
             host.view.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             host.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             host.view.topAnchor.constraint(equalTo: view.topAnchor),
-            host.view.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+            host.view.bottomAnchor.constraint(equalTo: view.bottomAnchor),
         ])
         host.didMove(toParent: self)
     }
@@ -38,9 +38,9 @@ class ViewController: UIViewController {
 
     private func applyAppearance(_ value: String) {
         switch HostAppearance(rawValue: value) ?? .system {
-        case .system: overrideUserInterfaceStyle = .unspecified
-        case .light: overrideUserInterfaceStyle = .light
-        case .dark: overrideUserInterfaceStyle = .dark
+            case .system: overrideUserInterfaceStyle = .unspecified
+            case .light: overrideUserInterfaceStyle = .light
+            case .dark: overrideUserInterfaceStyle = .dark
         }
     }
 }
@@ -63,9 +63,9 @@ final class HostSafariState: ObservableObject {
         status = .checking
         SFSafariExtensionManager.getStateOfExtension(withIdentifier: "__EXTENSION_BUNDLE_IDENTIFIER__") { [weak self] state, error in
             Task { @MainActor [weak self] in
-                guard let self, self.revision == requestRevision else { return }
-                if error != nil || state == nil { self.status = .failed }
-                else { self.status = state!.isEnabled ? .enabled : .disabled }
+                guard let self, revision == requestRevision else { return }
+                if error != nil || state == nil { status = .failed }
+                else { status = state!.isEnabled ? .enabled : .disabled }
             }
         }
     }

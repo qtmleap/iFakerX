@@ -4,6 +4,7 @@ func require(_ condition: @autoclosure () throws -> Bool, _ message: String) {
     do { if try condition() { return } } catch {}
     FileHandle.standardError.write(Data((message + "\n").utf8)); exit(1)
 }
+
 func rejects(_ expected: String, _ message: String, _ body: () throws -> Void) {
     do { try body() } catch let error as HmeError {
         return require(error.code == expected, message + ": wrong error " + error.code)
@@ -14,7 +15,7 @@ func rejects(_ expected: String, _ message: String, _ body: () throws -> Void) {
 }
 
 let manager = FileManager.default
-// The Node harness owns this directory, so fixtures are removed even after exit(1), a crash or a timeout.
+/// The Node harness owns this directory, so fixtures are removed even after exit(1), a crash or a timeout.
 let fixtureBase = ProcessInfo.processInfo.environment["IFAKERX_TEST_FIXTURE_ROOT"]
     .map { URL(fileURLWithPath: $0, isDirectory: true) } ?? manager.temporaryDirectory
 let container = fixtureBase.appendingPathComponent("ifakerx-container-" + UUID().uuidString)
@@ -22,12 +23,14 @@ try manager.createDirectory(at: container, withIntermediateDirectories: true)
 
 func file(_ name: String) -> URL { container.appendingPathComponent(name) }
 func bytes(_ names: [String]) throws -> [String: Data] {
-    Dictionary(uniqueKeysWithValues: try names.map { ($0, try Data(contentsOf: file($0))) })
+    try Dictionary(uniqueKeysWithValues: names.map { try ($0, Data(contentsOf: file($0))) })
 }
-// Lock files are excluded: reads create them on demand and they never hold data.
+
+/// Lock files are excluded: reads create them on demand and they never hold data.
 func documents(hme: Bool) throws -> [String: Data] {
     try bytes(manager.contentsOfDirectory(atPath: container.path).filter { $0.hasPrefix("hme-") == hme && !$0.hasSuffix(".lock") })
 }
+
 let corrupt = Data("{not json".utf8)
 
 let policyStore = NativePolicyStore(directory: container)
@@ -35,8 +38,8 @@ let hmeStore = NativeHmeStore(directory: container)
 
 let excluded = ["https://blocked.example.org", "https://other.example.org"]
 let json = "{\"version\":3,\"scopeConfirmed\":true,\"excludedOrigins\":[\"\(excluded[0])\",\"\(excluded[1])\"],\"siteOverrides\":[]}"
-let policy = try policyStore.savePolicy(try JSONDecoder().decode(NativePolicy.self, from: Data(json.utf8)), expectedRevision: nil)
-_ = try hmeStore.setEnabled(true, expectedRevision: try hmeStore.readPreferences().revision)
+let policy = try policyStore.savePolicy(JSONDecoder().decode(NativePolicy.self, from: Data(json.utf8)), expectedRevision: nil)
+_ = try hmeStore.setEnabled(true, expectedRevision: hmeStore.readPreferences().revision)
 _ = try hmeStore.addAndSelect("kept@icloud.com")
 let operation = try hmeStore.begin(origin: "https://signup.example.org", sourceProfile: "default")
 let preferences = try hmeStore.readPreferences()
@@ -56,6 +59,7 @@ func requireHmeIntact(_ label: String) throws {
     require(try hmeStore.readOperation(operationId: operation.id, sourceProfile: "default") == operation, label + ": journal changed")
     require(try documents(hme: true) == hmeDocuments, label + ": HME bytes changed")
 }
+
 func requirePolicyIntact(_ label: String) throws {
     require(try policyStore.readSnapshot() == policy, label + ": policy changed")
     require(try policyStore.readRuntimeSnapshot() == policy, label + ": runtime policy changed")
@@ -91,6 +95,6 @@ for damaged in [false, true] {
     try requireHmeIntact(label)
 }
 
-require(!(try manager.contentsOfDirectory(atPath: container.path)).contains { $0.hasPrefix(".hme-") || $0.hasPrefix(".tmp-") }, "Temporary files remain")
+require(try !(manager.contentsOfDirectory(atPath: container.path)).contains { $0.hasPrefix(".hme-") || $0.hasPrefix(".tmp-") }, "Temporary files remain")
 try manager.removeItem(at: container)
 print("Native container isolation checks passed")

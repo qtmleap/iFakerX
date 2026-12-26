@@ -1,5 +1,5 @@
-import Foundation
 import CryptoKit
+import Foundation
 
 func runAdoption() {
     do {
@@ -28,14 +28,14 @@ func runAdoption() {
         check(override?["trigger"] as? String == "load" && override?["nameStyle"] as? String == "female" && override?["origin"] as? String == "https://shop.example.org", "other fields preserved")
         let receipt = jsonObject(adopted)["migrationReceipt"] as? [String: Any]
         check(receipt?["kind"] as? String == "imported" && receipt?["candidateId"] as? String == candidate.candidateId &&
-              receipt?["sourceProfile"] as? String == profileA && receipt?["hash"] as? String == candidate.hash && receipt?.count == 4, "imported receipt exact: \(String(describing: receipt))")
+            receipt?["sourceProfile"] as? String == profileA && receipt?["hash"] as? String == candidate.hash && receipt?.count == 4, "imported receipt exact: \(String(describing: receipt))")
         check(sortedData(jsonObject(try! store.readSnapshot())) == sortedData(jsonObject(adopted)), "adopted state persisted exactly")
         check(adopted.revision != "" && isUUID(adopted.revision), "adoption revision")
 
         // later saves keep imported receipt; scope only via explicit app save
         let saved = try! store.savePolicy(pol(scope: true, excluded: ["https://legacy.example.org"]), expectedRevision: adopted.revision)
         check((jsonObject(saved)["migrationReceipt"] as? [String: Any])?["kind"] as? String == "imported" &&
-              (jsonObject(saved)["migrationReceipt"] as? [String: Any])?["hash"] as? String == candidate.hash, "ordinary save preserves imported receipt")
+            (jsonObject(saved)["migrationReceipt"] as? [String: Any])?["hash"] as? String == candidate.hash, "ordinary save preserves imported receipt")
         check(outcome { try store.stageImport(legacyPolicy, sourceProfile: profileA) } == "native-already-active", "activated store rejects import")
         check(["migration-missing", "native-already-active"].contains(adopt(nil, nil, nil, saved.revision)), "no re-adoption after delete")
 

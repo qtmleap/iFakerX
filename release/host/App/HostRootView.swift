@@ -128,12 +128,12 @@ struct HostRootView: View {
 
     @ViewBuilder private var settingsDetail: some View {
         switch settingsDestination {
-        case .siteBehavior:
-            NativeSiteBehaviorsView(model: model)
-        case .about:
-            HostAboutView()
-        case nil:
-            Text(HostStrings.text("settings")).foregroundStyle(.secondary)
+            case .siteBehavior:
+                NativeSiteBehaviorsView(model: model)
+            case .about:
+                HostAboutView()
+            case nil:
+                Text(HostStrings.text("settings")).foregroundStyle(.secondary)
         }
     }
 

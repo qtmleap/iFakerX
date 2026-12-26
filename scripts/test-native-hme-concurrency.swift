@@ -4,6 +4,7 @@ func require(_ condition: @autoclosure () throws -> Bool, _ message: String) {
     do { if try condition() { return } } catch {}
     FileHandle.standardError.write(Data((message + "\n").utf8)); exit(1)
 }
+
 func rejects(_ expected: String, _ message: String, _ body: () throws -> Void) {
     do { try body(); require(false, message + ": expected " + expected) }
     catch let error as HmeError { require(error.code == expected, message + ": wrong error " + error.code) }
@@ -17,6 +18,7 @@ final class HeldLock {
         descriptor = open(directory.appendingPathComponent("hme-" + name + ".lock").path, O_RDWR | O_CLOEXEC)
         require(descriptor >= 0 && flock(descriptor, LOCK_EX | LOCK_NB) == 0, "Test must acquire the " + name + " lock")
     }
+
     func release() {
         guard descriptor >= 0 else { return }
         close(descriptor); descriptor = -1
@@ -32,7 +34,7 @@ final class WaitProbe {
 }
 
 let retries = 3
-// The Node harness owns this directory, so fixtures are removed even after exit(1), a crash or a timeout.
+/// The Node harness owns this directory, so fixtures are removed even after exit(1), a crash or a timeout.
 let fixtureBase = ProcessInfo.processInfo.environment["IFAKERX_TEST_FIXTURE_ROOT"]
     .map { URL(fileURLWithPath: $0, isDirectory: true) } ?? FileManager.default.temporaryDirectory
 let root = fixtureBase.appendingPathComponent(UUID().uuidString)
@@ -45,7 +47,7 @@ func makeDirectory(_ name: String) throws -> URL {
 
 let directory = try makeDirectory("contention")
 let seed = NativeHmeStore(directory: directory)
-_ = try seed.setEnabled(true, expectedRevision: try seed.readPreferences().revision)
+_ = try seed.setEnabled(true, expectedRevision: seed.readPreferences().revision)
 let seeded = try seed.addAndSelect("held@icloud.com")
 let probe = WaitProbe()
 let store = NativeHmeStore(directory: directory, waitForLock: probe.wait)
@@ -53,7 +55,7 @@ let store = NativeHmeStore(directory: directory, waitForLock: probe.wait)
 _ = try store.readSelectionWithRules()
 require(probe.count == 0, "An uncontended read must not wait")
 for name in ["catalog", "settings", "site-rules"] {
-    for releaseAt in 1...retries {
+    for releaseAt in 1 ... retries {
         let held = HeldLock(name, in: directory)
         probe.reset { if $0 == releaseAt { held.release() } }
         let (preferences, catalog, _) = try store.readSelectionWithRules()
@@ -74,6 +76,7 @@ for (name, code) in [("catalog", "catalog-unavailable"), ("settings", "settings-
     require(response["ok"] as? Bool == false && response["reason"] as? String == code && response["selection"] == nil, "The bridge must disclose nothing under a held lock")
     held.release()
 }
+
 do {
     let held = HeldLock("catalog", in: directory)
     probe.reset()
@@ -128,6 +131,7 @@ final class PausingIO: HmeFileIO {
         try HmeSystemIO().write(data, to: url)
     }
 }
+
 let freshDirectory = try makeDirectory("first-read")
 let pausing = PausingIO()
 let finished = DispatchSemaphore(value: 0)
@@ -136,12 +140,14 @@ Thread.detachNewThread {
     firstRevision = try? NativeHmeStore(directory: freshDirectory, io: pausing).readCatalog().revision
     finished.signal()
 }
+
 require(pausing.entered.wait(timeout: .now() + 5) == .success, "The first reader must start initialization")
 let peerProbe = WaitProbe()
 peerProbe.reset { _ in
     pausing.resume.signal()
     require(finished.wait(timeout: .now() + 5) == .success, "The first reader must finish")
 }
+
 let peer = try NativeHmeStore(directory: freshDirectory, waitForLock: peerProbe.wait).readCatalog()
 require(peerProbe.count == 1, "The second reader must wait for the exclusive lock")
 require(firstRevision != nil && peer.revision == firstRevision, "Concurrent first reads must agree on one initialized revision")

@@ -1,5 +1,5 @@
-import XCTest
 import UIKit
+import XCTest
 
 extension NativeHostFlowTests {
     func testPhoneHomeDashboardLayout() throws {

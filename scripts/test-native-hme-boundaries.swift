@@ -4,6 +4,7 @@ func require(_ condition: @autoclosure () throws -> Bool, _ message: String) {
     do { if try condition() { return } } catch {}
     FileHandle.standardError.write(Data((message + "\n").utf8)); exit(1)
 }
+
 func rejects(_ expected: String, _ message: String, _ body: () throws -> Void) {
     do { try body() } catch let error as HmeError {
         return require(error.code == expected, message + ": wrong error " + error.code)
@@ -12,7 +13,7 @@ func rejects(_ expected: String, _ message: String, _ body: () throws -> Void) {
 }
 
 let manager = FileManager.default
-// The Node harness owns this directory, so fixtures are removed even after exit(1), a crash or a timeout.
+/// The Node harness owns this directory, so fixtures are removed even after exit(1), a crash or a timeout.
 let fixtureBase = ProcessInfo.processInfo.environment["IFAKERX_TEST_FIXTURE_ROOT"]
     .map { URL(fileURLWithPath: $0, isDirectory: true) } ?? manager.temporaryDirectory
 let root = fixtureBase.appendingPathComponent("ifakerx-hme-boundaries-" + UUID().uuidString)
@@ -21,6 +22,7 @@ func makeDirectory() -> URL {
     try! manager.createDirectory(at: directory, withIntermediateDirectories: true)
     return directory
 }
+
 func names(_ directory: URL) -> [String] { try! manager.contentsOfDirectory(atPath: directory.path).sorted() }
 
 struct Seed { let directory: URL; let store: NativeHmeStore; let preferences: HmePreferences; let catalog: HmeCatalog; let siteRules: HmeSiteRules }

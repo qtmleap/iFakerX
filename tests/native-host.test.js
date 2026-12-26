@@ -115,9 +115,9 @@ test('native modal presentations honor the selected app appearance', () => {
     assert.match(source, /\.preferredColorScheme\(HostAppearance\(rawValue: appearance\)\?\.colorScheme\)/, filename);
   }
   const components = readHostFile('App/HostComponents.swift');
-  assert.match(components, /case \.system: return nil/);
-  assert.match(components, /case \.light: return \.light/);
-  assert.match(components, /case \.dark: return \.dark/);
+  assert.match(components, /case \.system: nil/);
+  assert.match(components, /case \.light: \.light/);
+  assert.match(components, /case \.dark: \.dark/);
 });
 
 test('first run is a cover that can always be deferred, and a replay is a closable sheet', () => {

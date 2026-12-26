@@ -6,17 +6,17 @@ let bridge = NativeHmeBridge(store: store)
 
 func control(_ name: String, _ request: [String: Any]) throws -> [String: Any] {
     switch name {
-    case "set-enabled":
-        return try store.setEnabled(request["enabled"] as! Bool, expectedRevision: store.readPreferences().revision).dictionary
-    case "add-address":
-        return ["revision": try store.addAndSelect(request["address"] as! String).revision]
-    case "replace-address":
-        return ["revision": try store.replaceSelectedAddress(request["address"] as! String, expectedRevision: store.readCatalog().revision).revision]
-    case "add-excluded-origin":
-        return try store.addExcludedOrigin(request["origin"] as! String, expectedRevision: store.readSiteRules().revision).dictionary
-    case "remove-excluded-origin":
-        return try store.removeExcludedOrigin(request["origin"] as! String, expectedRevision: store.readSiteRules().revision).dictionary
-    default: throw HmeError("invalid-request")
+        case "set-enabled":
+            try store.setEnabled(request["enabled"] as! Bool, expectedRevision: store.readPreferences().revision).dictionary
+        case "add-address":
+            try ["revision": store.addAndSelect(request["address"] as! String).revision]
+        case "replace-address":
+            try ["revision": store.replaceSelectedAddress(request["address"] as! String, expectedRevision: store.readCatalog().revision).revision]
+        case "add-excluded-origin":
+            try store.addExcludedOrigin(request["origin"] as! String, expectedRevision: store.readSiteRules().revision).dictionary
+        case "remove-excluded-origin":
+            try store.removeExcludedOrigin(request["origin"] as! String, expectedRevision: store.readSiteRules().revision).dictionary
+        default: throw HmeError("invalid-request")
     }
 }
 

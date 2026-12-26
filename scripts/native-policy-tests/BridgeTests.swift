@@ -1,5 +1,5 @@
-import Foundation
 import CryptoKit
+import Foundation
 
 func runBridge() {
     do {
@@ -17,7 +17,7 @@ func runBridge() {
 
         let absent = bridge.response(to: request("get-settings"), sourceProfile: nil)
         check(Set(absent.keys) == ["protocol", "requestId", "error"] && absent["error"] as? String == "native-settings-absent" &&
-              absent["requestId"] as? String == id && absent["protocol"] as? Int == 1, "absent response exact: \(absent)")
+            absent["requestId"] as? String == id && absent["protocol"] as? Int == 1, "absent response exact: \(absent)")
         check(listing(dir) == ["settings.lock"], "read-only handler may only create the lock file: \(listing(dir))")
 
         let saved = try! store.savePolicy(pol(scope: true, excluded: ["https://a.example.org"]), expectedRevision: nil)
@@ -59,9 +59,10 @@ func runBridge() {
         // invalid policy: strict Bool vs number, unknown key, 101 entries, no echo
         var numeric = reqPolicy; numeric["scopeConfirmed"] = 1
         var extraKey = reqPolicy; extraKey["secret"] = "SECRETMARKER"
-        let tooMany = policyDictionary(decodePolicy(policyJSON(excluded: (0..<101).map { "https://s\($0).example.org" })))
+        let tooMany = policyDictionary(decodePolicy(policyJSON(excluded: (0 ..< 101).map { "https://s\($0).example.org" })))
         for (name, bad) in [("numeric bool", numeric), ("unknown key", extraKey), ("101 entries", tooMany),
-                            ("marker origin", policyDictionary(decodePolicy(policyJSON(excluded: ["http://SECRETMARKER.example.org"]))))] {
+                            ("marker origin", policyDictionary(decodePolicy(policyJSON(excluded: ["http://SECRETMARKER.example.org"]))))]
+        {
             let fresh = NativePolicyBridge(store: NativePolicyStore(directory: makeDirectory()))
             let response = fresh.response(to: request("stage-import", extra: ["policy": bad]), sourceProfile: "default")
             check(["native-invalid-request", "native-invalid-settings"].contains(response["error"] as? String ?? ""), "bad policy rejected: \(name) \(response)")

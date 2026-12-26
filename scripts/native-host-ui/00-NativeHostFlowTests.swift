@@ -1,5 +1,5 @@
-import XCTest
 import UIKit
+import XCTest
 
 final class NativeHostFlowTests: XCTestCase {
     let app = XCUIApplication(bundleIdentifier: "jp.qleap.ifakerx")
@@ -82,7 +82,7 @@ final class NativeHostFlowTests: XCTestCase {
         revealSidebarIfNeeded()
         if isPad {
             let sidebar = app.descendants(matching: .any).matching(identifier: "settings-sidebar").firstMatch
-            for _ in 0..<6 {
+            for _ in 0 ..< 6 {
                 let row = settingsRow(identifier)
                 if row.isHittable { break }
                 guard sidebar.isHittable else { break }
@@ -200,7 +200,7 @@ final class NativeHostFlowTests: XCTestCase {
         let pinned = button.frame
         let scroll = app.scrollViews.allElementsBoundByIndex.first { $0.isHittable }
         if let scroll {
-            for _ in 0..<14 {
+            for _ in 0 ..< 14 {
                 let last = guideText("guide-last-text")
                 if last.exists && scroll.frame.contains(last.frame) { break }
                 scroll.swipeUp()

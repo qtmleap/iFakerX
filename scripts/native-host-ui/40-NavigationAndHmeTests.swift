@@ -1,5 +1,5 @@
-import XCTest
 import UIKit
+import XCTest
 
 extension NativeHostFlowTests {
     func testNativeNavigationAndSafariHandoff() {
@@ -197,7 +197,7 @@ extension NativeHostFlowTests {
         guard row.waitForExistence(timeout: 5) else { return false }
         // An iPad scrolls the list in its sidebar; a swipe on the window only moves the detail pane.
         let sidebar = app.descendants(matching: .any).matching(identifier: "settings-sidebar").firstMatch
-        for _ in 0..<6 where !row.isHittable {
+        for _ in 0 ..< 6 where !row.isHittable {
             if !isPad { app.swipeUp() }
             else if !sidebar.isHittable { break }
             else if row.frame.midY < sidebar.frame.midY { sidebar.swipeDown() }
@@ -226,7 +226,7 @@ extension NativeHostFlowTests {
     func openHmeSetup() {
         let setup = app.buttons["hme-setup-address"]
         XCTAssertTrue(setup.waitForExistence(timeout: 5))
-        for _ in 0..<4 where !setup.isHittable { app.swipeUp() }
+        for _ in 0 ..< 4 where !setup.isHittable { app.swipeUp() }
         XCTAssertTrue(setup.isEnabled)
         setup.tap()
         XCTAssertTrue(app.scrollViews["hme-setup-scroll"].waitForExistence(timeout: 10))
@@ -237,7 +237,7 @@ extension NativeHostFlowTests {
         let area = app.scrollViews["hme-setup-scroll"].frame
         let keyboard = app.keyboards.firstMatch
         let origin = app.coordinate(withNormalizedOffset: .zero)
-        for _ in 0..<12 where !element.isHittable {
+        for _ in 0 ..< 12 where !element.isHittable {
             // A drag that starts on the keyboard never reaches the sheet, and a long swipe can pass the element.
             let bottom = (keyboard.exists ? min(keyboard.frame.minY, area.maxY) : area.maxY) - 70
             let start = origin.withOffset(CGVector(dx: area.minX + 12, dy: bottom))

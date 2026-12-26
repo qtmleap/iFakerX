@@ -105,8 +105,8 @@ struct HmeAppleSetupSheet: View {
 
     init(model: HmeSettingsModel, isPresented: Binding<Bool>) {
         self.model = model
-        self._isPresented = isPresented
-        self._setup = State(initialValue: HmeSetupState(revision: model.setupRevision))
+        _isPresented = isPresented
+        _setup = State(initialValue: HmeSetupState(revision: model.setupRevision))
     }
 
     var body: some View {
@@ -174,7 +174,7 @@ struct HmeAppleSetupSheet: View {
                 Button(HmeStrings.text("hme-confirm-use")) { useCandidate() }
                     .accessibilityIdentifier("hme-confirm-use")
             } message: {
-                Text([candidate, HmeStrings.text("hme-confirm-message")].compactMap { $0 }.joined(separator: "\n\n"))
+                Text([candidate, HmeStrings.text("hme-confirm-message")].compactMap(\.self).joined(separator: "\n\n"))
             }
             .onChange(of: model.canAddAddress) { canAdd in setup.availabilityChanged(canAdd: canAdd) }
         }
@@ -205,8 +205,8 @@ final class HmeAppleReceiverField: UITextField {
         guard wantsFocus, window != nil, !requestedFocus else { return }
         requestedFocus = true
         DispatchQueue.main.async { [weak self] in
-            guard let self, self.wantsFocus, self.window != nil else { return }
-            if !self.becomeFirstResponder() { self.requestedFocus = false }
+            guard let self, wantsFocus, window != nil else { return }
+            if !becomeFirstResponder() { requestedFocus = false }
         }
     }
 
@@ -281,6 +281,7 @@ struct HmeSettingsLink: View {
         }
         .accessibilityIdentifier("hme-settings-link")
     }
+
     private var label: some View {
         Label(HmeStrings.text("hme-navigation"), systemImage: "envelope")
             .lineLimit(1)

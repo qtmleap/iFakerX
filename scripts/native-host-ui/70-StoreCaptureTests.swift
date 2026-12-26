@@ -1,5 +1,5 @@
-import XCTest
 import UIKit
+import XCTest
 
 extension NativeHostFlowTests {
     func testStoreCaptureMatrix() throws {
@@ -39,7 +39,7 @@ extension NativeHostFlowTests {
                 setSwitch("defaults-password", on: true)
                 XCTAssertTrue(app.staticTexts["reload-needed"].waitForNonExistence(timeout: 12), "Captures must not include the reminder")
                 let length = app.steppers["defaults-length"]
-                for _ in 0..<4 {
+                for _ in 0 ..< 4 {
                     if length.isHittable { break }
                     app.swipeUp()
                 }

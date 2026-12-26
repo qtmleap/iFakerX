@@ -1,5 +1,5 @@
-import Foundation
 import Darwin
+import Foundation
 
 func require(_ condition: @autoclosure () throws -> Bool, _ message: String) {
     do { if try condition() { return } } catch {}
@@ -13,6 +13,7 @@ func makeDirectory() -> URL {
     try! manager.createDirectory(at: url, withIntermediateDirectories: true)
     return url
 }
+
 var cleanup: [URL] = []
 func isolated() -> URL { let url = makeDirectory(); cleanup.append(url); return url }
 
@@ -44,17 +45,19 @@ func seeded(_ addresses: [String] = ["first.alias@icloud.com"], enabled: Bool = 
     if enabled { _ = try! writer.setEnabled(true, expectedRevision: preferences.revision) }
     return (directory, writer)
 }
+
 func reader(_ directory: URL) -> ReadOnlyAliasStore { ReadOnlyAliasStore(directory: directory) }
 
 let dataDirectory = URL(fileURLWithPath: ProcessInfo.processInfo.environment["KEYBOARD_DATA_DIR"] ?? "")
 let dataset = try ProfileDataset(directory: dataDirectory)
-for _ in 0..<200 {
+for _ in 0 ..< 200 {
     let profile = try dataset.generate()
     require(dataset.containsName(profile.fullJapaneseName), "Generated name must be canonical")
     require(dataset.containsAddress(profile.completeAddress), "Generated address must be a canonical coherent tuple")
     require(profile.postalCode.range(of: "^[0-9]{3}-[0-9]{4}$", options: .regularExpression) != nil, "Postal format")
     require(profile.completeAddress == "〒" + profile.postalCode + " " + profile.townAddress, "Complete address layout")
 }
+
 let hokkaido = try dataset.generate(prefectureIndex: 0, rowIndex: 0)
 require(hokkaido.postalCode == "064-0941" && hokkaido.townAddress == "北海道札幌市中央区旭ケ丘", "Row tuple is kept together")
 require(!dataset.containsAddress("〒064-0941 東京都札幌市中央区旭ケ丘"), "Mixed prefecture and postal tuple rejected")
@@ -78,7 +81,7 @@ require(shown?.address == "first.alias@icloud.com", "Reader sees the writer's se
 let catalog = try writer.readCatalog()
 let preferences = try writer.readPreferences()
 require(shown?.identifier == catalog.selectedId && shown?.catalogRevision == catalog.revision
-        && shown?.preferencesRevision == preferences.revision, "Reader mirrors the on-disk schema and revisions")
+    && shown?.preferencesRevision == preferences.revision, "Reader mirrors the on-disk schema and revisions")
 untouched(directory) { require(live.confirmedAddress(for: shown!) == "first.alias@icloud.com", "Unchanged selection confirms") }
 
 let second = try writer.addAndSelect("second.alias@icloud.com")
@@ -86,6 +89,7 @@ untouched(directory) {
     require(live.confirmedAddress(for: shown!) == nil, "Catalog revision change blocks insertion")
     require(live.readSelection()?.address == "second.alias@icloud.com", "Reload picks up the new selection")
 }
+
 _ = try writer.select(second.entries[0].id)
 let reselected = live.readSelection()!
 require(reselected.address == "first.alias@icloud.com", "Reselect")
@@ -115,18 +119,21 @@ func corrupt(_ file: String, _ bytes: Data, _ label: String) {
     try! bytes.write(to: directory.appendingPathComponent(file))
     untouched(directory) { require(reader(directory).readSelection() == nil, label) }
 }
+
 for file in ["hme-catalog.v1.json", "hme-settings.v1.json"] {
     corrupt(file, Data("{".utf8), file + " truncated")
     corrupt(file, Data("[]".utf8), file + " wrong top level")
     corrupt(file, Data(), file + " empty")
     corrupt(file, Data(repeating: 0x20, count: 131073), file + " oversized")
 }
+
 let goodRevision = UUID().uuidString.lowercased()
 let goodID = UUID().uuidString.lowercased()
 func catalogJSON(_ extra: String = "", address: String = "a@icloud.com", id: String = goodID, selected: String? = goodID, schema: String = "1") -> Data {
     let sel = selected.map { "\"" + $0 + "\"" } ?? "null"
-    return Data(("{\"schemaVersion\":\(schema),\"revision\":\"\(goodRevision)\",\"entries\":[{\"id\":\"\(id)\",\"address\":\"\(address)\"}],\"selectedId\":\(sel)\(extra)}").utf8)
+    return Data("{\"schemaVersion\":\(schema),\"revision\":\"\(goodRevision)\",\"entries\":[{\"id\":\"\(id)\",\"address\":\"\(address)\"}],\"selectedId\":\(sel)\(extra)}".utf8)
 }
+
 let (controlDirectory, _) = seeded(enabled: true)
 try catalogJSON().write(to: controlDirectory.appendingPathComponent("hme-catalog.v1.json"))
 require(reader(controlDirectory).readSelection()?.address == "a@icloud.com", "Hand-written valid catalog reads")
@@ -149,12 +156,14 @@ for file in ["hme-catalog.v1.json", "hme-settings.v1.json", "hme-catalog.lock", 
     try manager.createSymbolicLink(at: directory.appendingPathComponent(file), withDestinationURL: target)
     untouched(directory) { require(reader(directory).readSelection() == nil, "Symlinked " + file) }
 }
+
 do {
     let (directory, _) = seeded()
     try manager.removeItem(at: directory.appendingPathComponent("hme-catalog.v1.json"))
     try manager.createDirectory(at: directory.appendingPathComponent("hme-catalog.v1.json"), withIntermediateDirectories: false)
     require(reader(directory).readSelection() == nil, "Directory instead of catalog")
 }
+
 do {
     let (directory, _) = seeded()
     try manager.removeItem(at: directory.appendingPathComponent("hme-settings.lock"))
@@ -169,6 +178,7 @@ for name in ["catalog", "settings"] {
     flock(descriptor, LOCK_UN); close(descriptor)
     require(reader(directory).readSelection() != nil, "Recovers after " + name + " lock release")
 }
+
 do {
     let (directory, writer) = seeded()
     _ = reader(directory).readSelection()
@@ -177,7 +187,8 @@ do {
 
 for (file, protection) in [("hme-catalog.v1.json", FileProtectionType.complete), ("hme-journal.v1.json", .complete),
                            ("hme-settings.v1.json", .completeUntilFirstUserAuthentication),
-                           ("hme-site-rules.v1.json", .completeUntilFirstUserAuthentication), ("unknown.json", .complete)] {
+                           ("hme-site-rules.v1.json", .completeUntilFirstUserAuthentication), ("unknown.json", .complete)]
+{
     require(HmeSystemIO.protection(for: file) == protection, "Protection class of " + file)
 }
 

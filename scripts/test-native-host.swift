@@ -47,6 +47,7 @@ for page in HostGuideStep.allCases {
     linked.deferSetup()
     require(linked.step == nil && linked.completed && linked.tab == .settings, "Later must honor a pending Settings link")
 }
+
 var finished = HostNavigation(completed: false)
 finished.openSettings()
 finished.advance()
@@ -71,6 +72,7 @@ for tab in [HostTab.home, .whitelist, .settings] {
     replay.deferSetup()
     require(replay.step == nil && replay.completed && replay.tab == tab, "Deferring a replay only closes it")
 }
+
 var warm = HostNavigation(completed: true)
 warm.showGuide()
 warm.openSettings()
@@ -81,12 +83,13 @@ for status in statuses {
         require(HostGuideStep.welcome.action(extensionStatus: status, canCheckState: canCheckState) == .next, "Welcome always continues")
         let expected: HostGuideAction = status == .enabled ? .finish : !canCheckState ? .viewSteps : status == .unknown ? .confirmManually : .openSettings
         require(HostGuideStep.setup.action(extensionStatus: status, canCheckState: canCheckState) == expected,
-            "Setup must lead to the Safari settings or their steps until the extension is seen enabled")
+                "Setup must lead to the Safari settings or their steps until the extension is seen enabled")
     }
 }
+
 require(HostGuideStep.setup.offersManualConfirmation(canCheckState: false), "Manual setup can be confirmed where Safari reports nothing")
 require(!HostGuideStep.setup.offersManualConfirmation(canCheckState: true) && !HostGuideStep.welcome.offersManualConfirmation(canCheckState: false),
-    "Manual confirmation is offered nowhere else")
+        "Manual confirmation is offered nowhere else")
 var confirmed = HostNavigation(completed: false)
 confirmed.selectStep(.setup)
 confirmed.finish()
@@ -106,13 +109,14 @@ let homeStates: [(HostExtensionStatus, String, String)] = [
     (.enabled, "home-on", "checkmark.circle.fill"),
     (.disabled, "extension-disabled", "power.circle"),
     (.unknown, "home-check-settings", "questionmark.circle"),
-    (.failed, "home-check-settings", "questionmark.circle")
+    (.failed, "home-check-settings", "questionmark.circle"),
 ]
 for (status, title, symbol) in homeStates {
     require(status.homeTitle == title, "Home must show the observed Safari state")
     require(status.homeSymbol == symbol, "Only observed enabled Safari may show a success mark")
     require(status.isEnabled == (symbol == "checkmark.circle.fill"), "Unknown, failed and checking must not appear enabled")
 }
+
 for status in statuses {
     let ready = HostHomeState(extensionStatus: status, settingsState: .ready)
     require(ready.title == status.homeTitle && ready.symbol == status.homeSymbol && ready.subtitle == status.homeSubtitle
@@ -125,16 +129,20 @@ for status in statuses {
         require(unready.needsReload == (status != .checking) && unready.isWarning == (status != .checking), "Unusable settings ask for a reload")
     }
 }
+
 require(HostSettingsState(isLoaded: true, errorCode: nil) == .ready, "Loaded settings are ready")
 for code in ["stale-settings", "native-busy", "native-unavailable", "native-invalid-settings"] {
     require(HostSettingsState(isLoaded: true, errorCode: code) == .reloadNeeded, "A failed change says nothing about the stored settings: " + code)
 }
+
 for code in ["native-busy", "stale-settings", "native-already-active", "migration-stale", "migration-missing", "native-unavailable"] {
     require(HostSettingsState(isLoaded: false, errorCode: code) == .reloadNeeded, "A conflict or ambiguous preparation error does not prove settings are unusable: " + code)
 }
+
 for code in [nil, "native-invalid-settings", "native-settings-absent"] {
     require(HostSettingsState(isLoaded: false, errorCode: code) == .unavailable, "Verified unreadable or missing settings stop filling")
 }
+
 require(HostHomeState.settingsReloadNeeded.title == "home-settings-reload" && HostHomeState.settingsReloadNeeded.subtitle == "home-subtitle-reload"
     && HostHomeState.settingsReloadNeeded.symbol != HostHomeState.settingsAttention.symbol, "A needed reload must not say that filling stopped")
 require(HostHomeState.settingsAttention.title == "home-settings-attention" && HostHomeState.settingsAttention.symbol == "exclamationmark.triangle.fill"

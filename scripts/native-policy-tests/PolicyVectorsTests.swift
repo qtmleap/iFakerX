@@ -1,5 +1,5 @@
-import Foundation
 import CryptoKit
+import Foundation
 
 func runPolicyVectors() {
     do {
@@ -39,13 +39,13 @@ func runPolicyVectors() {
         let validated = decoded.flatMap { try? $0.validated() }
         if let expected = vector["expected"] as? [String: Any] {
             check(validated != nil, "must accept: \(name)")
-            if let validated = validated {
+            if let validated {
                 check(sortedData(jsonObject(validated)) == sortedData(expected), "canonical parity: \(name)")
                 check((try? validated.validated()) == validated, "validated idempotent: \(name)")
             }
         } else {
             check(validated == nil, "must reject: \(name)")
-            if let decoded = decoded {
+            if let decoded {
                 let dir = makeDirectory()
                 let store = NativePolicyStore(directory: dir)
                 check(outcome { try store.savePolicy(decoded, expectedRevision: nil) } == "native-invalid-settings", "save rejects invalid: \(name)")

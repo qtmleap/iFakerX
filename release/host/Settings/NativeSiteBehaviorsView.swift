@@ -199,7 +199,7 @@ private struct NativeSiteEditor: View {
                     if request.savesOnApproval { save() }
                 }
             } message: { request in
-                Text([request.origin, HostStrings.text("auto-warning")].compactMap { $0 }.joined(separator: "\n\n"))
+                Text([request.origin, HostStrings.text("auto-warning")].compactMap(\.self).joined(separator: "\n\n"))
             }
         }
         .interactiveDismissDisabled(hasUnsavedChanges)

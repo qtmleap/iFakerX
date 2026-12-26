@@ -17,6 +17,7 @@ if mode == "active" || mode == "imported" || mode == "bad-echo" {
 } else if mode == "corrupt" {
     try Data("{".utf8).write(to: directory.appendingPathComponent("settings.v1.json"), options: .atomic)
 }
+
 let bridge = NativePolicyBridge(store: store)
 while let line = readLine() {
     let request = try JSONSerialization.jsonObject(with: Data(line.utf8)) as! [String: Any]

@@ -38,9 +38,9 @@ final class NativeSettingsModel: ObservableObject {
         do { snapshot = try store.prepareForApp() }
         catch let error as NativePolicyError {
             switch error.code {
-            case "native-settings-absent": isMissing = true
-            case "migration-pending": legacyRevision = try? store.readSnapshot().revision
-            default: errorCode = error.code
+                case "native-settings-absent": isMissing = true
+                case "migration-pending": legacyRevision = try? store.readSnapshot().revision
+                default: errorCode = error.code
             }
         } catch { errorCode = "native-unavailable" }
         guard errorCode == nil else { return }
