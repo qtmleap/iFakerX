@@ -86,7 +86,7 @@ test('forbidden markers and payload validation', () => {
     assert.deepEqual(flavor.findForbiddenHmeMarkers(Buffer.from(`x${marker}y`)), [marker]);
   assert.deepEqual(flavor.findForbiddenHmeMarkers('clean ifakerx-hme'), []);
   assert.ok(flavor.findExperimentMarkers(Buffer.from('ifakerx-hme')).includes('ifakerx-hme'));
-  const app = Buffer.from('hme-setup-address hme-selected-address');
+  const app = Buffer.from('hme-setup-address hme-apple-receiver');
   const ext = Buffer.from('NativeHmeStore hme-catalog.v1.json get-preferences get-selected');
   assert.equal(flavor.validatePublicHmePayload({ appBytes: app, extensionBytes: ext }), true);
   assert.throws(() => flavor.validatePublicHmePayload({ appBytes: Buffer.from('hme-setup-address'), extensionBytes: ext }));

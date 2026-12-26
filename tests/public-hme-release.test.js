@@ -108,7 +108,7 @@ function archiveRunner(prepared, config, calls) {
         await fs.copyFile(path.join(prepared, '..', 'release/PrivacyInfo.xcprivacy'), path.join(directory, 'PrivacyInfo.xcprivacy'));
         await fs.writeFile(path.join(directory, 'embedded.mobileprovision'), 'profile');
       }
-      await fs.writeFile(path.join(app, config.appName), 'hme-setup-address hme-selected-address');
+      await fs.writeFile(path.join(app, config.appName), 'hme-setup-address hme-apple-receiver');
       await fs.writeFile(path.join(extension, `${config.appName} Extension`), 'NativeHmeStore hme-catalog.v1.json get-preferences get-selected');
       return { code: 0, stdout: `swiftc -module-name ${config.appName} -D IFAKERX_HME_PUBLIC -O a.swift\nswiftc -module-name ${config.appName}_Extension -D IFAKERX_HME_PUBLIC -O b.swift\n`, stderr: '' };
     }
