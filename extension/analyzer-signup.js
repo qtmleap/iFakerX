@@ -31,9 +31,11 @@ const BADGE = new RegExp(`^${MARKS}(?:${NECESSITY.source}${MARKS})*`);
 // The notes a caption opens with, before any word of its own.
 const LEADING = new RegExp(`^${MARKS}(?:[([【][^)\\]】]*[)\\]】]?${MARKS})*`);
 // The parts of such a note, and one that says of all its words that a registration does not need them. What else is free or not needed waives none.
-const PARTS = / ?(?:[・,.、。:;/|(!–—]|-(?!\w)) ?| (?=[^ -~]|-)/;
+const PARTS = / ?(?:[・,.、。:;/|(!&–—]|-(?!\w)) ?| (?=[^ -~]|-)/;
 // One that says of another that it is necessary, or comes first, waives nothing.
-const WAIVED = /^(?!.*(?:して(?!いただ|頂|おく|い)|(?<!今)後|の上|(?<!not )(?:required|needed|necessary|mandatory)\b))(?:[^必]*(?:(?<!送料|会員登録)(?:不要|[な無]し)|手数料無料|必要で?[はが]?(?:(?:あり|ござい)ません|[な無][しい]))(?:です)?|(?:\w|[ -](?=\w))* not (?:required|needed|necessary))$/;
+const WAIVED = /^(?!.*(?:して(?!いただ|頂|おく|い)|(?<!今)後|の上|すると|すれば|インで(?!す)|\b(?:then|but)\b|(?<!not )(?:required|needed|necessary|mandatory)\b))(?:[^必]*(?:(?<!送料|会員登録)(?:不要|[な無]し)|手数料無料|必要で?[はが]?(?:(?:あり|ござい)ません|[な無][しい]))(?:です)?|(?:\w|[ -](?=\w))* not (?:required|needed|necessary))$/;
+// What a change is about, or when it is one, said before what the note tells of it.
+const TOPIC = new RegExp(`^(?:(?:to|if|when(?:ever)?|or|you (?:can|may))\\b.*|.*(?:は|場合|際|時|とき)|${JP_CHANGE}|${CHANGE}\\w*)$`);
 // Expects a caption without its step number. A badge, as `(Required)`, says nothing, and a bracketed word before the caption is one of its own. A note beside the first words only counts when it
 // speaks of a change: with these words, by itself, or on the account or the data they name. A login before something else, as `log in to update`, is none.
 // To ask politely is to ask, unless it is for later.
@@ -48,9 +50,11 @@ function negativeText(text) {
     const note = captionSubject(inner ?? behind);
     // To set up login data is part of a registration, but not to set up an account.
     if (note === '設定') return note;
-    if (isIdleNote(note)) return '';
-    const changes = CHANGES.test(note), parts = note.split(PARTS).filter(Boolean), asked = parts.filter((said) => !WAIVED.test(said));
-    if (changes) notes.push(note);
+    const parts = note.split(PARTS).filter(Boolean), asked = parts.filter((said) => !WAIVED.test(said) && !isIdleNote(said));
+    // Advice for later takes nothing back that another part of the note asks for.
+    if (isIdleNote(note) && !asked.some((said) => (NEGATIVE.test(bare(said)) || CHANGES.test(said)) && !(TOPIC.test(said) && CHANGES.test(said)))) return '';
+    const changes = CHANGES.test(note);
+    if (changes) notes.push(note, ...parts.length > 1 ? asked : []);
     // A request is one wherever it stands, but not one to those who have an account.
     else if (at < start || /^please\b(?!.*\b(?:if|already)\b)/.test(note)) before.push(...asked.length < parts.length ? [] : [note], ...asked);
     return changes ? ` ${note} ` : '';
@@ -79,7 +83,11 @@ function isMasthead(header, form, cache) {
 }
 
 // What a login may lead to that is no registration, wherever the name says so.
-const BEYOND = /\b(?:pay(?:ing|ments?)?\b|check[ -]?out|purchas|billing|settings|preferences|security|withdraw|new password|(?:close|cancel|deactivate) .*account)|支払|決済|購入|レジ[にへ]|会計|精算|設定|退会|解約|新しいパスワード/;
+const BEYOND = /\b(?:pay(?:ing|ments?)?\b|check[ -]?out|purchas|billing|settings|preferences|security|withdraw|new password|reset|recover|restore|forgot|(?:close|cancel|deactivate) .{0,80}account)|支払|決済|購入|レジ[にへ]|会計|精算|設定|退会|解約|新しいパスワード|再[設発]|(?:復旧|回復|復元)(?!用)/;
+// What such a name only waives, or the login data it sets up for a registration.
+const HARMLESS = /\bno (?:payments?|purchases?)\b|(?:(?<!新しい)パスワード|イン ?(?:情報|id))[のを]?設定/g;
+// Whether the name of what is around a registration leads elsewhere, in whatever order it says so. Only its start is read, as a caption is no longer.
+const leadsBeyond = (text) => text.slice(0, 512).split(/[)\]】[【]/).flatMap((part) => part.split(PARTS)).some((said) => !WAIVED.test(said) && BEYOND.test(said.replace(HARMLESS, '')));
 // The name of what is around a registration may offer a login too, but nothing else.
 function offersLogin(text) {
   const rest = text.replace(/(?:log|sign)[ -]?in\b|(?:ログ|サイン)イン/g, '|');
@@ -177,7 +185,7 @@ function formContext(form, forms, doc, page) {
   const payment = controls.some((control) => !hiddenReason(control) && autocompleteTokens(control)?.some((token) => token.startsWith('cc-')));
   const negative = signals.current || purposes.some(negativeText) || (registersHere ? submitted : evidence.flatMap((action) => action.texts.map(captionSubject))).some(negativeText) ||
     [title, ...evidence.flatMap((action) => action.link ? [] : action.texts)].some(registersOther) || payment ||
-    around.some((text) => setsPassword(text) || (negativeText(text) && !(registersBoth && offersLogin(text)))) ||
+    around.some((text) => setsPassword(text) || leadsBeyond(text) || (negativeText(text) && !(registersBoth && offersLogin(text)))) ||
     (([titlePurpose, ...purposes, ...submitted].some(setsPassword) || negativeText(titlePurpose)) && !registersBoth) ||
     paths.some((path) => /(?:^|\/)(?:log[_-]?in|sign[_-]?in|checkout|payments?|reset[_-]?password|password[_-]?reset)(?:[/.]|$)|\/passwords?\/(?:reset|change)(?:[/.]|$)/i.test(path));
   const passwords = controls.filter((control) => control.type === 'password');

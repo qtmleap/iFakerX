@@ -61,13 +61,17 @@ function mergeDeclarations(text) {
   })).join('');
 }
 
+// What a function may call like something of the page, which another part of its module may mean instead.
+const PAGE_NAMES = new Set('confirm console crypto document event frames history location navigation navigator origin parent performance screen self status top window'.split(' '));
+
 // Short names for what a module declares for itself or takes from another. One that is also a word in a string or pattern, or a property, keeps
 // its own, as does one that may give a property its name: between a brace or comma and the next, with a default behind it, or as a method.
 // Behind a single dot or before a colon stands a property, but not behind the three of a spread or the question mark of a choice.
 export function shortenConstants(text, source, exports, imports = []) {
-  const own = [...source.matchAll(/^(const|let|(?:async )?function) (\w{3,})(?= =|\()/gm)].filter(match => !exports.includes(match[2]));
+  const own = [...source.matchAll(/^ *(const|let|(?:async )?function) (\w{3,})(?= =|\()/gm)].filter((match, at, all) => !exports.includes(match[2]) && !PAGE_NAMES.has(match[2]) && all.findIndex(other => other[2] === match[2]) === at);
   const assignable = new Set(own.filter(match => !match[1].endsWith('function')).map(match => match[2])), given = new Map();
-  const [header] = /^(?:\(\([^)]*\)=>)?/.exec(text);
+  // What the module is given stands around it, where the names within it mean nothing.
+  const [header] = /^(?:\(\([^)]*\)=>)?/.exec(text), [footer] = /(?:(?<=\}\))\([\w$,]*\))?$/.exec(header && text);
   const body = [...own.map(match => match[2]), ...imports.filter(name => name.length > 5)].reduce((parts, name, index) => {
     const short = `$${index.toString(36)}`, word = `(?<![\\w$])${name}(?![\\w$])`;
     const code = new RegExp(`(?<!(?<!\\.\\.)\\.)${word}(?!:)|(?<=\\?)${word}(?=:)`, 'g'), inserted = new RegExp(`(?<!\\\\)\\$\\{${name}\\}`, 'g'), spelled = parts.filter((part, at) => at % 2 === 0);
@@ -77,8 +81,8 @@ export function shortenConstants(text, source, exports, imports = []) {
     if (renamed.some(part => new RegExp(word).test(part))) return parts;
     given.set(name, short);
     return renamed;
-  }, text.slice(header.length).split(LITERAL)).join('');
-  return header.replace(/\w+/g, name => given.has(name) ? `${name}:${given.get(name)}` : name) + body;
+  }, text.slice(header.length, text.length - footer.length).split(LITERAL)).join('');
+  return header.replace(/\w+/g, name => given.has(name) ? `${name}:${given.get(name)}` : name) + body + footer;
 }
 
 // A bundled module without what only a reader needs. Its text calls `Object.freeze` by the name `F`, which the script around it must declare.
@@ -124,7 +128,7 @@ const dom=${pageModule('analyzer-dom.js', ['allTexts', 'callTexts', 'hiddenReaso
 const heads=${pageModule('analyzer-headings.js', ['CHANGE', 'CHANGES', 'CONTROLS', 'HEADINGS', 'JP_CHANGE', 'NAV_FOOTER', 'NECESSITY', 'NOTE', 'PART_CAPTION', 'PLACE', 'RESTORE', 'advertises', 'applicableForm', 'blockBeside', 'captionSubject', 'formHeadings', 'hasFields', 'headingRank', 'holdsOnly', 'imagesOf', 'isAside', 'isBrand', 'isData', 'isDataField', 'isField', 'isIdleNote', 'isLinked', 'isPartCaption', 'isRegistrationAction', 'isRegistrationCaption', 'isStepCaption', 'isTitle', 'joined', 'lastingTitles', 'legends', 'memo', 'opens', 'precedes', 'readPage', 'registers', 'registrationText', 'takesData', 'withoutNecessity'],
     members('dom', ['allTexts', 'callTexts', 'hiddenReason', 'ineligibleReason', 'isConcealed', 'isUnseen', 'labelledNames', 'labelledNodes', 'lockReason', 'normalized', 'shownTexts', 'visibleText']))};
 const owners=${pageModule('analyzer-ownership.js', ['belongsToOtherParty', 'labelTexts', 'namesAround', 'namesOf', 'namesWithin', 'registersOther', 'tails', 'textKey'],
-    { ...members('dom', ['callTexts', 'ineligibleReason', 'isUnseen', 'labelledNames', 'shownTexts']), ...members('heads', ['NECESSITY', 'PLACE', 'blockBeside', 'captionSubject', 'formHeadings', 'hasFields', 'headingRank', 'holdsOnly', 'isBrand', 'isDataField', 'isPartCaption', 'isRegistrationCaption', 'isStepCaption', 'joined', 'legends', 'memo', 'precedes', 'readPage', 'takesData']) })};
+    { ...members('dom', ['allTexts', 'callTexts', 'ineligibleReason', 'isUnseen', 'labelledNames', 'shownTexts']), ...members('heads', ['NECESSITY', 'PLACE', 'blockBeside', 'captionSubject', 'formHeadings', 'hasFields', 'headingRank', 'holdsOnly', 'isBrand', 'isDataField', 'isPartCaption', 'isRegistrationCaption', 'isStepCaption', 'joined', 'legends', 'memo', 'precedes', 'readPage', 'takesData']) })};
 const roles=${pageModule('analyzer-roles.js', ['ADDRESS_ROLES', 'ADDRESS_VALUE_KEYS', 'KANA_ROLES', 'ROLE_ORDER', 'autocompleteTokens', 'autocompleteContext', 'isScoped', 'resolveRole', 'hiddenReason', 'controlIneligibleReason', 'describe'],
     { ...members('dom', ['hiddenReason', 'ineligibleReason', 'isConcealed', 'normalized']), ...members('heads', ['NECESSITY']), ...members('owners', ['belongsToOtherParty', 'labelTexts', 'textKey']) })};
 const splits=${pageModule('analyzer-split.js', ['splitGroups', 'isWholeSplit', 'isSplitMember', 'findDateOption', 'isEmptyDateSelect', 'datePartValues', 'optionFor', 'validBirthday', 'fitsRange'],
