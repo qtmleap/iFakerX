@@ -11,14 +11,14 @@ extension NativeHostFlowTests {
             for (appearance, theme) in [("ライト", "light"), ("ダーク", "dark")] {
                 let prefix = "store-\(isPad ? "ipad" : "iphone")-\(language)-\(theme)"
                 launch(language, guide: true, appearance: appearance)
-                XCTAssertTrue(app.staticTexts["guide-title"].waitForExistence(timeout: 20))
+                XCTAssertTrue(app.staticTexts["guide-title"].firstMatch.waitForExistence(timeout: 20))
                 if theme == "dark" { assertDarkBackground() } else { assertLightBackground() }
                 capture(prefix + "-01-intro")
                 app.buttons["guide-next"].tap()
-                XCTAssertTrue(app.buttons["open-safari-settings"].waitForExistence(timeout: 10))
+                waitForGuidePage(2)
                 capture(prefix + "-02-setup")
                 launch(language, appearance: appearance)
-                tapTab("tab-whitelist", fallback: language == "ja" ? "ホワイトリスト" : "Excluded sites")
+                tapTab("tab-whitelist", fallback: language == "ja" ? "除外サイト" : "Excluded sites")
                 let row = app.staticTexts["https://example.com"]
                 if !row.exists {
                     app.buttons["excluded-add"].tap()
@@ -36,6 +36,7 @@ extension NativeHostFlowTests {
                 app.buttons["defaults-link"].tap()
                 XCTAssertTrue(app.buttons["defaults-trigger"].waitForExistence(timeout: 10))
                 setSwitch("defaults-password", on: true)
+                XCTAssertTrue(app.staticTexts["reload-needed"].waitForNonExistence(timeout: 12), "Captures must not include the reminder")
                 let length = app.steppers["defaults-length"]
                 for _ in 0..<4 {
                     if length.isHittable { break }

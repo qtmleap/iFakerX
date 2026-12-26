@@ -17,10 +17,10 @@ test('options initializes with safe controls and saves a canonical override-only
   assert.deepEqual(page.commands.map(command => command.type), ['override-set']);
 });
 
-test('settings separate Safari access, the whitelist and optional overrides without requiring site registration', async (context) => {
+test('settings separate Safari access, excluded sites and optional overrides without requiring site registration', async (context) => {
   const page = await openOptions(context);
   const headings = [...page.document.querySelectorAll('h2')].map(heading => heading.textContent);
-  for (const heading of ['Safariのアクセス', 'ホワイトリスト']) assert.ok(headings.includes(heading), heading);
+  for (const heading of ['Safariのアクセス', '除外サイト']) assert.ok(headings.includes(heading), heading);
   assert.ok(headings.some(heading => /入力方式.*任意/.test(heading)));
   assert.doesNotMatch(page.document.body.textContent, /登録したサイトだけ|サイト登録.*必要|未登録サイトでは起動しません|許可リスト/);
   assert.match(page.byId('access-section').textContent, /Safari/);
@@ -28,17 +28,18 @@ test('settings separate Safari access, the whitelist and optional overrides with
   assert.equal(page.byId('empty-exclusions').hidden, false);
   assert.equal(page.byId('exclusions-unavailable').hidden, true);
   assert.match(page.document.body.textContent, /一覧が空でも/);
+  assert.doesNotMatch(page.document.body.textContent, /ホワイトリスト/);
   for (const gone of ['scope-section', 'scope-state', 'confirm-scope', 'scope-explanation']) assert.equal(page.document.getElementById(gone), null, gone);
 });
 
-test('override rows display origins as text and mark profile scope and whitelist precedence', async (context) => {
+test('override rows display origins as text and mark profile scope and exclusion precedence', async (context) => {
   const page = await openOptions(context, { state: 'ok', settings: settings({
     excludedOrigins: ['http://localhost:8787'],
     siteOverrides: [override(), override({ origin: 'https://outside.example' })],
   }) });
   const rows = [...page.byId('site-list').children];
   assert.equal(rows.length, 2);
-  assert.match(rows[0].textContent, /ホワイトリストで停止中/);
+  assert.match(rows[0].textContent, /除外サイトで停止中/);
   assert.match(rows[0].textContent, /実行されません/);
   assert.equal(rows[1].querySelector('[data-scope]').textContent, 'この検証版では実行対象外');
   assert.equal(page.byId('site-list').querySelector('img'), null);

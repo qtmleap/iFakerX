@@ -7,21 +7,34 @@ struct NativeInputNotice: View {
     @ObservedObject var model: NativeSettingsModel
     var body: some View {
         if let code = model.inputErrorCode {
-            Section {} footer: {
-                Label(HostStrings.text("error-" + code), systemImage: "exclamationmark.triangle")
-                    .foregroundStyle(.red).accessibilityIdentifier("native-input-error")
-            }
+            Text(HostStrings.text("error-" + code)).font(.footnote).foregroundStyle(.red)
+                .accessibilityIdentifier("native-input-error")
+        }
+    }
+}
+
+/// Keeps a rejected entry inside the footer of its field, so no form row moves.
+struct NativeInputFooter: ViewModifier {
+    @ObservedObject var model: NativeSettingsModel
+    func body(content: Content) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            content
+            NativeInputNotice(model: model)
         }
     }
 }
 
 struct NativePolicyNotice: View {
     @ObservedObject var model: NativeSettingsModel
+    var showReloadButton = true
+    @State private var discarding: NativeMigrationCandidate?
     var body: some View {
         if let code = model.errorCode ?? (model.isMissing ? "native-settings-absent" : nil) {
             Section {
-                Button(HostStrings.text("reload-settings")) { model.reload() }
-                    .accessibilityIdentifier("native-reload")
+                if showReloadButton {
+                    Button(HostStrings.text("reload-settings")) { model.reload() }
+                        .accessibilityIdentifier("native-reload")
+                }
             } footer: {
                 Label(HostStrings.text("error-" + code), systemImage: "exclamationmark.triangle")
                     .foregroundStyle(.red).accessibilityIdentifier("native-error")
@@ -38,7 +51,13 @@ struct NativePolicyNotice: View {
         if model.cleanupNeeded {
             Section {
                 if let candidate = model.pending {
-                    Button(HostStrings.text("discard-import")) { model.discard(candidate) }
+                    Button(HostStrings.text("discard-import"), role: .destructive) { discarding = candidate }
+                        .accessibilityIdentifier("discard-import")
+                        .alert(HostStrings.text("discard-import"), isPresented: $discarding.isPresent(), presenting: discarding) { item in
+                            Button(HostStrings.text("cancel"), role: .cancel) {}
+                            Button(HostStrings.text("delete"), role: .destructive) { model.discard(item) }
+                                .accessibilityIdentifier("discard-import-confirm")
+                        }
                 }
             } footer: {
                 Text(HostStrings.text("cleanup-pending")).accessibilityIdentifier("cleanup-pending")
@@ -47,13 +66,16 @@ struct NativePolicyNotice: View {
     }
 }
 
-/// Reminder shown over the content after a save, so it never moves the layout below it. It stays until dismissed.
+/// Reminder shown over the content after a save, so it never moves the layout below it. It closes itself after five seconds.
 struct NativeReloadToast: View {
     @ObservedObject var model: NativeSettingsModel
     var body: some View {
         Group {
             if model.showsReloadNotice {
-                HStack(spacing: 4) {
+                HStack(spacing: 8) {
+                    Image(systemName: "arrow.clockwise").font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
                     Text(HostStrings.text("reload-needed")).font(.subheadline)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .accessibilityIdentifier("reload-needed")
@@ -76,6 +98,12 @@ struct NativeReloadToast: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .transition(.opacity)
             }
+        }
+        .task(id: model.showsReloadNotice) {
+            guard model.showsReloadNotice else { return }
+            // A cancelled wait means the toast left the screen, so the reminder stays pending.
+            do { try await Task.sleep(nanoseconds: 5_000_000_000) } catch { return }
+            model.dismissReloadNotice()
         }
         .animation(.easeOut(duration: 0.2), value: model.showsReloadNotice)
     }

@@ -2,43 +2,49 @@ import XCTest
 import UIKit
 
 extension NativeHostFlowTests {
-    func testPhoneHomePinsSettingsAboveTabBar() throws {
+    func testPhoneHomeDashboardLayout() throws {
         try XCTSkipIf(isPad, "Phone Home layout")
         continueAfterFailure = false
         defer { app.terminate() }
         for (language, appearance) in [("en", "ライト"), ("ja", "ライト"), ("en", "ダーク")] {
             launch(language, appearance: appearance)
-            assertPhoneHomeFooter()
-            capture("home-phone-bottom-\(language)-\(appearance)")
+            assertPhoneHomeDashboard()
+            capture("home-phone-\(language)-\(appearance)")
         }
     }
 
-    func testPhoneHomeLargeTextKeepsSettingsFixed() throws {
+    func testPhoneHomeLargeTextKeepsEveryRowReachable() throws {
         try XCTSkipIf(isPad, "Phone Home accessibility layout")
         continueAfterFailure = false
-        defer { app.terminate(); XCUIDevice.shared.orientation = .portrait }
+        defer { app.terminate() }
         launch("en", largeText: true)
-        assertPhoneHomeFooter()
-        capture("home-phone-bottom-large-text-portrait")
-        let button = app.buttons["home-safari-settings"]
-        let fixedFrame = button.frame
-        let scroll = app.scrollViews["home-phone-scroll"]
-        scroll.swipeUp()
-        XCTAssertEqual(button.frame, fixedFrame)
-        for _ in 0..<4 {
-            let status = app.staticTexts["extension-status"]
-            if status.exists && scroll.frame.contains(status.frame) { break }
-            scroll.swipeUp()
+        XCTAssertTrue(app.staticTexts["extension-status"].waitForExistence(timeout: 15))
+        for identifier in ["home-safari-settings", "home-overview-default", "home-excluded-sites", "home-site-overrides", "home-setup-guide"] {
+            revealOnHome(app.buttons[identifier])
+            XCTAssertLessThanOrEqual(app.buttons[identifier].frame.maxY, app.tabBars.firstMatch.frame.maxY)
         }
-        XCTAssertTrue(scroll.frame.contains(app.staticTexts["extension-status"].frame))
-        assertPhoneHomeFooter()
-        capture("home-phone-bottom-large-text-scrolled")
+        capture("home-phone-large-text-scrolled")
+    }
+
+    func testHomeOverviewRowsOpenTheirScreens() {
+        continueAfterFailure = false
+        defer { app.terminate() }
+        launch("en")
+        revealOnHome(app.buttons["home-excluded-sites"]).tap()
+        XCTAssertTrue(app.buttons["excluded-add"].waitForExistence(timeout: 5))
+        tapTab("tab-home", fallback: "Home")
+        for identifier in ["home-overview-default", "home-site-overrides"] {
+            revealOnHome(app.buttons[identifier]).tap()
+            XCTAssertTrue(app.buttons["site-add"].waitForExistence(timeout: 5), identifier)
+            tapTab("tab-home", fallback: "Home")
+        }
     }
 
     func testHomeSupportedOrientations() {
         continueAfterFailure = false
         defer { app.terminate(); XCUIDevice.shared.orientation = .portrait }
         launch("en")
+        XCTAssertTrue(app.staticTexts["extension-status"].waitForExistence(timeout: 15))
         for orientation in [UIDeviceOrientation.landscapeLeft, .landscapeRight, .portraitUpsideDown] {
             if isPad {
                 rotateSettings(orientation)
@@ -50,26 +56,22 @@ extension NativeHostFlowTests {
                 }, evaluatedWith: app)
                 rotated.isInverted = true
                 wait(for: [rotated], timeout: 2)
-                assertPhoneHomeFooter()
+                assertPhoneHomeDashboard()
             }
             print("SUPPORTED_ORIENTATION device=\(orientation.rawValue) window=\(app.windows.firstMatch.frame) iPad=\(isPad)")
         }
         rotateSettings(.portrait)
     }
 
-    func assertPhoneHomeFooter() {
-        let button = app.buttons["home-safari-settings"]
-        let tabs = app.tabBars.firstMatch
-        XCTAssertTrue(button.waitForExistence(timeout: 15))
-        XCTAssertTrue(tabs.exists)
-        print("PHONE_HOME_GEOMETRY window=\(app.windows.firstMatch.frame) button=\(button.frame) tabs=\(tabs.frame)")
-        XCTAssertEqual(tabs.frame.minY - button.frame.maxY, 24, accuracy: 2)
-        XCTAssertEqual(button.frame.midX, app.windows.firstMatch.frame.midX, accuracy: 2)
-        XCTAssertTrue(button.isHittable)
-        let scroll = app.scrollViews["home-phone-scroll"]
-        XCTAssertTrue(scroll.exists)
-        XCTAssertGreaterThan(scroll.frame.height, 0)
-        XCTAssertLessThanOrEqual(scroll.frame.maxY, button.frame.minY)
-        XCTAssertFalse(scroll.frame.intersects(button.frame))
+    func assertPhoneHomeDashboard() {
+        XCTAssertTrue(app.staticTexts["extension-status"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.tabBars.firstMatch.exists)
+        let window = app.windows.firstMatch.frame
+        let action = app.buttons.matching(NSPredicate(format: "identifier IN %@", ["home-safari-settings", "home-reload-settings"])).firstMatch
+        XCTAssertTrue(action.isHittable)
+        XCTAssertTrue(window.contains(action.frame))
+        XCTAssertEqual(action.frame.midX, window.midX, accuracy: 2)
+        XCTAssertGreaterThanOrEqual(action.frame.minY, app.staticTexts["extension-status"].frame.maxY)
+        XCTAssertLessThan(action.frame.maxY, app.tabBars.firstMatch.frame.minY)
     }
 }

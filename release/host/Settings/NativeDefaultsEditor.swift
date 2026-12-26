@@ -19,7 +19,7 @@ struct NativePasswordPolicySection: View {
             Toggle(HostStrings.text("password-uppercase"), isOn: $policy.uppercase).disabled(isLastClass(\.uppercase)).accessibilityIdentifier(prefix + "-uppercase")
             Toggle(HostStrings.text("password-symbols"), isOn: $policy.symbols).disabled(isLastClass(\.symbols)).accessibilityIdentifier(prefix + "-symbols")
             Stepper(value: $policy.length, in: NativePasswordPolicy.lengthRange) {
-                Text(String(format: HostStrings.text("password-length"), policy.length))
+                Text(String(format: HostStrings.text("password-length"), policy.length)).monospacedDigit()
             }.accessibilityIdentifier(prefix + "-length")
         } header: {
             Text(HostStrings.text("password-section"))
@@ -67,9 +67,12 @@ struct NativeDefaultsEditor: View {
                     Text(HostStrings.text("defaults-scope")).accessibilityIdentifier("defaults-footer")
                 }
             }.disabled(!model.canEdit)
-            NativePasswordPolicySection(policy: passwordPolicy, prefix: "defaults", protectLastClass: true).disabled(!model.canEdit)
+            if behavior.fillPassword {
+                NativePasswordPolicySection(policy: passwordPolicy, prefix: "defaults", protectLastClass: true).disabled(!model.canEdit)
+            }
             NativePolicyNotice(model: model)
         }
+        .animation(.default, value: behavior.fillPassword)
         .navigationTitle(HostStrings.text("default-behavior"))
         .navigationBarTitleDisplayMode(.inline)
         .alert(HostStrings.text("defaults-auto-title"), isPresented: $showAutoConsent) {

@@ -14,8 +14,11 @@ struct HostRootView: View {
     @StateObject private var model = NativeSettingsModel(store: .appGroup())
     @State private var showReset = false
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State private var settingsDestination: HostSettingsDestination? = .siteBehavior
+    @State private var settingsColumns = NavigationSplitViewVisibility.all
+    /// Opens site behavior on top of the single-column Settings list when Home links to it.
+    @State private var showsSiteBehavior = false
+    @State private var settingsVisits = 0
     let onAppearanceChange: (String) -> Void
 
     init(appLinks: HostAppLinks, onAppearanceChange: @escaping (String) -> Void) {
@@ -26,20 +29,20 @@ struct HostRootView: View {
 
     var body: some View {
         TabView(selection: $navigation.tab) {
-            home
+            HostHomeView(navigation: $navigation, safari: safari, model: model, openSiteBehavior: openSiteBehavior)
+                .overlay(alignment: .bottom) { NativeReloadToast(model: model).padding(16) }
                 .tabItem { Label(HostStrings.text("home"), systemImage: "house").accessibilityIdentifier("tab-home") }
                 .tag(HostTab.home)
             NavigationStack { NativeExcludedSitesView(model: model) }
                 .overlay(alignment: .bottom) { NativeReloadToast(model: model).padding(16) }
-                .tabItem { Label(HostStrings.text("excluded-sites"), systemImage: "globe").accessibilityIdentifier("tab-whitelist") }
+                .tabItem { Label(HostStrings.text("excluded-sites"), systemImage: "nosign").accessibilityIdentifier("tab-whitelist") }
                 .tag(HostTab.whitelist)
             settings.id(appLinks.settingsRequests)
                 .overlay(alignment: .bottom) { NativeReloadToast(model: model).padding(16) }
                 .tabItem { Label(HostStrings.text("settings"), systemImage: "gearshape").accessibilityIdentifier("tab-settings") }
                 .tag(HostTab.settings)
         }
-        .tint(Color(red: 0.40, green: 0.40, blue: 0.90))
-        .accentColor(Color(red: 0.40, green: 0.40, blue: 0.90))
+        .tint(HostTheme.accent)
         .preferredColorScheme(HostAppearance(rawValue: appearance)?.colorScheme)
         .onChange(of: appearance) { value in onAppearanceChange(value) }
         .onChange(of: navigation.completed) { completed in
@@ -50,6 +53,7 @@ struct HostRootView: View {
             guard request > handledSettingsRequest else { return }
             handledSettingsRequest = request
             settingsDestination = .siteBehavior
+            showsSiteBehavior = false
             showReset = false
             safari.showSettingsHelp = false
             navigation.openSettings()
@@ -59,12 +63,12 @@ struct HostRootView: View {
             if phase == .active { safari.refresh(); model.reload() }
         }
         .fullScreenCover(isPresented: initialGuidePresented) {
-            HostGuideView(navigation: $navigation, usesCenteredLayout: usesRegularLayout, safari: safari)
+            HostGuideView(navigation: $navigation, safari: safari).tint(HostTheme.accent)
         }
         .sheet(isPresented: replayGuidePresented) {
-            HostGuideView(navigation: $navigation, usesCenteredLayout: usesRegularLayout, safari: safari)
+            HostGuideView(navigation: $navigation, safari: safari).tint(HostTheme.accent)
         }
-        .sheet(isPresented: rootSettingsHelpPresented) { HostSettingsHelp() }
+        .sheet(isPresented: rootSettingsHelpPresented) { HostSettingsHelp().tint(HostTheme.accent) }
         .alert(HostStrings.text("reset-title"), isPresented: $showReset) {
             Button(HostStrings.text("cancel"), role: .cancel) {}
             Button(HostStrings.text("reset"), role: .destructive) { model.reset() }
@@ -87,206 +91,38 @@ struct HostRootView: View {
         })
     }
 
-    private var home: some View {
-        NavigationStack {
-            Group {
-                if usesRegularLayout { padHome }
-                else { phoneHome }
-            }
-            .navigationTitle("iFakerX")
-            .navigationBarTitleDisplayMode(.inline)
-        }
-    }
-
-    private var phoneHome: some View {
-        VStack(spacing: 0) {
-            ScrollView {
-                VStack(spacing: 28) {
-                    Image("LargeIcon").resizable().scaledToFit().frame(width: 88, height: 88).clipShape(RoundedRectangle(cornerRadius: 20))
-                    Text(HostStrings.text("home-autofill")).font(.title.bold())
-                        .accessibilityIdentifier("home-title")
-                    VStack(spacing: 12) {
-                        Image(systemName: homeState.symbol)
-                            .font(.system(size: 88, weight: .light))
-                            .foregroundStyle(homeTint)
-                            .accessibilityHidden(true)
-                        Text(homeState.title).font(.largeTitle.bold())
-                            .multilineTextAlignment(.center)
-                            .accessibilityIdentifier("extension-status")
-                        if homeState.isEnabled {
-                            Text(HostStrings.text("home-extension-enabled"))
-                                .font(.subheadline).foregroundStyle(.secondary)
-                                .multilineTextAlignment(.center)
-                                .accessibilityIdentifier("home-access-status")
-                        }
-                    }
-                    NativePolicyNotice(model: model)
-                }
-                .frame(maxWidth: 480)
-                .frame(maxWidth: .infinity)
-                .padding(24)
-            }
-            .accessibilityIdentifier("home-phone-scroll")
-            .overlay(alignment: .bottom) { NativeReloadToast(model: model).padding(16) }
-            Button(HostSettingsHelp.buttonTitle) { safari.openSettings() }
-                .buttonStyle(HostPrimaryButton())
-                .accessibilityIdentifier("home-safari-settings")
-                .frame(maxWidth: 480)
-                .frame(maxWidth: .infinity)
-                .padding(.horizontal, 24)
-                .padding(.top, 12)
-                .padding(.bottom, 24)
-        }
-    }
-
-    private var padHome: some View {
-        GeometryReader { safeGeometry in
-            GeometryReader { geometry in
-                let safeFrame = safeGeometry.frame(in: .global)
-                let fullFrame = geometry.frame(in: .global)
-                let topInset = max(0, max(safeGeometry.safeAreaInsets.top, safeFrame.minY - fullFrame.minY))
-                let bottomInset = max(0, max(safeGeometry.safeAreaInsets.bottom, fullFrame.maxY - safeFrame.maxY))
-                padHomeLayout(size: geometry.size, topInset: topInset, bottomInset: bottomInset)
-            }
-            .ignoresSafeArea(.container)
-        }
-    }
-
-    private func padHomeLayout(size: CGSize, topInset: CGFloat, bottomInset: CGFloat) -> some View {
-        ViewThatFits(in: .vertical) {
-            VStack(spacing: 0) {
-                padHomeHeader
-                    .padding(.top, topInset)
-                    .padding(.bottom, 24)
-                    .frame(minHeight: max(0, size.height / 2 - 66))
-                    .fixedSize(horizontal: false, vertical: true)
-                padHomeIndicator
-                Spacer(minLength: 32)
-                VStack(spacing: 12) {
-                    NativePolicyNotice(model: model)
-                    padHomeActions
-                }
-                .frame(maxWidth: 320)
-                .fixedSize(horizontal: false, vertical: true)
-                .overlay(alignment: .top) { padHomeToast }
-                .padding(.bottom, max(56, bottomInset + 22))
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .padding(.horizontal, 48)
-            VStack(spacing: 16) {
-                ScrollView {
-                    VStack(spacing: 28) {
-                        padHomeHeader
-                        padHomeIndicator
-                        NativePolicyNotice(model: model)
-                    }
-                    .frame(maxWidth: 560)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 24)
-                }
-                .scrollBounceBehavior(.basedOnSize)
-                .accessibilityIdentifier("home-ipad-scroll")
-                padHomeActions
-                    .frame(maxWidth: 320)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .overlay(alignment: .top) { padHomeToast }
-                    .padding(.bottom, max(24, bottomInset + 12))
-            }
-            .padding(.top, topInset)
-            .padding(.horizontal, 24)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("home-ipad-layout")
-    }
-
-    private var padHomeHeader: some View {
-        VStack(spacing: 24) {
-            Image("LargeIcon").resizable().scaledToFit()
-                .frame(width: 160, height: 160)
-                .clipShape(RoundedRectangle(cornerRadius: 36))
-            Text(HostStrings.text("home-autofill")).font(.largeTitle.bold())
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: 560)
-                .accessibilityIdentifier("home-title")
-        }
-        .frame(maxWidth: 560)
-        .fixedSize(horizontal: false, vertical: true)
-    }
-
-    private var padHomeIndicator: some View {
-        VStack(spacing: 18) {
-            Image(systemName: homeState.symbol).resizable().scaledToFit()
-                .frame(width: 132, height: 132)
-                .foregroundStyle(homeTint)
-                .accessibilityHidden(true)
-            Text(homeState.title).font(.largeTitle.bold())
-                .multilineTextAlignment(.center)
-                .accessibilityIdentifier("extension-status")
-            if homeState.isEnabled {
-                Text(HostStrings.text("home-extension-enabled"))
-                    .font(.body).foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .accessibilityIdentifier("home-access-status")
-            }
-        }
-        .frame(maxWidth: 560)
-        .fixedSize(horizontal: false, vertical: true)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("home-status-indicator")
-    }
-
-    private var padHomeActions: some View {
-        VStack(spacing: 8) {
-            Button(HostSettingsHelp.buttonTitle) { safari.openSettings() }
-                .buttonStyle(HostPrimaryButton()).accessibilityIdentifier("home-safari-settings")
-        }
-    }
-
-    /// Floats just above the bottom actions, so they stay reachable.
-    private var padHomeToast: some View {
-        NativeReloadToast(model: model).alignmentGuide(.top) { $0[.bottom] + 12 }
-    }
-
-    private var homeState: HostHomeState {
-        HostHomeState(extensionStatus: safari.status, settingsReady: model.canEdit)
-    }
-
-    private var homeTint: Color {
-        if homeState == .settingsAttention { return .orange }
-        return homeState.isEnabled ? .accentColor : .secondary
-    }
-
-    private var usesRegularLayout: Bool {
-        horizontalSizeClass == .regular && verticalSizeClass == .regular
+    private func openSiteBehavior() {
+        settingsDestination = .siteBehavior
+        showsSiteBehavior = true
+        settingsVisits += 1
+        navigation.tab = .settings
     }
 
     @ViewBuilder private var settings: some View {
-        GeometryReader { geometry in
-            if HostSettingsLayout.usesColumns(availableWidth: Double(geometry.size.width), regular: usesRegularLayout) {
-                HStack(spacing: 0) {
-                    NavigationStack {
-                        List(selection: $settingsDestination) {
-                            settingsSections(split: true)
-                        }
-                        .listStyle(.sidebar)
-                        .accessibilityIdentifier("settings-sidebar")
-                        .navigationTitle(HostStrings.text("settings"))
-                        .navigationBarTitleDisplayMode(.inline)
-                    }
-                    .frame(width: HostSettingsLayout.sidebarWidth)
-                    Divider()
-                    NavigationStack { settingsDetail }.id(settingsDestination)
+        if horizontalSizeClass == .regular {
+            NavigationSplitView(columnVisibility: $settingsColumns) {
+                List(selection: $settingsDestination) {
+                    settingsSections(split: true)
                 }
-            } else {
-                NavigationStack {
-                    List {
-                        settingsSections(split: false)
-                    }
-                    .navigationTitle(HostStrings.text("settings"))
-                    .navigationBarTitleDisplayMode(.inline)
-                }
+                .listStyle(.sidebar)
+                .accessibilityIdentifier("settings-sidebar")
+                .navigationTitle(HostStrings.text("settings"))
+                .navigationBarTitleDisplayMode(.inline)
+                .navigationSplitViewColumnWidth(HostSettingsLayout.sidebarWidth)
+            } detail: {
+                NavigationStack { settingsDetail }.id(settingsDestination)
             }
+            .navigationSplitViewStyle(.balanced)
+        } else {
+            NavigationStack {
+                List {
+                    settingsSections(split: false)
+                }
+                .navigationTitle(HostStrings.text("settings"))
+                .navigationBarTitleDisplayMode(.inline)
+                .navigationDestination(isPresented: $showsSiteBehavior) { NativeSiteBehaviorsView(model: model) }
+            }
+            .id(settingsVisits)
         }
     }
 
@@ -305,35 +141,35 @@ struct HostRootView: View {
         NativePolicyNotice(model: model)
         Section {
             if split {
-                Label(HostStrings.text("site-behavior"), systemImage: "slider.horizontal.3")
+                HostRowLabel(title: HostStrings.text("site-behavior"), symbol: "slider.horizontal.3", selected: settingsDestination == .siteBehavior)
                     .tag(HostSettingsDestination.siteBehavior)
                     .accessibilityIdentifier("site-behavior-link")
             } else {
                 NavigationLink { NativeSiteBehaviorsView(model: model) } label: {
-                    Label(HostStrings.text("site-behavior"), systemImage: "slider.horizontal.3")
+                    HostRowLabel(title: HostStrings.text("site-behavior"), symbol: "slider.horizontal.3")
                 }.accessibilityIdentifier("site-behavior-link")
             }
         } header: {
-            Text(HostStrings.text("behavior"))
+            Text(HostStrings.text("autofill"))
         } footer: {
             Text(HostStrings.text("site-defaults"))
         }
         Section("Safari") {
-            Button { safari.openSettings() } label: { Label(HostStrings.text("extension"), systemImage: "gearshape") }
+            Button { safari.openSettings() } label: { HostRowLabel(title: HostStrings.text("extension"), symbol: "gearshape") }
         }
         Section(HostStrings.text("display")) {
             if split { appearancePicker.pickerStyle(.menu) }
             else { appearancePicker }
         }
         Section {
-            Button { safari.showSettingsHelp = false; navigation.showGuide() } label: { Label(HostStrings.text("how-to"), systemImage: "questionmark.circle") }
+            Button { safari.showSettingsHelp = false; navigation.showGuide() } label: { HostRowLabel(title: HostStrings.text("how-to"), symbol: "questionmark.circle") }
                 .accessibilityIdentifier("show-guide")
             if split {
-                Label(HostStrings.text("about"), systemImage: "info.circle")
+                HostRowLabel(title: HostStrings.text("about"), symbol: "info.circle", selected: settingsDestination == .about)
                     .tag(HostSettingsDestination.about)
                     .accessibilityIdentifier("about-link")
             } else {
-                NavigationLink { HostAboutView() } label: { Label(HostStrings.text("about"), systemImage: "info.circle") }
+                NavigationLink { HostAboutView() } label: { HostRowLabel(title: HostStrings.text("about"), symbol: "info.circle") }
                     .accessibilityIdentifier("about-link")
             }
         }
@@ -343,9 +179,138 @@ struct HostRootView: View {
     }
 
     private var appearancePicker: some View {
-        Picker(HostStrings.text("appearance"), selection: $appearance) {
+        Picker(selection: $appearance) {
             ForEach(HostAppearance.allCases, id: \.rawValue) { item in Text(item.title).tag(item.rawValue) }
+        } label: {
+            HostRowLabel(title: HostStrings.text("appearance"), symbol: "circle.lefthalf.filled")
         }.accessibilityIdentifier("appearance-picker")
+    }
+}
+
+/// The dashboard: what Safari and the app settings report, and the current filling setup.
+struct HostHomeView: View {
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Binding var navigation: HostNavigation
+    @ObservedObject var safari: HostSafariState
+    @ObservedObject var model: NativeSettingsModel
+    let openSiteBehavior: () -> Void
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    statusCard.padding(.vertical, 8)
+                }
+                NativePolicyNotice(model: model, showReloadButton: false)
+                overview
+            }
+            .listStyle(.insetGrouped)
+            .accessibilityIdentifier("home-list")
+            .navigationTitle("iFakerX")
+            .navigationBarTitleDisplayMode(.large)
+        }
+    }
+
+    private var homeState: HostHomeState {
+        HostHomeState(extensionStatus: safari.status, settingsReady: model.canEdit)
+    }
+
+    private var statusTint: Color {
+        if homeState.isEnabled { return .green }
+        return homeState.isChecking ? .secondary : .orange
+    }
+
+    @ViewBuilder private var statusCard: some View {
+        if horizontalSizeClass == .regular {
+            HStack(spacing: 24) {
+                statusRow
+                statusAction.frame(width: 280)
+            }
+        } else {
+            VStack(spacing: 16) {
+                statusRow
+                statusAction
+            }
+        }
+    }
+
+    private var statusRow: some View {
+        HStack(spacing: 14) {
+            HostAppIcon(size: 48)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Image(systemName: homeState.symbol).foregroundStyle(statusTint).accessibilityHidden(true)
+                    Text(homeState.title).accessibilityIdentifier("extension-status")
+                }
+                .font(.headline)
+                Text(homeState.subtitle)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("home-status-detail")
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if HostSafariState.canCheckState && !homeState.isChecking && homeState != .settingsAttention {
+                Button { safari.refresh(); model.reload() } label: {
+                    Image(systemName: "arrow.clockwise")
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel(HostStrings.text("check-again"))
+                .accessibilityIdentifier("home-check-again")
+            }
+        }
+    }
+
+    /// Opening Safari is only the main action while something there needs attention.
+    @ViewBuilder private var statusAction: some View {
+        if homeState == .settingsAttention {
+            Button(HostStrings.text("reload-settings")) { model.reload() }
+                .buttonStyle(HostPrimaryButton())
+                .accessibilityIdentifier("home-reload-settings")
+        } else if homeState.isEnabled || homeState.isChecking {
+            Button(HostStrings.text("check-safari-settings")) { safari.openSettings() }
+                .buttonStyle(HostSecondaryButton())
+                .accessibilityIdentifier("home-safari-settings")
+        } else {
+            Button(HostSettingsHelp.buttonTitle) { safari.openSettings() }
+                .buttonStyle(HostPrimaryButton())
+                .accessibilityIdentifier("home-safari-settings")
+        }
+    }
+
+    private var overview: some View {
+        let policy = model.snapshot?.policy
+        return Section(HostStrings.text("overview")) {
+            overviewRow("overview-default", symbol: "slider.horizontal.3", action: openSiteBehavior,
+                        value: policy.map { HostStrings.text("mode-" + $0.effectiveDefaultBehavior.mode) } ?? "—")
+            overviewRow("excluded-sites", symbol: "nosign", action: { navigation.tab = .whitelist },
+                        value: siteCount(policy?.excludedOrigins.count))
+            overviewRow("site-overrides", symbol: "globe", action: openSiteBehavior,
+                        value: siteCount(policy?.siteOverrides.count))
+            overviewRow("setup-guide", symbol: "questionmark.circle", action: { navigation.showGuide() })
+        }
+    }
+
+    private func siteCount(_ count: Int?) -> String {
+        count.map { String(format: HostStrings.text("site-count"), $0) } ?? "—"
+    }
+
+    private func overviewRow(_ key: String, symbol: String, action: @escaping () -> Void, value: String? = nil) -> some View {
+        Button(action: action) {
+            LabeledContent {
+                HStack(spacing: 8) {
+                    if let value { Text(value).monospacedDigit().foregroundStyle(Color.secondary) }
+                    Image(systemName: "chevron.forward")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                        .accessibilityHidden(true)
+                }
+            } label: {
+                HostRowLabel(title: HostStrings.text(key), symbol: symbol)
+            }
+        }
+        .accessibilityIdentifier("home-" + key)
     }
 }
 #endif

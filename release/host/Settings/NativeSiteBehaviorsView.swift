@@ -7,11 +7,13 @@ struct NativeSiteBehaviorsView: View {
     @ObservedObject var model: NativeSettingsModel
     @State private var editor: SiteEditorSelection?
     @State private var deletion: NativeSiteDeletion?
+    @State private var searchText = ""
 
     var body: some View {
         List {
             NativePolicyNotice(model: model)
             if model.canEdit, let snapshot = model.snapshot {
+                let sites = snapshot.policy.siteOverrides.filter { NativeSiteSearch.matches($0.origin, query: searchText) }
                 Section {
                     NavigationLink { NativeDefaultsEditor(model: model) } label: {
                         Text(HostStrings.text("default-behavior"))
@@ -20,35 +22,41 @@ struct NativeSiteBehaviorsView: View {
                     Text(HostStrings.text("defaults-description"))
                 }
                 Section(HostStrings.text("site-overrides")) {
-                    if snapshot.policy.siteOverrides.isEmpty { Text(HostStrings.text("site-empty")).foregroundStyle(.secondary) }
-                    ForEach(snapshot.policy.siteOverrides, id: \.origin) { site in
-                        HStack {
-                            Button {
-                                editor = SiteEditorSelection(site: site, originalOrigin: site.origin, revision: snapshot.revision)
-                            } label: {
-                                VStack(alignment: .leading, spacing: 5) {
-                                    Text(site.origin)
-                                    Text(HostStrings.text(snapshot.policy.excludedOrigins.contains(site.origin) ? "excluded-status" :
-                                        !NativeSettingsModel.selectableTriggers.contains(site.trigger) ? "trigger-required" : "mode-" + site.mode))
-                                        .font(.caption).foregroundStyle(.secondary)
-                                }
-                            }
-                            .buttonStyle(.borderless).accessibilityIdentifier("site-row-" + site.origin)
-                            Spacer()
-                            Button(role: .destructive) { deletion = NativeSiteDeletion(origin: site.origin, revision: snapshot.revision) } label: { Image(systemName: "trash") }
-                                .buttonStyle(.borderless).accessibilityLabel(HostStrings.text("remove-site"))
-                                .accessibilityIdentifier("site-delete-" + site.origin)
-                        }
+                    if snapshot.policy.siteOverrides.isEmpty {
+                        Text(HostStrings.text("site-empty")).foregroundStyle(.secondary)
+                    } else if sites.isEmpty {
+                        NativeSearchEmptyState(query: searchText)
                     }
-                    Button {
-                        editor = SiteEditorSelection(site: model.newSiteOverride(origin: ""), originalOrigin: nil, revision: snapshot.revision)
-                    } label: { Label(HostStrings.text("add-site"), systemImage: "plus") }
-                        .accessibilityIdentifier("site-add").disabled(snapshot.policy.siteOverrides.count >= 100)
+                    ForEach(sites, id: \.origin) { site in
+                        Button {
+                            editor = SiteEditorSelection(site: site, originalOrigin: site.origin, revision: snapshot.revision)
+                        } label: {
+                            siteLabel(site, excluded: snapshot.policy.excludedOrigins.contains(site.origin))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("site-row-" + site.origin)
+                        .swipeActions(edge: .trailing, allowsFullSwipe: false) { deleteButton(site.origin, snapshot: snapshot) }
+                        .contextMenu { deleteButton(site.origin, snapshot: snapshot) }
+                    }
                 }
             }
         }
+        .searchable(text: $searchText)
+        .textInputAutocapitalization(.never)
+        .autocorrectionDisabled()
         .navigationTitle(HostStrings.text("site-behavior"))
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if model.canEdit, let snapshot = model.snapshot {
+                ToolbarItem(placement: .primaryAction) {
+                    Button {
+                        editor = SiteEditorSelection(site: model.newSiteOverride(origin: ""), originalOrigin: nil, revision: snapshot.revision)
+                    } label: { Label(HostStrings.text("add-site"), systemImage: "plus") }
+                        .accessibilityIdentifier("site-add")
+                        .disabled(snapshot.policy.siteOverrides.count >= 100)
+                }
+            }
+        }
         .sheet(item: $editor) { selection in
             NativeSiteEditor(model: model, selection: selection)
         }
@@ -57,6 +65,29 @@ struct NativeSiteBehaviorsView: View {
             Button(HostStrings.text("delete"), role: .destructive) { model.removeSite(item.origin, expectedRevision: item.revision) }
                 .accessibilityIdentifier("site-delete-confirm")
         } message: { item in Text(item.origin) }
+    }
+
+    private func siteLabel(_ site: NativeSiteOverride, excluded: Bool) -> some View {
+        let status = excluded ? "excluded-status" :
+            !NativeSettingsModel.selectableTriggers.contains(site.trigger) ? "trigger-required" : "mode-" + site.mode
+        return HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(site.origin).foregroundStyle(.primary)
+                Text(HostStrings.text(status)).font(.caption).foregroundStyle(.secondary)
+            }
+            .multilineTextAlignment(.leading)
+            Spacer()
+            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                .accessibilityHidden(true)
+        }
+        .contentShape(Rectangle())
+    }
+
+    private func deleteButton(_ origin: String, snapshot: NativePolicySnapshot) -> some View {
+        Button(role: .destructive) { deletion = NativeSiteDeletion(origin: origin, revision: snapshot.revision) } label: {
+            Label(HostStrings.text("delete"), systemImage: "trash")
+        }
+        .accessibilityIdentifier("site-delete-" + origin)
     }
 }
 
@@ -79,6 +110,7 @@ private struct NativeSiteEditor: View {
     let selection: SiteEditorSelection
     @State private var site: NativeSiteOverride
     @State private var passwordPolicy: NativePasswordPolicy
+    @State private var initialPasswordPolicy: NativePasswordPolicy
     @State private var consent: AutoConsentRequest?
     /// The site named when automatic filling was allowed. Empty when no valid site was named, which matches no site.
     @State private var approvedOrigin: String?
@@ -88,8 +120,12 @@ private struct NativeSiteEditor: View {
         self.selection = selection
         _site = State(initialValue: selection.site)
         let inherited = model.snapshot?.policy.effectiveDefaultBehavior.passwordPolicy
-        _passwordPolicy = State(initialValue: selection.site.passwordPolicy ?? inherited ?? .builtIn)
+        let policy = selection.site.passwordPolicy ?? inherited ?? .builtIn
+        _passwordPolicy = State(initialValue: policy)
+        _initialPasswordPolicy = State(initialValue: policy)
     }
+
+    private var hasUnsavedChanges: Bool { site != selection.site || passwordPolicy != initialPasswordPolicy }
 
     var body: some View {
         NavigationStack {
@@ -100,8 +136,8 @@ private struct NativeSiteEditor: View {
                         .accessibilityIdentifier("site-origin")
                 } footer: {
                     Text(HostStrings.text("origin-help")).font(.footnote).foregroundStyle(.secondary)
+                        .modifier(NativeInputFooter(model: model))
                 }
-                NativeInputNotice(model: model)
                 Section {
                     Picker(HostStrings.text("trigger"), selection: $site.trigger) {
                         if !NativeSettingsModel.selectableTriggers.contains(site.trigger) {
@@ -157,14 +193,18 @@ private struct NativeSiteEditor: View {
                 Text([request.origin, HostStrings.text("auto-warning")].compactMap { $0 }.joined(separator: "\n\n"))
             }
         }
+        .interactiveDismissDisabled(hasUnsavedChanges)
+        .tint(HostTheme.accent)
     }
 
     private func requestConsent(savesOnApproval: Bool) {
-        consent = AutoConsentRequest(origin: try? NativeOrigin.normalize(site.origin), savesOnApproval: savesOnApproval)
+        let origin = try? NativeOrigin.normalize(NativeOrigin.addingDefaultScheme(site.origin))
+        consent = AutoConsentRequest(origin: origin, savesOnApproval: savesOnApproval)
     }
 
     private func save() {
         var saved = site
+        saved.origin = NativeOrigin.addingDefaultScheme(site.origin)
         saved.passwordPolicy = passwordPolicy
         if model.saveSite(saved, originalOrigin: selection.originalOrigin, expectedRevision: selection.revision, approvedOrigin: approvedOrigin) {
             dismiss()

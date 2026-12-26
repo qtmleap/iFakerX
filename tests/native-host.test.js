@@ -10,11 +10,29 @@ import { readHostFile, readHostGroup, hostSourceFiles } from './helpers/native-s
 
 const app = () => readHostGroup('app');
 const settings = () => readHostGroup('settings');
+const strings = language => fs.readFileSync(new URL(`../release/host/${language}.lproj/Localizable.strings`, import.meta.url), 'utf8');
+const value = (language, key) => new RegExp(`^"${key}" = "(.+)";$`, 'm').exec(strings(language))?.[1];
 
-test('guide text begins with a small shared top inset', () => {
-  const source = readHostFile('App/HostGuideView.swift');
-  const content = source.slice(source.indexOf('private func guideContent('), source.indexOf('@ViewBuilder private func guideCopy('));
-  assert.match(content, /ZStack\(alignment: \.topLeading\)[\s\S]*?\.frame\(maxWidth: \.infinity, alignment: \.leading\)\s*\.padding\(\.top, 8\)\s*guideCopy/);
+test('onboarding is a two-page swipeable carousel drawn in the brand tint', () => {
+  const guide = readHostFile('App/HostGuideView.swift');
+  assert.match(readHostFile('App/HostModels.swift'), /enum HostGuideStep: Int, CaseIterable \{\s*case welcome, setup\s/);
+  assert.match(guide, /TabView\(selection: \$page\) \{\s*ForEach\(HostGuideStep\.allCases, id: \\\.self\) \{ step in\s*guidePage\(step\)\.tag\(step\)/);
+  assert.match(guide, /\.tabViewStyle\(\.page\(indexDisplayMode: \.never\)\)/);
+  assert.match(guide, /\.tint\(HostTheme\.accent\)/);
+  assert.match(guide, /\.onChange\(of: page\) \{ navigation\.selectStep\(\$0\) \}/, 'a swipe updates the model without completing the guide');
+  assert.match(guide, /withAnimation\(reduceMotion \? nil : /);
+  assert.match(guide, /accessibilityIdentifier\("guide-page-\\\(step\.rawValue \+ 1\)"\)/);
+  for (const illustration of ['GuideAutofillIllustration', 'GuideSafariSetupIllustration']) {
+    assert.match(guide, new RegExp(`${illustration}\\(`));
+    assert.match(readHostFile('App/HostGuideIllustrations.swift'), new RegExp(`struct ${illustration}: View`));
+  }
+  assert.match(readHostFile('App/HostTheme.swift'), /static let accent = adaptive\(light: [^\n]+, dark: /);
+  const source = app() + settings();
+  assert.doesNotMatch(source, /Color\.(?:blue|accentColor)|\.tint\(\.blue\)|\.systemBlue/, 'no untinted system blue');
+  const root = readHostFile('App/HostRootView.swift');
+  assert.equal(root.split('HostGuideView(navigation: $navigation, safari: safari).tint(HostTheme.accent)').length, 3, 'cover and sheet');
+  assert.match(root, /\.tag\(HostTab\.settings\)\s*\}\s*\.tint\(HostTheme\.accent\)/);
+  assert.match(readHostFile('App/ViewController.swift'), /view\.tintColor = UIColor\(HostTheme\.accent\)/);
 });
 
 test('settings explanations are section footers rather than list rows', () => {
@@ -53,17 +71,19 @@ test('actual containing app implements persistent native navigation and honest S
   }
 });
 
-test('About explains the privacy concept with readable localized copy', () => {
-  const aboutSource = readHostFile('App/HostAboutView.swift');
-  const about = aboutSource.slice(aboutSource.indexOf('struct HostAboutView:'), aboutSource.indexOf('private struct HostPrivacyView:'));
-  assert.match(about, /HostStrings\.text\("about-description"\)/);
-  assert.match(about, /accessibilityIdentifier\("about-description"\)/);
-  assert.match(about, /frame\(maxWidth: 480/);
-  const japanese = fs.readFileSync(new URL('../release/host/ja.lproj/Localizable.strings', import.meta.url), 'utf8');
-  const english = fs.readFileSync(new URL('../release/host/en.lproj/Localizable.strings', import.meta.url), 'utf8');
-  assert.match(japanese, /"about-tagline" = "不必要な個人情報は、提供しない。"/);
-  assert.match(japanese, /"about-description" = ".*ランダムなダミー情報.*前提を変えることを目指します。"/);
-  assert.match(english, /"about-description" = ".*randomly generated dummy information.*aims to challenge/);
+test('About shows the version, tagline and privacy route, and the privacy copy states its limits', () => {
+  const source = readHostFile('App/HostAboutView.swift');
+  const [about, privacy] = source.split('private struct HostPrivacyView:');
+  assert.match(about, /accessibilityIdentifier\("app-version"\)/);
+  assert.match(about, /HostStrings\.text\("about-tagline"\)/);
+  assert.match(about, /NavigationLink \{ HostPrivacyView\(\) \}[\s\S]*?accessibilityIdentifier\("privacy-link"\)/);
+  for (const key of ['privacy-no-storage', 'privacy-generated', 'privacy-settings', 'privacy-address', 'phone-warning', 'privacy-uses']) {
+    assert.ok(privacy.includes(`HostStrings.text("${key}")`), key);
+  }
+  assert.equal(value('ja', 'about-tagline'), '不必要な個人情報は、提供しない。');
+  assert.match(value('ja', 'privacy-generated'), /開発者に送信せず保存もしません。入力先のサイトは値を読み取れます。/);
+  assert.match(value('en', 'privacy-generated'), /not stored or sent to the developer\. The website can read filled values\./);
+  assert.match(value('ja', 'privacy-uses'), /登録ボタンは自動で押しません/);
 });
 
 test('release launch controller hosts native screens instead of the static guide', () => {
@@ -100,74 +120,49 @@ test('native modal presentations honor the selected app appearance', () => {
   assert.match(components, /case \.dark: return \.dark/);
 });
 
-test('first-run guide uses a non-dismissible cover and completed guide reopens as a sheet', () => {
-  const source = app();
-  assert.match(source, /\.fullScreenCover\(isPresented: initialGuidePresented\)/);
-  assert.match(source, /\.sheet\(isPresented: replayGuidePresented\)/);
-  assert.match(source, /\.interactiveDismissDisabled\(!navigation\.completed\)/);
-  assert.match(source, /Button\(role: \.close\)/);
-  assert.match(source, /NavigationStack\(path: guidePath\)/);
-  assert.doesNotMatch(source, /accessibilityIdentifier\("guide-back"\)/);
-  assert.match(source, /struct HostGuideView: View/);
-  const rootView = readHostFile('App/HostRootView.swift');
-  assert.match(rootView, /TabView\(selection: \$navigation\.tab\)/);
-  assert.doesNotMatch(rootView, /if let step = navigation\.step/);
-  const guideView = readHostFile('App/HostGuideView.swift');
-  assert.match(guideView, /\.sheet\(isPresented: \$safari\.showSettingsHelp\)/);
-  assert.doesNotMatch(guideView, /showActivation|NativeActivationView|review-scope/);
+test('first run is a cover that can always be deferred, and a replay is a closable sheet', () => {
+  const root = readHostFile('App/HostRootView.swift');
+  assert.match(root, /\.fullScreenCover\(isPresented: initialGuidePresented\)/);
+  assert.match(root, /\.sheet\(isPresented: replayGuidePresented\)/);
+  assert.match(root, /TabView\(selection: \$navigation\.tab\)/);
+  const guide = readHostFile('App/HostGuideView.swift');
+  assert.match(guide, /\.interactiveDismissDisabled\(!navigation\.completed\)/);
+  assert.match(guide, /if !isReplay \{\s*Button\(HostStrings\.text\("guide-later"\)\) \{ safari\.showSettingsHelp = false; navigation\.deferSetup\(\) \}\s*\.accessibilityIdentifier\("guide-later"\)/,
+    'deferring depends on no Safari state and never claims activation');
+  assert.match(guide, /Button\(role: \.close\) \{ safari\.showSettingsHelp = false; navigation\.closeGuide\(\) \}/);
+  assert.match(guide, /ToolbarItem\(placement: \.navigationBarTrailing\) \{ dismissButton \}/);
+  assert.match(guide, /\.sheet\(isPresented: \$safari\.showSettingsHelp\)/);
+  assert.doesNotMatch(guide, /showActivation|NativeActivationView|review-scope|manual-enabled|skipGuideFallback/);
 });
 
-test('guide shares observed Safari state and pins one footer outside fitting content', () => {
-  const source = app();
-  const guideView = readHostFile('App/HostGuideView.swift');
-  const rootView = readHostFile('App/HostRootView.swift');
-  assert.match(rootView, /horizontalSizeClass == \.regular && verticalSizeClass == \.regular/);
-  assert.equal((rootView.match(/HostGuideView\(navigation: \$navigation, usesCenteredLayout: usesRegularLayout, safari: safari\)/g) || []).length, 2);
-  assert.match(guideView, /let usesCenteredLayout: Bool/);
-  assert.match(guideView, /@ObservedObject var safari: HostSafariState/);
-  assert.doesNotMatch(guideView, /@StateObject private var safari/);
-  assert.match(guideView, /\.safeAreaInset\(edge: \.bottom\)/);
-  assert.equal((guideView.match(/guideButton\(step\)/g) || []).length, 1);
-  assert.match(guideView, /\.disabled\(!canAdvance/);
-  assert.match(guideView, /navigation\.advance\(allowed: canAdvance/);
-  assert.match(guideView, /guide-manual-enabled/);
-  assert.match(guideView, /guide-check-again/);
-  assert.match(rootView, /\.sheet\(isPresented: rootSettingsHelpPresented\)/);
-  assert.match(source, /@Environment\(\\\.isEnabled\) private var isEnabled/);
-  assert.match(source, /\.opacity\(isEnabled \? 1 : 0\.4\)/);
-  assert.match(guideView, /ViewThatFits\(in: \.vertical\)/);
-  assert.match(guideView, /GeometryReader \{ geometry in/);
-  assert.match(guideView, /let compact = geometry\.size\.height < 620/);
-  assert.doesNotMatch(guideView, /if !compact \|\| step == \.intro/);
-  assert.match(guideView, /ZStack\(alignment: \.topLeading\)/);
-  assert.doesNotMatch(guideView, /UIDevice|UIScreen|horizontalSizeClass|verticalSizeClass/);
-  assert.doesNotMatch(guideView, /step == \.intro \? 320/);
-  assert.match(guideView, /frame\(maxWidth: usesCenteredLayout \? 320 : 480\)/);
+test('guide shares observed Safari state and pins one primary action outside the pages', () => {
+  const guide = readHostFile('App/HostGuideView.swift');
+  assert.match(guide, /@ObservedObject var safari: HostSafariState/);
+  assert.doesNotMatch(guide, /@StateObject private var safari/);
+  assert.match(guide, /\.tabViewStyle\([^\n]+\)\s*footer\s*\}/);
+  assert.equal(guide.split('accessibilityIdentifier("guide-next")').length, 2);
+  assert.match(guide, /page\.action\(extensionStatus: safari\.status, canCheckState: HostSafariState\.canCheckState\)/);
+  assert.match(guide, /case \.openSettings: safari\.openSettings\(\)\s*case \.next, \.finish, \.confirmManually: navigation\.advance\(\)/);
+  assert.match(guide, /ScrollView \{[\s\S]*?\.scrollBounceBehavior\(\.basedOnSize\)/, 'large text stays reachable');
+  assert.doesNotMatch(guide, /UIDevice|UIScreen|horizontalSizeClass|verticalSizeClass/);
+  const illustrations = readHostFile('App/HostGuideIllustrations.swift');
+  assert.match(illustrations, /if HostSafariState\.canCheckState \{\s*Divider\(\)\s*statusRow/, 'no status claim where Safari cannot report one');
+  assert.match(illustrations, /Text\(status\.title\)[\s\S]*?accessibilityIdentifier\("guide-extension-status"\)/);
+  assert.match(illustrations, /accessibilityIdentifier\("guide-check-again"\)/);
+  assert.match(readHostFile('App/HostRootView.swift'), /\.sheet\(isPresented: rootSettingsHelpPresented\)/);
 });
 
-test('guide offers a fallback in page content without adding a second footer action', () => {
-  const guideView = readHostFile('App/HostGuideView.swift');
-  const copy = guideView.slice(guideView.indexOf('@ViewBuilder private func guideCopy('));
-  assert.match(copy, /canSkipFallback\(extensionStatus: safari\.status, canCheckState: HostSafariState\.canCheckState\)[\s\S]*?navigation\.skipGuideFallback\(allowed: true\)[\s\S]*?accessibilityIdentifier\("guide-skip-fallback"\)[\s\S]*?accessibilityIdentifier\("guide-last-text"\)/);
-  assert.equal((guideView.match(/guide-skip-fallback"\)/g) || []).length, 2, 'one localized title and one identifier');
-  assert.equal((guideView.match(/guideButton\(step\)/g) || []).length, 1);
-  const models = readHostFile('App/HostModels.swift');
-  assert.match(models, /func canSkipFallback\(/);
-  assert.match(models, /mutating func skipGuideFallback\(allowed: Bool\)/);
-});
-
-test('setup copy treats website access as a separate Safari setting', () => {
-  const read = language => fs.readFileSync(new URL(`../release/host/${language}.lproj/Localizable.strings`, import.meta.url), 'utf8');
-  const value = (strings, key) => new RegExp(`^"${key}" = "(.+)";$`, 'm').exec(strings)?.[1];
-  const [english, japanese] = ['en', 'ja'].map(read);
-  assert.equal(value(english, 'extension-enabled'), 'Extension is on');
-  assert.equal(value(japanese, 'extension-enabled'), '機能拡張はオン');
-  assert.match(value(english, 'all-sites-description'), /separate Safari setting.*Allow All Websites/);
-  assert.match(value(japanese, 'all-sites-description'), /Safariの別の設定.*「すべてのWebサイト」を許可/);
-  assert.doesNotMatch(value(english, 'all-sites-title'), /enabled/i);
-  assert.doesNotMatch(value(japanese, 'all-sites-title'), /有効/);
-  assert.equal(value(english, 'guide-skip-fallback'), 'Set up later');
-  assert.equal(value(japanese, 'guide-skip-fallback'), 'あとで設定');
+test('setup copy treats website access as separate from the extension switch', () => {
+  assert.equal(value('en', 'extension-enabled'), 'Extension is on');
+  assert.equal(value('ja', 'extension-enabled'), '機能拡張はオン');
+  assert.match(value('en', 'home-subtitle-enabled'), /website access/i);
+  assert.match(value('ja', 'home-subtitle-enabled'), /サイトの許可/);
+  assert.match(value('en', 'extension-help-footer'), /All Websites/);
+  assert.match(value('ja', 'extension-help-footer'), /すべてのWebサイト/);
+  assert.equal(value('en', 'guide-later'), 'Later');
+  assert.equal(value('ja', 'guide-later'), 'あとで');
+  assert.match(readHostFile('App/HostGuideIllustrations.swift'), /HostStrings\.text\("illustration-all-sites"\)/);
+  assert.match(readHostFile('App/HostComponents.swift'), /HostStrings\.text\("extension-help-footer"\)/);
 });
 
 test('deleting a site asks first, names it and uses the revision the row was shown with', () => {
@@ -184,6 +179,8 @@ test('deleting a site asks first, names it and uses the revision the row was sho
     assert.match(alert, /message: \{ item in Text\(item\.origin\) \}/);
     assert.equal(source.split(call).length, 2, `${call} runs only from its confirmation`);
     assert.match(source, /deletion = NativeSiteDeletion\(origin: \w+(?:\.origin)?, revision: snapshot\.revision\)/);
+    assert.match(source, /\.swipeActions\(edge: \.trailing, allowsFullSwipe: false\) \{ deleteButton\(/, 'a full swipe cannot delete');
+    assert.match(source, /\.contextMenu \{ deleteButton\(/);
   }
 });
 
@@ -201,62 +198,70 @@ test('automatic filling consent names the site and is passed to the save', () =>
   }
 });
 
-test('settings uses a native two-column split only in regular width and regular height', () => {
-  const source = app();
+test('discarding an import candidate asks first with a destructive button', () => {
+  const notice = readHostFile('Settings/NativePolicyNotice.swift');
+  assert.match(notice, /Button\(HostStrings\.text\("discard-import"\), role: \.destructive\) \{ discarding = candidate \}/);
+  const alert = notice.split('.alert(HostStrings.text("discard-import"), isPresented: $discarding.isPresent(), presenting: discarding) { item in')[1];
+  assert.ok(alert);
+  assert.match(alert, /"cancel"\), role: \.cancel\) \{\}/);
+  assert.match(alert, /role: \.destructive\) \{ model\.discard\(item\) \}\s*\.accessibilityIdentifier\("discard-import-confirm"\)/);
+  assert.equal((app() + settings()).split('model.discard(').length, 2, 'discard runs only from its confirmation');
+});
+
+test('settings uses a native split view in regular width and one stack otherwise', () => {
   const foundation = readHostFile('App/HostModels.swift').split('#if canImport(UIKit)')[0];
   assert.match(foundation, /enum HostSettingsDestination: String, CaseIterable, Hashable/);
   const root = readHostFile('App/HostRootView.swift');
-  assert.match(root, /@Environment\(\\\.horizontalSizeClass\)/);
-  assert.match(root, /@Environment\(\\\.verticalSizeClass\)/);
-  assert.match(root, /horizontalSizeClass == \.regular && verticalSizeClass == \.regular/);
   assert.match(root, /@State private var settingsDestination: HostSettingsDestination\? = \.siteBehavior/);
-  assert.match(root, /HostSettingsLayout\.usesColumns\(availableWidth: Double\(geometry\.size\.width\), regular: usesRegularLayout\)/);
-  assert.match(root, /HStack\(spacing: 0\)/);
-  assert.match(root, /\.listStyle\(\.sidebar\)/);
-  assert.match(root, /\.frame\(width: HostSettingsLayout\.sidebarWidth\)/);
-  assert.doesNotMatch(root, /NavigationSplitView|settingsColumns/);
-  assert.match(root, /Divider\(\)\s*NavigationStack \{ settingsDetail \}\.id\(settingsDestination\)/, 'detail links push with a system Back button and reset when sidebar selection changes');
+  assert.match(root, /if horizontalSizeClass == \.regular \{\s*NavigationSplitView\(columnVisibility: \$settingsColumns\)/);
   assert.match(root, /List\(selection: \$settingsDestination\)/);
-  assert.match(root, /NavigationStack \{[\s\S]*?settingsSections\(split: false\)/);
-  for (const id of ['site-behavior-link', 'about-link', 'appearance-picker', 'native-reset']) assert.match(root, new RegExp(`accessibilityIdentifier\\("${id}"\\)`));
+  assert.match(root, /\.listStyle\(\.sidebar\)/);
+  assert.match(root, /\.navigationSplitViewColumnWidth\(HostSettingsLayout\.sidebarWidth\)/);
+  assert.match(root, /NavigationStack \{ settingsDetail \}\.id\(settingsDestination\)/, 'changing the selection resets the detail stack');
+  assert.match(root, /NavigationStack \{\s*List \{\s*settingsSections\(split: false\)/);
+  for (const id of ['site-behavior-link', 'about-link', 'appearance-picker', 'native-reset', 'show-guide']) assert.match(root, new RegExp(`accessibilityIdentifier\\("${id}"\\)`));
   assert.doesNotMatch(root, /settings-activate|settings-detail-activate|scope-first|review-scope/);
-  assert.doesNotMatch(source, /ContentUnavailableView|NavigationView\s*\{/);
+  assert.doesNotMatch(app(), /NavigationView\s*\{/);
 });
 
-test('iPad Home is centered in one column without moving its bottom actions', () => {
-  const source = app();
-  const header = source.slice(source.indexOf('private var padHomeHeader'), source.indexOf('private var padHomeIndicator'));
-  assert.ok(header.length > 0);
-  assert.match(header, /VStack/);
-  assert.doesNotMatch(header, /HStack|landscape/);
-  assert.match(header, /multilineTextAlignment\(\.center\)/);
-  assert.match(source, /padding\(\.bottom, max\(56, bottomInset \+ 22\)\)/);
-  assert.match(source, /accessibilityIdentifier\("home-status-indicator"\)/);
+test('Home is an informative dashboard with one title and no invented values', () => {
+  const root = readHostFile('App/HostRootView.swift');
+  const home = root.slice(root.indexOf('struct HostHomeView: View'));
+  assert.match(home, /\.navigationTitle\("iFakerX"\)/);
+  assert.equal(home.split('"iFakerX"').length, 2, 'the title is not repeated in the content');
+  assert.doesNotMatch(home, /home-title/);
+  for (const [key, destination] of [['overview-default', 'openSiteBehavior'], ['excluded-sites', '\\{ navigation\\.tab = \\.whitelist \\}'],
+    ['site-overrides', 'openSiteBehavior'], ['setup-guide', '\\{ navigation\\.showGuide\\(\\) \\}']]) {
+    assert.match(home, new RegExp(`overviewRow\\("${key}", symbol: "[^"]+", action: ${destination}`), key);
+  }
+  assert.match(home, /\.accessibilityIdentifier\("home-" \+ key\)/);
+  assert.match(home, /policy\.map [^\n]+\?\? "—"/);
+  assert.match(home, /count\.map [^\n]+\?\? "—"/, 'unreadable settings are not reported as zero sites');
 });
 
 test('Home claims only the observed extension state and asks for attention when settings are unreadable', () => {
   const root = readHostFile('App/HostRootView.swift');
   assert.match(root, /HostHomeState\(extensionStatus: safari\.status, settingsReady: model\.canEdit\)/);
-  assert.equal(root.split('homeState.title').length, 3, 'phone and iPad');
-  assert.equal(root.split('if homeState.isEnabled {').length, 3, 'phone and iPad');
-  assert.doesNotMatch(root, /safari\.status\.(?:isEnabled|homeTitle|homeSymbol)|home-privacy/);
-  for (const [language, copy] of [['en', 'Extension is enabled. Allow website access in Safari settings.'], ['ja', '機能拡張はオンです。Webサイトの許可はSafari設定で確認できます。']]) {
-    const strings = fs.readFileSync(new URL(`../release/host/${language}.lproj/Localizable.strings`, import.meta.url), 'utf8');
-    assert.ok(strings.includes(`"home-extension-enabled" = "${copy}";`), language);
-  }
+  assert.match(root, /Text\(homeState\.title\)\.accessibilityIdentifier\("extension-status"\)/);
+  assert.match(root, /Text\(homeState\.subtitle\)[\s\S]*?accessibilityIdentifier\("home-status-detail"\)/);
+  assert.match(root, /if homeState\.isEnabled \{ return \.green \}/);
+  assert.equal(root.split('.green').length, 2, 'only an observed enabled state is green');
+  assert.doesNotMatch(root, /safari\.status\.(?:isEnabled|homeTitle|homeSymbol)/);
+  assert.match(root, /homeState == \.settingsAttention \{\s*Button[^\n]+model\.reload\(\)[\s\S]*?HostPrimaryButton[\s\S]*?homeState\.isEnabled \|\| homeState\.isChecking[\s\S]*?HostSecondaryButton[\s\S]*?HostPrimaryButton/);
 });
 
-test('the reload reminder is a dismissible overlay and store errors stay inline', () => {
+test('the reload reminder is a self-dismissing overlay and store errors stay inline', () => {
   const [notice, toast] = readHostFile('Settings/NativePolicyNotice.swift').split('struct NativePolicyNotice: View')[1].split('struct NativeReloadToast: View');
   assert.doesNotMatch(notice, /reloadNeeded|reload-needed/);
   assert.match(notice, /accessibilityIdentifier\("native-reload"\)/);
-  assert.match(notice, /accessibilityIdentifier\("native-error"\)/);
+  assert.match(notice, /\} footer: \{\s*Label\(HostStrings\.text\("error-" \+ code\)[\s\S]*?accessibilityIdentifier\("native-error"\)/);
   assert.doesNotMatch(toast, /Section/);
   assert.match(toast, /accessibilityIdentifier\("reload-needed"\)/);
   assert.match(toast, /model\.dismissReloadNotice\(\)[\s\S]*?accessibilityIdentifier\("native-reload-dismiss"\)/);
+  assert.match(toast, /\.task\(id: model\.showsReloadNotice\) \{\s*guard model\.showsReloadNotice else \{ return \}[\s\S]*?do \{ try await Task\.sleep\(nanoseconds: 5_000_000_000\) \} catch \{ return \}\s*model\.dismissReloadNotice\(\)/,
+    'a cancelled wait keeps the reminder pending');
   const root = readHostFile('App/HostRootView.swift');
-  assert.equal(root.split('.overlay(alignment: .bottom) { NativeReloadToast(model: model)').length, 4, 'phone Home, excluded sites and settings');
-  assert.equal(root.split('.overlay(alignment: .top) { padHomeToast }').length, 3, 'both iPad Home layouts');
+  assert.equal(root.split('.overlay(alignment: .bottom) { NativeReloadToast(model: model)').length, 4, 'Home, excluded sites and settings');
 });
 
 test('native screens expose no operating-scope confirmation or hidden setup prerequisite', () => {
@@ -264,18 +269,19 @@ test('native screens expose no operating-scope confirmation or hidden setup prer
   assert.doesNotMatch(source, /showActivation|NativeActivationView|review-scope|scope-first|review-in-app|model\.isActive/);
   assert.match(source, /NativeExcludedSitesView\(model: model\)/);
   assert.doesNotMatch(source, /HostSiteHelp|showSiteHelp|site-access-guide/);
-  assert.match(source, /"all-sites-title"/);
+  assert.match(source, /"illustration-all-sites"/);
 });
 
-test('native whitelist has a centered readable list, section footer and toolbar Add', () => {
+test('native excluded sites use a searchable system list, section footer and toolbar Add', () => {
   const source = readHostFile('Settings/NativeExcludedSitesView.swift');
-  const whitelist = source.slice(source.indexOf('struct NativeExcludedSitesView: View'), source.indexOf('private struct NativeExcludedEditor: View'));
-  assert.match(whitelist, /footer:\s*\{\s*Text\(HostStrings\.text\("excluded-description"\)\)\.accessibilityIdentifier\("excluded-footer"\)/);
-  assert.match(whitelist, /accessibilityIdentifier\("excluded-list"\)/);
-  assert.match(whitelist, /\.frame\(maxWidth: 640\)\s*\.frame\(maxWidth: \.infinity\)/);
-  assert.match(whitelist, /ToolbarItem\(placement: \.primaryAction\)/);
-  assert.match(whitelist, /HostStrings\.text\("add"\)/);
-  assert.doesNotMatch(whitelist, /isActive|activate|scope/);
+  const list = source.slice(source.indexOf('struct NativeExcludedSitesView: View'), source.indexOf('private struct NativeExcludedEditor: View'));
+  assert.match(list, /footer:\s*\{\s*Text\(HostStrings\.text\("excluded-description"\)\)\.accessibilityIdentifier\("excluded-footer"\)/);
+  assert.match(list, /accessibilityIdentifier\("excluded-list"\)\s*\.searchable\(text: \$searchText\)/);
+  assert.match(list, /ToolbarItem\(placement: \.primaryAction\)[\s\S]*?HostStrings\.text\("add"\)/);
+  assert.match(list, /ContentUnavailableView \{[\s\S]*?excluded-empty/);
+  assert.doesNotMatch(list, /isActive|activate|scope/);
+  assert.equal(value('ja', 'excluded-sites'), '除外サイト');
+  assert.doesNotMatch(strings('ja'), /ホワイトリスト/);
 });
 
 test('native default editor is a pushed autosaving Form with explicit automatic-fill consent', () => {
@@ -302,13 +308,15 @@ test('native default editor is a pushed autosaving Form with explicit automatic-
   assert.match(editor, /autoApproved = true/);
   assert.match(editor, /NativeSettingsModel\.selectableTriggers/);
   assert.doesNotMatch(editor, /trigger-manual|"manual"/);
-  for (const [language, pattern] of [['en', /"defaults-scope" = ".*[Ee]xcluded sites.*"/], ['ja', /"defaults-scope" = ".*ホワイトリスト.*"/]]) {
-    const strings = fs.readFileSync(new URL(`../release/host/${language}.lproj/Localizable.strings`, import.meta.url), 'utf8');
+  assert.match(editor, /if behavior\.fillPassword \{\s*NativePasswordPolicySection\(policy: passwordPolicy, prefix: "defaults", protectLastClass: true\)/,
+    'the password policy is collapsed while password filling is off');
+  assert.equal(editor.split('NativePasswordPolicySection(').length, 2);
+  for (const [language, pattern] of [['en', /[Ee]xcluded sites/], ['ja', /除外サイト/]]) {
     for (const key of ['default-behavior', 'defaults-description', 'defaults-scope', 'defaults-auto-title', 'defaults-auto-warning']) {
-      assert.match(strings, new RegExp(`^"${key}" = ".+";$`, 'm'), `${language} ${key}`);
+      assert.ok(value(language, key), `${language} ${key}`);
     }
-    assert.match(strings, pattern);
-    assert.doesNotMatch(strings, /^"site-defaults" = ".*(touch|触れ)/m, `${language} stale default description`);
+    assert.match(value(language, 'defaults-scope'), pattern);
+    assert.doesNotMatch(value(language, 'site-defaults'), /touch|触れ/, `${language} stale default description`);
   }
 });
 

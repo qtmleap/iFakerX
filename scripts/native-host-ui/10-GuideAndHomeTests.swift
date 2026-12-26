@@ -2,7 +2,7 @@ import XCTest
 import UIKit
 
 extension NativeHostFlowTests {
-    func testCompletedHomeKeepsGuideInSettings() {
+    func testGuideReopensFromHomeAndSettings() {
         continueAfterFailure = false
         defer { app.terminate(); XCUIDevice.shared.orientation = .portrait }
         for language in ["en", "ja"] {
@@ -11,8 +11,11 @@ extension NativeHostFlowTests {
                 rotateSettings(orientation)
                 XCTAssertTrue(app.staticTexts["extension-status"].waitForExistence(timeout: 10))
                 XCTAssertFalse(app.buttons["show-guide"].exists)
-                XCTAssertFalse(app.navigationBars.buttons[language == "ja" ? "使い方" : "How to use"].exists)
-                capture("home-no-guide-\(language)-\(orientation.rawValue)")
+                capture("home-\(language)-\(orientation.rawValue)")
+                revealOnHome(app.buttons["home-setup-guide"]).tap()
+                XCTAssertTrue(app.buttons["guide-close"].waitForExistence(timeout: 5))
+                app.buttons["guide-close"].tap()
+                assertGuideDismissed()
                 openGuideFromSettings(language)
                 XCTAssertTrue(app.buttons["guide-close"].waitForExistence(timeout: 5))
                 app.buttons["guide-close"].tap()
@@ -23,62 +26,66 @@ extension NativeHostFlowTests {
         }
     }
 
-    func testGuideObservedGateAndPinnedFooter() {
+    func testGuideCarouselSwipesAndShowsObservedState() {
         for language in ["en", "ja"] {
             for orientation in isPad ? [UIDeviceOrientation.portrait, .landscapeLeft] : [.portrait] {
-                assertGuideObservedGate(language, orientation: orientation)
+                assertGuideCarousel(language, orientation: orientation)
             }
         }
     }
 
-    func assertGuideObservedGate(_ language: String, orientation: UIDeviceOrientation) {
+    private func assertGuideCarousel(_ language: String, orientation: UIDeviceOrientation) {
         continueAfterFailure = false
         defer { app.terminate(); XCUIDevice.shared.orientation = .portrait }
         launch(language)
-        tapTab("tab-settings", fallback: language == "ja" ? "設定" : "Settings")
-        app.buttons[language == "ja" ? "使い方" : "How to use"].tap()
+        openGuideFromSettings(language)
         XCTAssertTrue(app.buttons["guide-close"].waitForExistence(timeout: 5))
         rotate(orientation)
         let next = app.buttons["guide-next"]
-        XCTAssertTrue(next.isEnabled)
-        let intro = next.frame
-        let introTitle = app.staticTexts["guide-title"].frame
-        let introBody = app.descendants(matching: .any).matching(identifier: "guide-body-start").firstMatch.frame
-        capture("guide-sheet-intro-\(language)-\(orientation.rawValue)")
-        next.tap()
-        let status = app.staticTexts["guide-extension-status"]
-        let manual = app.switches["guide-manual-enabled"]
-        let settled = expectation(for: NSPredicate { _, _ in
-            manual.exists || status.exists && status.label != (language == "ja" ? "確認中" : "Checking extension")
-        }, evaluatedWith: app)
-        wait(for: [settled], timeout: 15)
-        XCTAssertEqual(next.frame, intro)
-        XCTAssertEqual(app.staticTexts["guide-title"].frame.minY, introTitle.minY, accuracy: 1)
-        let body = app.descendants(matching: .any).matching(identifier: "guide-body-start").firstMatch.frame
-        XCTAssertEqual(body.minX, introBody.minX, accuracy: 1)
-        XCTAssertEqual(body.minY, introBody.minY, accuracy: 1)
-        XCTAssertEqual(next.frame.midX, body.midX, accuracy: 1)
-        if isPad { XCTAssertLessThanOrEqual(next.frame.width, 320) }
-        capture("guide-sheet-extension-\(language)-\(orientation.rawValue)")
-        if manual.exists {
-            XCTAssertFalse(next.isEnabled)
-            manual.tap()
-            XCTAssertTrue(next.isEnabled)
-        } else {
-            XCTAssertEqual(next.isEnabled, status.label == (language == "ja" ? "機能拡張はオン" : "Extension is on"))
-            if !next.isEnabled {
-                XCTAssertTrue(app.buttons["guide-check-again"].exists)
-                XCTAssertEqual(app.staticTexts["guide-title"].label, language == "ja" ? "機能拡張をオン" : "Enable the extension")
-            }
-        }
-        if next.isEnabled {
-            next.tap()
-            XCTAssertEqual(next.frame, intro)
-            XCTAssertEqual(app.staticTexts["guide-title"].frame.minY, introTitle.minY, accuracy: 1)
-            capture("guide-sheet-final-\(language)-\(orientation.rawValue)")
-        }
+        let continueTitle = language == "ja" ? "次へ" : "Continue"
+        waitForGuidePage(1)
+        XCTAssertEqual(next.label, continueTitle)
+        assertGuideFits()
+        let footer = next.frame
+        capture("guide-welcome-\(language)-\(orientation.rawValue)")
+        app.swipeLeft()
+        waitForGuidePage(2)
+        XCTAssertEqual(next.frame.midX, footer.midX, accuracy: 1, "The primary action stays outside the pages")
+        XCTAssertEqual(next.frame.minY, footer.minY, accuracy: 1)
+        assertGuideSetupState(language)
+        capture("guide-setup-\(language)-\(orientation.rawValue)")
+        app.swipeRight()
+        waitForGuidePage(1)
+        XCTAssertEqual(next.label, continueTitle)
+        app.buttons["guide-page-2"].tap()
+        waitForGuidePage(2)
+        app.buttons["guide-page-1"].tap()
+        waitForGuidePage(1)
         app.buttons["guide-close"].tap()
         assertGuideDismissed()
+    }
+
+    /// The simulator decides what Safari reports, so the primary action must agree with the status shown.
+    func assertGuideSetupState(_ language: String) {
+        let japanese = language == "ja"
+        let next = app.buttons["guide-next"]
+        let status = app.staticTexts["guide-extension-status"]
+        guard #available(iOS 26.2, *) else {
+            XCTAssertFalse(status.exists, "No state may be claimed where Safari cannot report it")
+            XCTAssertEqual(next.label, japanese ? "設定しました" : "Done")
+            return
+        }
+        XCTAssertTrue(status.waitForExistence(timeout: 5))
+        let settled = expectation(for: NSPredicate { _, _ in
+            status.label != (japanese ? "確認中" : "Checking extension")
+        }, evaluatedWith: app)
+        wait(for: [settled], timeout: 15)
+        let enabled = status.label == (japanese ? "機能拡張はオン" : "Extension is on")
+        let expected = enabled ? (japanese ? "はじめる" : "Get Started") : (japanese ? "Safari設定を開く" : "Open Safari Settings")
+        XCTAssertEqual(next.label, expected, status.label)
+        XCTAssertTrue(next.isEnabled)
+        let off = japanese ? ["機能拡張はオフ", "状態を確認できません"] : ["Extension is off", "Extension status unavailable"]
+        if off.contains(status.label) { XCTAssertTrue(app.buttons["guide-check-again"].exists) }
     }
 
     func testHomeUsesObservedSafariState() {
@@ -86,63 +93,42 @@ extension NativeHostFlowTests {
         defer { app.terminate(); XCUIDevice.shared.orientation = .portrait }
         for language in ["ja", "en"] {
             launch(language)
-            let title = app.staticTexts["home-title"]
-            XCTAssertTrue(title.waitForExistence(timeout: 20))
-            XCTAssertEqual(title.label, "iFakerX")
+            let japanese = language == "ja"
             let status = app.staticTexts["extension-status"]
+            XCTAssertTrue(status.waitForExistence(timeout: 20))
+            XCTAssertTrue(app.navigationBars["iFakerX"].exists)
+            XCTAssertFalse(app.staticTexts["home-title"].exists, "The navigation title is not repeated")
             let settled = expectation(for: NSPredicate { _, _ in
                 status.exists && !["確認中", "Checking extension"].contains(status.label)
             }, evaluatedWith: app)
             wait(for: [settled], timeout: 15)
-            let allowed = language == "ja" ? ["有効", "無効", "Safariの設定を確認"] : ["Enabled", "Disabled", "Check Safari settings"]
-            XCTAssertTrue(allowed.contains(status.label), status.label)
-            XCTAssertGreaterThanOrEqual(status.frame.height, 32, "Home status must use a large, readable font")
-            XCTAssertFalse(app.staticTexts["動作範囲を確認済み"].exists)
-            XCTAssertFalse(app.staticTexts["Scope confirmed"].exists)
-            XCTAssertTrue(app.buttons["home-safari-settings"].isHittable)
+            let details = japanese
+                ? ["有効": "サイトの許可も確認", "機能拡張はオフ": "Safari設定でオンにする", "Safariの設定を確認": "機能拡張と許可を確認", "アプリの設定を確認": "入力補助は停止中です"]
+                : ["Enabled": "Check website access", "Extension is off": "Turn it on in Safari",
+                   "Check Safari settings": "Check extension and access", "Check app settings": "Filling is stopped"]
+            XCTAssertEqual(app.staticTexts["home-status-detail"].label, details[status.label], status.label)
             capture("home-state-\(language)-portrait")
             if isPad {
-                XCUIDevice.shared.orientation = .landscapeLeft
-                let rotated = expectation(for: NSPredicate { [self] _, _ in
-                    let frame = app.windows.firstMatch.frame
-                    return frame.width > frame.height && app.buttons["home-safari-settings"].isHittable
-                }, evaluatedWith: app)
-                wait(for: [rotated], timeout: 10)
-                XCTAssertTrue(app.windows.firstMatch.frame.contains(title.frame))
+                rotateSettings(.landscapeLeft)
                 XCTAssertTrue(app.windows.firstMatch.frame.contains(status.frame))
                 capture("home-state-\(language)-landscape")
-                XCUIDevice.shared.orientation = .portrait
+                rotateSettings(.portrait)
             }
         }
     }
 
-    func assertPadHomeGeometry() {
-        let viewport = app.descendants(matching: .any).matching(identifier: "home-ipad-layout").firstMatch
-        let primary = app.buttons["home-safari-settings"]
-        let window = app.windows.firstMatch.frame
-        XCTAssertGreaterThan(primary.frame.minY, window.minY + window.height * 0.75, "iPad Home actions must be near the bottom, not attached to the header")
-        XCTAssertEqual(primary.frame.width, 320, accuracy: 2)
-        XCTAssertEqual(primary.frame.height, 52, accuracy: 2)
-        XCTAssertTrue(viewport.exists)
-        XCTAssertEqual(primary.frame.midX, window.midX, accuracy: 2)
-        XCTAssertEqual(primary.frame.maxY, window.maxY - 56, accuracy: 4)
-        let indicator = app.descendants(matching: .any).matching(identifier: "home-status-indicator").firstMatch
-        XCTAssertTrue(indicator.exists)
-        XCTAssertEqual(indicator.frame.midX, window.midX, accuracy: 2)
-        XCTAssertEqual(indicator.frame.minY + 66, window.midY, accuracy: 3, "The mark itself must remain centered")
-        XCTAssertEqual(indicator.frame.height, 150 + app.staticTexts["extension-status"].frame.height, accuracy: 3)
-        XCTAssertGreaterThanOrEqual(app.images["LargeIcon"].firstMatch.frame.minY, app.navigationBars.firstMatch.frame.maxY, "The header must clear Safari app navigation")
-        XCTAssertEqual(app.images["LargeIcon"].firstMatch.frame.midX, window.midX, accuracy: 2)
-        XCTAssertEqual(app.staticTexts["home-title"].frame.midX, window.midX, accuracy: 2)
-        XCTAssertLessThan(app.images["LargeIcon"].firstMatch.frame.maxY, app.staticTexts["home-title"].frame.minY)
-        XCTAssertGreaterThanOrEqual(app.staticTexts["extension-status"].frame.minY, indicator.frame.minY + 132)
-        XCTAssertLessThan(app.staticTexts["extension-status"].frame.maxY, primary.frame.minY)
-        XCTAssertFalse(app.scrollViews.allElementsBoundByIndex.contains { $0.isHittable }, "Standard iPad Home must fit without scrolling")
-        XCTAssertTrue(primary.isHittable)
-        print("HOME_GEOMETRY window=\(window) primary=\(primary.frame) indicator=\(indicator.frame)")
+    /// Home is a list, so lower rows may need scrolling on a small screen or with large text.
+    @discardableResult
+    func revealOnHome(_ element: XCUIElement) -> XCUIElement {
+        for _ in 0..<12 {
+            if element.exists && element.isHittable { break }
+            app.swipeUp()
+        }
+        XCTAssertTrue(element.exists && element.isHittable, "Home must scroll to \(element)")
+        return element
     }
 
-    func testPadHomeButtonsUseBottomQuarter() throws {
+    func testPadHomeDashboardInBothOrientations() throws {
         try XCTSkipUnless(isPad, "Regular iPad Home regression")
         continueAfterFailure = false
         defer { app.terminate(); XCUIDevice.shared.orientation = .portrait }
@@ -150,53 +136,42 @@ extension NativeHostFlowTests {
             app.terminate()
             XCUIDevice.shared.orientation = orientation
             launch("ja", appearance: "ダーク")
-            XCTAssertTrue(app.staticTexts["home-title"].waitForExistence(timeout: 20))
-            let settled = expectation(for: NSPredicate { [self] _, _ in
-                let frame = app.windows.firstMatch.frame
-                return (name == "portrait" ? frame.height > frame.width : frame.width > frame.height) && app.buttons["home-safari-settings"].isHittable
-            }, evaluatedWith: app)
-            wait(for: [settled], timeout: 10)
-            assertPadHomeGeometry()
-            capture("home-ipad-bottom-\(name)")
+            XCTAssertTrue(app.staticTexts["extension-status"].waitForExistence(timeout: 20))
+            rotateSettings(orientation)
+            assertDarkBackground()
+            assertHomeDashboard()
+            capture("home-ipad-\(name)")
             XCTAssertFalse(app.buttons["native-activate"].exists)
-            XCTAssertFalse(app.buttons["サイトの許可手順"].exists)
+        }
+    }
+
+    /// The status comes first, its action is reachable, and the overview follows without overlapping it.
+    func assertHomeDashboard() {
+        let window = app.windows.firstMatch.frame
+        let status = app.staticTexts["extension-status"]
+        let action = app.buttons.matching(NSPredicate(format: "identifier IN %@", ["home-safari-settings", "home-reload-settings"])).firstMatch
+        XCTAssertTrue(action.isHittable)
+        XCTAssertTrue(window.contains(action.frame))
+        XCTAssertTrue(window.contains(status.frame))
+        let overview = ["home-overview-default", "home-excluded-sites", "home-site-overrides", "home-setup-guide"].map { app.buttons[$0].firstMatch }
+        for row in overview {
+            XCTAssertTrue(row.exists, "\(row)")
+            XCTAssertGreaterThanOrEqual(row.frame.minY, action.frame.maxY)
+            XCTAssertGreaterThanOrEqual(row.frame.minY, status.frame.maxY)
         }
     }
 
     func testPadHomeLargeTextKeepsActionsReachable() throws {
-        try XCTSkipUnless(isPad, "iPad Home accessibility fallback")
+        try XCTSkipUnless(isPad, "iPad Home accessibility layout")
         continueAfterFailure = false
         defer { app.terminate(); XCUIDevice.shared.orientation = .portrait }
         app.terminate()
         XCUIDevice.shared.orientation = .landscapeLeft
         launch("en", largeText: true)
-        let settings = app.buttons["home-safari-settings"]
-        XCTAssertTrue(settings.waitForExistence(timeout: 20))
-        let fallback = app.scrollViews["home-ipad-scroll"]
-        XCTAssertTrue(settings.isHittable)
-        XCTAssertTrue(app.windows.firstMatch.frame.contains(settings.frame))
-        XCTAssertLessThanOrEqual(settings.frame.maxY, app.windows.firstMatch.frame.maxY - 20)
-        let primary = settings
-        XCTAssertTrue(primary.isHittable)
-        XCTAssertTrue(app.windows.firstMatch.frame.contains(primary.frame))
-        XCTAssertGreaterThanOrEqual(app.images["LargeIcon"].firstMatch.frame.minY, app.navigationBars.firstMatch.frame.maxY)
-        let status = app.staticTexts["extension-status"]
-        if app.windows.firstMatch.frame.height <= 900 {
-            XCTAssertTrue(fallback.waitForExistence(timeout: 5), "A short iPad window with accessibility text must exercise the fallback")
+        XCTAssertTrue(app.staticTexts["extension-status"].waitForExistence(timeout: 20))
+        for identifier in ["home-safari-settings", "home-overview-default", "home-excluded-sites", "home-setup-guide"] {
+            revealOnHome(app.buttons[identifier])
         }
-        if fallback.exists {
-            XCTAssertFalse(fallback.frame.intersects(primary.frame), "Primary action must stay outside scrolling content")
-            XCTAssertFalse(fallback.frame.intersects(settings.frame))
-            for _ in 0..<8 {
-                if status.exists && fallback.frame.contains(status.frame) { break }
-                fallback.swipeUp()
-            }
-            XCTAssertTrue(fallback.frame.contains(status.frame), "Large status text must remain reachable")
-        } else {
-            XCTAssertTrue(app.windows.firstMatch.frame.contains(status.frame))
-            XCTAssertLessThan(status.frame.maxY, settings.frame.minY)
-        }
-        XCTAssertTrue(settings.isHittable, "Actions must stay outside the scroll fallback")
-        capture("home-ipad-bottom-large-text")
+        capture("home-ipad-large-text")
     }
 }

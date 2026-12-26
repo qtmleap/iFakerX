@@ -2,19 +2,21 @@ import XCTest
 import UIKit
 
 extension NativeHostFlowTests {
-    func testAboutConceptCopy() {
+    func testAboutTaglineAndPrivacy() {
         continueAfterFailure = false
         defer { app.terminate(); XCUIDevice.shared.orientation = .portrait }
         for language in ["ja", "en"] {
             launch(language)
             tapTab("tab-settings", fallback: language == "ja" ? "設定" : "Settings")
             openSettingsDestination("about-link")
-            let description = app.staticTexts["about-description"]
-            XCTAssertTrue(description.waitForExistence(timeout: 5))
-            XCTAssertTrue(description.isHittable)
-            XCTAssertLessThanOrEqual(description.frame.width, 480)
-            XCTAssertTrue(description.label.contains(language == "ja" ? "前提を変える" : "aims to challenge"))
-            capture("about-concept-\(language)")
+            XCTAssertTrue(app.staticTexts["app-version"].waitForExistence(timeout: 5))
+            let tagline = language == "ja" ? "不必要な個人情報は、提供しない。" : "Don’t share personal information unnecessarily."
+            XCTAssertTrue(app.staticTexts[tagline].isHittable)
+            capture("about-\(language)")
+            app.buttons["privacy-link"].tap()
+            XCTAssertTrue(app.navigationBars[language == "ja" ? "プライバシー" : "Privacy"].waitForExistence(timeout: 5))
+            let limit = language == "ja" ? "入力先のサイトは値を読み取れます" : "The website can read filled values"
+            XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", limit)).firstMatch.exists, "Privacy copy must state its limit")
         }
     }
 
@@ -26,7 +28,7 @@ extension NativeHostFlowTests {
             for appearance in ["ライト", "ダーク"] {
                 launch(language, appearance: appearance)
                 activateIfNeeded()
-                XCTAssertEqual(app.staticTexts["home-title"].label, "iFakerX")
+                XCTAssertFalse(app.staticTexts["home-title"].exists)
                 capture("home-\(language)-\(appearance)")
                 tapTab("tab-settings", fallback: language == "ja" ? "設定" : "Settings")
                 XCTAssertTrue(settingsRow("site-behavior-link").waitForExistence(timeout: 5))
@@ -63,17 +65,31 @@ extension NativeHostFlowTests {
         XCTAssertEqual(app.switches["defaults-password"].value as? String, "0")
         XCTAssertEqual(app.switches["defaults-phone"].value as? String, "0")
         XCTAssertTrue(app.staticTexts["defaults-phone-note"].exists)
-        XCTAssertGreaterThanOrEqual(app.staticTexts["defaults-phone-note"].frame.minY, app.switches["defaults-phone"].frame.maxY + 8)
+        XCTAssertGreaterThanOrEqual(app.staticTexts["defaults-phone-note"].frame.minY, app.switches["defaults-phone"].frame.maxY)
+        for identifier in ["defaults-digits", "defaults-symbols"] {
+            XCTAssertFalse(app.switches[identifier].exists, "The password policy is collapsed while passwords are off")
+        }
+        XCTAssertFalse(app.steppers["defaults-length"].exists)
+        let bar = app.navigationBars["Default settings"]
+        revealAndSet("defaults-password", on: true, under: bar)
+        assertReloadToastDismissesItself()
         for identifier in ["defaults-digits", "defaults-lowercase", "defaults-uppercase", "defaults-symbols"] {
             XCTAssertEqual(app.switches[identifier].value as? String, "1")
         }
+        reveal(app.buttons["defaults-length-Increment"], under: bar)
         XCTAssertEqual(app.steppers["defaults-length"].value as? String, "32")
         app.buttons["defaults-length-Increment"].tap()
         XCTAssertEqual(app.steppers["defaults-length"].value as? String, "33")
-        for identifier in ["defaults-digits", "defaults-lowercase", "defaults-uppercase"] { setSwitch(identifier, on: false) }
+        for identifier in ["defaults-digits", "defaults-lowercase", "defaults-uppercase"] {
+            revealAndSet(identifier, on: false, under: bar, searchingUp: true)
+        }
+        reveal(app.switches["defaults-symbols"], under: bar)
         XCTAssertFalse(app.switches["defaults-symbols"].isEnabled)
-        for identifier in ["defaults-digits", "defaults-lowercase", "defaults-uppercase"] { setSwitch(identifier, on: true) }
+        for identifier in ["defaults-digits", "defaults-lowercase", "defaults-uppercase"] {
+            revealAndSet(identifier, on: true, under: bar, searchingUp: true)
+        }
         capture("global-defaults-initial")
+        reveal(app.buttons["defaults-trigger"], under: bar, searchingUp: true)
         app.buttons["defaults-trigger"].tap()
         app.buttons["When a registration field is focused"].tap()
         app.buttons["defaults-name"].tap()
@@ -90,16 +106,16 @@ extension NativeHostFlowTests {
         XCTAssertTrue(back.waitForExistence(timeout: 5))
         back.tap()
         XCTAssertTrue(defaults.waitForExistence(timeout: 5))
-        let reloadNote = app.staticTexts["reload-needed"].firstMatch
-        XCTAssertTrue(reloadNote.exists)
-        XCTAssertGreaterThan(reloadNote.frame.height, 0)
         defaults.tap()
         XCTAssertTrue(app.buttons["defaults-trigger"].label.contains("When a registration field is focused"))
         XCTAssertTrue(app.buttons["defaults-name"].label.contains("Neutral"))
+        reveal(app.buttons["defaults-length-Decrement"], under: bar)
         XCTAssertEqual(app.steppers["defaults-length"].value as? String, "33")
         app.buttons["defaults-length-Decrement"].tap()
         XCTAssertEqual(app.steppers["defaults-length"].value as? String, "32")
         capture("global-defaults-saved")
+        revealAndSet("defaults-password", on: false, under: bar, searchingUp: true)
+        XCTAssertTrue(app.steppers["defaults-length"].waitForNonExistence(timeout: 5), "Turning passwords off collapses the policy")
         if isPad {
             XCUIDevice.shared.orientation = .landscapeLeft
             XCTAssertFalse(app.buttons["defaults-save"].exists)
@@ -145,7 +161,7 @@ extension NativeHostFlowTests {
         XCTAssertGreaterThan(app.staticTexts["app-version"].frame.minX, sidebar.frame.maxX)
         app.buttons["privacy-link"].tap()
         XCTAssertTrue(app.navigationBars["Privacy"].waitForExistence(timeout: 5))
-        app.navigationBars["Privacy"].buttons["Close"].tap()
+        app.navigationBars["Privacy"].buttons.element(boundBy: 0).tap()
         visibleSettingsRow("appearance-picker").tap()
         app.buttons["Dark"].tap()
         assertAppearanceValue("Dark")

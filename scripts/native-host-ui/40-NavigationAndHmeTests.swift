@@ -8,43 +8,47 @@ extension NativeHostFlowTests {
         launch("ja", guide: true)
         XCTAssertTrue(app.buttons["guide-next"].waitForExistence(timeout: 20))
         XCTAssertFalse(app.buttons["guide-close"].exists, "First launch must not offer a close button")
+        waitForGuidePage(1)
         app.swipeDown()
         XCTAssertTrue(app.buttons["guide-next"].isHittable, "First launch must not dismiss by swiping")
         capture("initial-guide-no-close")
+        app.swipeLeft()
+        waitForGuidePage(2)
+        app.swipeRight()
+        waitForGuidePage(1)
+        XCTAssertEqual(app.buttons["guide-next"].label, "次へ")
         app.buttons["guide-next"].tap()
-        tapGuideBack()
-        XCTAssertEqual(app.buttons["guide-next"].label, "はじめる")
-        app.buttons["guide-next"].tap()
+        waitForGuidePage(2)
         assertGuideSafariHandoff()
-        app.buttons["guide-next"].tap()
         XCTAssertFalse(app.buttons["guide-review-scope"].exists)
-        XCTAssertTrue(app.buttons["guide-next"].isHittable)
         XCTAssertFalse(app.buttons["guide-close"].exists)
-        app.buttons["guide-next"].tap()
+        app.buttons["guide-later"].tap()
         assertGuideDismissed()
         XCTAssertTrue(app.staticTexts["extension-status"].waitForExistence(timeout: 10))
         launch("ja", guide: nil)
         XCTAssertTrue(app.staticTexts["extension-status"].waitForExistence(timeout: 10), "Completion must persist without a launch override")
         XCTAssertFalse(app.buttons["guide-next"].exists)
-        tapTab("tab-settings", fallback: "設定")
-        app.buttons["使い方"].tap()
+        assertReplayKeepsCompletionAndTab()
+    }
+
+    private func assertReplayKeepsCompletionAndTab() {
+        openGuideFromSettings("ja")
         XCTAssertTrue(app.buttons["guide-close"].waitForExistence(timeout: 5))
-        app.buttons["guide-next"].tap()
+        XCTAssertFalse(app.buttons["guide-later"].exists)
+        app.swipeLeft()
+        waitForGuidePage(2)
         assertGuideSafariHandoff()
-        app.buttons["guide-next"].tap()
-        XCTAssertFalse(app.buttons["guide-review-scope"].exists)
         app.buttons["guide-close"].tap()
         assertGuideDismissed()
         XCTAssertTrue(settingsRow("about-link").waitForExistence(timeout: 5), "Closing a replay must preserve the selected tab")
-        tapTab("tab-home", fallback: "ホーム")
-        openGuideFromSettings("ja")
+        openSettingsDestination("show-guide")
         XCTAssertTrue(app.buttons["guide-close"].waitForExistence(timeout: 5))
+        waitForGuidePage(1)
         capture("replay-guide-sheet")
         let header = app.navigationBars.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         header.press(forDuration: 0.1, thenDragTo: app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
         assertGuideDismissed()
         XCTAssertTrue(app.buttons["show-guide"].waitForExistence(timeout: 5), "Replay must dismiss by swiping")
-        XCTAssertFalse(app.buttons["guide-next"].exists)
         launch("ja", guide: nil)
         XCTAssertTrue(app.staticTexts["extension-status"].waitForExistence(timeout: 10), "Dismissing replay must retain completion")
     }
@@ -96,7 +100,7 @@ extension NativeHostFlowTests {
         continueAfterFailure = false
         defer { app.terminate() }
         let address = "ui-\(UUID().uuidString.prefix(8).lowercased())@icloud.com"
-        let selected = app.staticTexts["hme-selected-address"]
+        let selected = app.buttons["hme-alias-select-\(address)"]
         let candidate = app.staticTexts["hme-candidate-address"]
         let use = app.buttons["hme-use"]
         restoreHmeSettingOnTeardown()
@@ -133,7 +137,7 @@ extension NativeHostFlowTests {
         XCTAssertEqual(candidate.label, address, "Cancelling the alert must keep the candidate for review")
         app.buttons["hme-cancel"].tap()
         XCTAssertTrue(app.buttons["hme-cancel"].waitForNonExistence(timeout: 5))
-        XCTAssertFalse(selected.exists && selected.label == address, "Cancelling must not save the address")
+        XCTAssertFalse(selected.exists, "Cancelling must not save the address")
         openHmeSetup()
         XCTAssertFalse(candidate.exists, "A reopened sheet must start without a candidate")
         enterHmeCandidate(address)
@@ -142,10 +146,10 @@ extension NativeHostFlowTests {
         hmeConfirmButton(in: alert).tap()
         XCTAssertTrue(app.buttons["hme-cancel"].waitForNonExistence(timeout: 5), "Saving must close the sheet")
         XCTAssertTrue(selected.waitForExistence(timeout: 5))
-        XCTAssertEqual(selected.label, address)
+        XCTAssertTrue(selected.isSelected)
         openHmeSettings("en")
         XCTAssertTrue(selected.waitForExistence(timeout: 5))
-        XCTAssertEqual(selected.label, address, "The saved address must survive a relaunch")
+        XCTAssertTrue(selected.isSelected, "The saved address must survive a relaunch")
         setSwitch("hme-enabled", on: false)
         XCTAssertFalse(app.buttons["hme-setup-address"].isEnabled)
     }
@@ -270,25 +274,17 @@ extension NativeHostFlowTests {
     }
     #endif
 
-    func tapGuideBack() {
-        let bar = app.navigationBars.firstMatch
-        let back = bar.buttons.allElementsBoundByIndex.first { $0.identifier != "guide-close" && $0.isHittable }
-        XCTAssertNotNil(back, "The native navigation bar must expose Back")
-        back?.tap()
-    }
-
-    func testGuideUsesSystemNavigation() {
+    func testGuideNavigationChrome() {
         continueAfterFailure = false
         defer { app.terminate(); XCUIDevice.shared.orientation = .portrait }
         for language in ["ja", "en"] {
             launch(language, guide: true)
             XCTAssertTrue(app.buttons["guide-next"].waitForExistence(timeout: 15))
-            if isPad { XCTAssertLessThanOrEqual(app.buttons["guide-next"].frame.width, 320) }
+            XCTAssertLessThanOrEqual(app.buttons["guide-next"].frame.width, 480)
+            XCTAssertTrue(app.navigationBars.buttons["guide-later"].isHittable)
             XCTAssertFalse(app.buttons["guide-close"].exists)
-            app.buttons["guide-next"].tap()
-            tapGuideBack()
-            XCTAssertTrue(app.buttons["guide-next"].isHittable)
-            for _ in 0..<3 { app.buttons["guide-next"].tap() }
+            app.buttons["guide-later"].tap()
+            assertGuideDismissed()
             openGuideFromSettings(language)
             for orientation in isPad ? [UIDeviceOrientation.portrait, .landscapeLeft] : [.portrait] {
                 XCUIDevice.shared.orientation = orientation
@@ -297,16 +293,19 @@ extension NativeHostFlowTests {
                 XCTAssertTrue(close.isHittable)
                 capture("native-sheet-\(language)-\(orientation.rawValue)")
             }
-            app.buttons["guide-next"].tap()
-            tapGuideBack()
+            app.buttons["guide-page-2"].tap()
+            waitForGuidePage(2)
             app.buttons["guide-close"].tap()
             assertGuideDismissed()
         }
     }
 
+    /// Opens Safari settings from the setup page and returns. Where Safari already reports the extension on, there is nothing to hand off.
     func assertGuideSafariHandoff() {
-        XCTAssertTrue(app.buttons["open-safari-settings"].isHittable)
-        app.buttons["open-safari-settings"].tap()
+        assertGuideSetupState("ja")
+        let open = app.buttons["guide-next"]
+        guard open.label == "Safari設定を開く" else { return }
+        open.tap()
         let systemSettings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
         if #available(iOS 26.2, *), systemSettings.wait(for: .runningForeground, timeout: 15) {
             let result = XCTAttachment(string: "settingsAppOpened=true\nextensionDetailVerified=false\n\(systemSettings.debugDescription)")
@@ -319,6 +318,7 @@ extension NativeHostFlowTests {
             app.buttons["settings-help-close"].tap()
         }
         app.activate()
-        XCTAssertTrue(app.buttons["open-safari-settings"].waitForExistence(timeout: 5), "Returning from settings help must preserve the guide page")
+        XCTAssertTrue(open.waitForExistence(timeout: 5), "Returning from settings help must preserve the guide")
+        waitForGuidePage(2)
     }
 }
