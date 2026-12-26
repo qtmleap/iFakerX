@@ -1,9 +1,9 @@
 {
-  "name": "ifakerx-probe",
-  "version": "0.0.1",
+  "name": "ifakerx",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
-  "description": "Disposable local Safari autofill feasibility probe",
+  "description": "Safari Web Extension and iOS app for autofilling sign-up forms with synthetic Japanese identities.",
   "scripts": {
     "test": "node --test --test-timeout=60000 tests/*.test.js scripts/*.test.mjs",
     "test:hme": "node scripts/test-hme.mjs",

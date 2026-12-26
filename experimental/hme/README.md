@@ -16,4 +16,4 @@
 
 配布用は明示的な `public-hme` flavorで作成する。Release最適化・専用コンパイルフラグを使い、DEBUGフラグは付けない。従来の `standard` と `debug-hme` は分離を維持し、デバッグ用成果物を配布用として扱わない。匿名メールは既定OFFで、使用する1件を選んだ場合だけ利用する。
 
-検証: `npm run test:hme`。ネイティブストアの検証と署名付き実機ビルドはMacのXcodeが必要。
+検証: `bun run test:hme`。ネイティブストアの検証と署名付き実機ビルドはMacのXcodeが必要。

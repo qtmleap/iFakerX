@@ -8,7 +8,7 @@
 
 読みを正規化し、ローマ字も読みから生成します。同じ表記を重複排除してから固定のハッシュ順で採用します。共通名には `unisex` だけを使い、`unknown`・`mixed` は含めません。性別指定なしの抽選では表記と読みが同じ候補を重複排除します。`character_count` は文字数として使いません。元データと変換スクリプトはアプリへ同梱しません。
 
-更新は `npm run build:names && npm run build`、検査は `npm run test:names` です。再生成にはPython 3を使い、実行時の外部APIや追加ライブラリは不要です。
+更新は `bun run build:names && bun run build`、検査は `bun run test:names` です。再生成にはPython 3を使い、実行時の外部APIや追加ライブラリは不要です。
 
 ## 候補の比較
 
