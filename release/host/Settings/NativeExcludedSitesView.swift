@@ -9,28 +9,68 @@ struct NativeSiteDeletion {
     let revision: String
 }
 
+extension NativeOrigin {
+    /// A bare domain gets `https://`. A typed scheme is kept, so `http://` and other URLs are still refused.
+    static func addingDefaultScheme(_ input: String) -> String {
+        let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return trimmed }
+        if let scheme = trimmed.range(of: "://"), !trimmed[..<scheme.lowerBound].contains(where: { "/?#".contains($0) }) { return trimmed }
+        return "https://" + trimmed
+    }
+}
+
+enum NativeSiteSearch {
+    static func matches(_ origin: String, query: String) -> Bool {
+        let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        return query.isEmpty || origin.localizedCaseInsensitiveContains(query)
+    }
+}
+
+/// Shown in place of the rows when a search matches no site.
+struct NativeSearchEmptyState: View {
+    let query: String
+
+    var body: some View {
+        Group {
+            if #available(iOS 17.0, *) {
+                ContentUnavailableView.search(text: query)
+            } else {
+                VStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass").font(.largeTitle).accessibilityHidden(true)
+                    Text(query).font(.headline).multilineTextAlignment(.center)
+                }
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 24)
+            }
+        }
+        .listRowBackground(Color.clear)
+    }
+}
+
 struct NativeExcludedSitesView: View {
     @ObservedObject var model: NativeSettingsModel
     @State private var deletion: NativeSiteDeletion?
     @State private var showAdd = false
+    @State private var searchText = ""
 
     var body: some View {
         List {
             NativePolicyNotice(model: model)
             if model.canEdit, let snapshot = model.snapshot {
+                let origins = snapshot.policy.excludedOrigins.filter { NativeSiteSearch.matches($0, query: searchText) }
                 Section {
-                    if snapshot.policy.excludedOrigins.isEmpty { Text(HostStrings.text("excluded-empty")).foregroundStyle(.secondary) }
-                    ForEach(snapshot.policy.excludedOrigins, id: \.self) { origin in
-                        HStack {
-                            Text(origin).textSelection(.enabled)
-                            Spacer()
-                            Button(role: .destructive) { deletion = NativeSiteDeletion(origin: origin, revision: snapshot.revision) } label: {
-                                Image(systemName: "trash")
-                            }
-                            .buttonStyle(.borderless)
-                            .accessibilityLabel(HostStrings.text("remove-site"))
-                            .accessibilityIdentifier("excluded-delete-" + origin)
-                        }
+                    if snapshot.policy.excludedOrigins.isEmpty {
+                        emptyState
+                    } else if origins.isEmpty {
+                        NativeSearchEmptyState(query: searchText)
+                    }
+                    ForEach(origins, id: \.self) { origin in
+                        Text(origin)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                            .swipeActions(edge: .trailing, allowsFullSwipe: false) { deleteButton(origin, snapshot: snapshot) }
+                            .contextMenu { deleteButton(origin, snapshot: snapshot) }
                     }
                 } footer: {
                     Text(HostStrings.text("excluded-description")).accessibilityIdentifier("excluded-footer")
@@ -38,8 +78,9 @@ struct NativeExcludedSitesView: View {
             }
         }
         .accessibilityIdentifier("excluded-list")
-        .frame(maxWidth: 640)
-        .frame(maxWidth: .infinity)
+        .searchable(text: $searchText)
+        .textInputAutocapitalization(.never)
+        .autocorrectionDisabled()
         .navigationTitle(HostStrings.text("excluded-sites"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -59,6 +100,40 @@ struct NativeExcludedSitesView: View {
             Button(HostStrings.text("delete"), role: .destructive) { model.removeExcluded(item.origin, expectedRevision: item.revision) }
                 .accessibilityIdentifier("excluded-delete-confirm")
         } message: { item in Text(item.origin) }
+    }
+
+    private func deleteButton(_ origin: String, snapshot: NativePolicySnapshot) -> some View {
+        Button(role: .destructive) { deletion = NativeSiteDeletion(origin: origin, revision: snapshot.revision) } label: {
+            Label(HostStrings.text("delete"), systemImage: "trash")
+        }
+        .accessibilityIdentifier("excluded-delete-" + origin)
+    }
+
+    private var emptyState: some View {
+        Group {
+            if #available(iOS 17.0, *) {
+                ContentUnavailableView {
+                    Label(HostStrings.text("excluded-empty"), systemImage: "globe")
+                } actions: {
+                    emptyAddButton
+                }
+            } else {
+                VStack(spacing: 12) {
+                    Image(systemName: "globe").font(.largeTitle).foregroundStyle(.secondary).accessibilityHidden(true)
+                    Text(HostStrings.text("excluded-empty")).font(.headline).multilineTextAlignment(.center)
+                    emptyAddButton
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 24)
+            }
+        }
+        .listRowBackground(Color.clear)
+    }
+
+    private var emptyAddButton: some View {
+        Button(HostStrings.text("add-site")) { showAdd = true }
+            .buttonStyle(.bordered)
+            .accessibilityIdentifier("excluded-empty-add")
     }
 }
 
@@ -82,8 +157,8 @@ private struct NativeExcludedEditor: View {
                         .accessibilityIdentifier("excluded-origin")
                 } footer: {
                     Text(HostStrings.text("origin-help")).font(.footnote).foregroundStyle(.secondary)
+                        .modifier(NativeInputFooter(model: model))
                 }
-                NativeInputNotice(model: model)
                 NativePolicyNotice(model: model)
             }
             .onAppear { model.clearInputError() }
@@ -94,12 +169,17 @@ private struct NativeExcludedEditor: View {
                     Button(HostStrings.text("cancel")) { dismiss() }.accessibilityIdentifier("editor-cancel")
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(HostStrings.text("save")) { if model.addExcluded(origin, expectedRevision: expectedRevision) { dismiss() } }
+                    Button(HostStrings.text("save")) { save() }
                         .disabled(origin.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         .accessibilityIdentifier("excluded-save")
                 }
             }
         }
+        .tint(HostTheme.accent)
+    }
+
+    private func save() {
+        if model.addExcluded(NativeOrigin.addingDefaultScheme(origin), expectedRevision: expectedRevision) { dismiss() }
     }
 }
 #endif

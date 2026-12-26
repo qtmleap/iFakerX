@@ -282,6 +282,7 @@ func exerciseInputErrors() throws {
     requireModel(model.removeExcluded("https://site0.example.org", expectedRevision: stale), "Make room for a conflicting save")
     requireModel(!model.addExcluded("https://late.example.org", expectedRevision: stale), "A stale revision is refused")
     requireModel(model.errorCode == "stale-settings" && model.inputErrorCode == nil && !model.canEdit, "A store conflict still stops editing")
+    requireModel(model.settingsState == .reloadNeeded, "A conflict leaves the stored settings in use")
     requireModel(model.reloadNeeded && !model.showsReloadNotice, "A store failure outranks the reload notice")
     requireModel(!model.addExcluded("invalid", expectedRevision: stale) && model.errorCode == "stale-settings" && !model.canEdit, "An input error never hides a store failure")
     model.reload()
@@ -293,6 +294,12 @@ func exerciseInputErrors() throws {
     requireModel(model.errorCode != nil && model.inputErrorCode == nil && !model.canEdit, "A corrupt store still stops editing")
     model.reload()
     requireModel(model.errorCode == "native-invalid-settings" && model.inputErrorCode == nil && !model.canEdit, "Reloading a corrupt store reports it as a store failure")
+    requireModel(model.settingsState == .unavailable, "Only an unreadable store is reported as unavailable")
+    let lock = open(directory.appendingPathComponent("settings.lock").path, O_RDWR)
+    requireModel(lock >= 0 && flock(lock, LOCK_EX | LOCK_NB) == 0, "Fixture holds the store lock")
+    model.reload()
+    requireModel(model.errorCode == "native-busy" && model.snapshot == nil && model.settingsState == .reloadNeeded, "A busy store is not reported as unavailable")
+    close(lock)
     print("Native settings input errors passed")
 }
 
@@ -340,4 +347,22 @@ func exerciseOriginApproval() throws {
     print("Native settings origin approval passed")
 }
 
-try await MainActor.run { try exerciseNativeModel(); try exerciseInputErrors(); try exerciseOriginApproval() }
+@MainActor
+func exerciseMarkerFailure() throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    let store = NativePolicyStore(directory: directory)
+    let saved = try store.prepareForApp()
+    let marker = directory.appendingPathComponent("settings.initialized.v1")
+    try FileManager.default.removeItem(at: marker)
+    try FileManager.default.createDirectory(at: marker, withIntermediateDirectories: true)
+    let runtime = try store.readRuntimeSnapshot()
+    requireModel(runtime == saved, "Runtime policy stays readable even when the initialization marker is inaccessible")
+    let model = NativeSettingsModel(store: store)
+    model.reload()
+    requireModel(model.snapshot == nil && model.errorCode == "native-unavailable", "Marker access failure reports native-unavailable without a loaded snapshot")
+    requireModel(model.settingsState == .reloadNeeded, "Ambiguous preparation failure maps to reloadNeeded rather than unavailable")
+    print("Native settings marker failure passed")
+}
+
+try await MainActor.run { try exerciseNativeModel(); try exerciseInputErrors(); try exerciseOriginApproval(); try exerciseMarkerFailure() }

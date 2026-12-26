@@ -46,10 +46,10 @@ extension NativeHostFlowTests {
         app.buttons["excluded-save"].tap()
         XCTAssertTrue(origin.waitForNonExistence(timeout: 5), "Correcting the URL in place must save it")
         XCTAssertTrue(app.staticTexts[second].waitForExistence(timeout: 5))
-        XCTAssertEqual(app.buttons.matching(identifier: "excluded-delete-\(first)").count, 1, "A duplicate must not add a second row")
+        XCTAssertEqual(app.staticTexts.matching(identifier: first).count, 1, "A duplicate must not add a second row")
         assertWhitelistStaysEditable()
         for site in [first, second] {
-            app.buttons["excluded-delete-\(site)"].tap()
+            swipeToDelete("excluded-delete-\(site)")
             answerDeletion("excluded-delete-confirm", naming: site)
             XCTAssertTrue(app.staticTexts[site].waitForNonExistence(timeout: 5))
         }
@@ -76,7 +76,8 @@ extension NativeHostFlowTests {
         let defaults = app.buttons["defaults-link"].firstMatch
         XCTAssertTrue(defaults.waitForExistence(timeout: 5))
         defaults.tap()
-        let bar = app.navigationBars["Default settings"]
+        let bar = app.navigationBars["Default behavior"]
+        revealAndSet("defaults-password", on: true, under: bar)
         for name in classes { revealAndSet("defaults-\(name)", on: true, under: bar) }
         for name in classes.dropLast() { revealAndSet("defaults-\(name)", on: false, under: bar) }
         XCTAssertFalse(app.switches["defaults-symbols"].isEnabled, "The last password class must be locked on")
@@ -96,6 +97,7 @@ extension NativeHostFlowTests {
         let save = app.buttons["site-save"]
         XCTAssertTrue(save.isEnabled, "Only the password classes may block saving below")
         let sheet = app.navigationBars.containing(.button, identifier: "editor-cancel").firstMatch
+        revealAndSet("site-password", on: true, under: sheet)
         for name in classes { revealAndSet("site-\(name)", on: false, under: sheet) }
         let footer = app.staticTexts["site-password-footer"]
         reveal(footer, under: sheet)
@@ -103,6 +105,11 @@ extension NativeHostFlowTests {
         XCTAssertTrue(save.exists)
         XCTAssertFalse(save.isEnabled, "A site without a password class must not be saved")
         capture("site-no-password-class")
+        revealAndSet("site-password", on: false, under: sheet, searchingUp: true)
+        XCTAssertTrue(footer.waitForNonExistence(timeout: 5), "Turning passwords off collapses the policy")
+        XCTAssertTrue(save.isEnabled, "Hidden password classes must not block saving")
+        revealAndSet("site-password", on: true, under: sheet, searchingUp: true)
+        XCTAssertFalse(save.isEnabled)
         revealAndSet("site-symbols", on: true, under: sheet)
         XCTAssertTrue(save.isEnabled)
         app.buttons["editor-cancel"].tap()
@@ -128,10 +135,11 @@ extension NativeHostFlowTests {
 
     private func walkLargeTextWhitelist(_ language: String) {
         launch(language, largeText: true)
-        tapTab("tab-whitelist", fallback: language == "ja" ? "ホワイトリスト" : "Excluded sites")
+        tapTab("tab-whitelist", fallback: language == "ja" ? "除外サイト" : "Excluded sites")
         let add = app.buttons["excluded-add"]
         XCTAssertTrue(add.waitForExistence(timeout: 10))
         XCTAssertTrue(add.isHittable)
+        reveal(app.staticTexts["excluded-footer"], under: app.navigationBars[language == "ja" ? "除外サイト" : "Excluded sites"])
         XCTAssertGreaterThan(app.staticTexts["excluded-footer"].frame.height, 44, "The accessibility category must affect rendered text")
         capture("large-text-whitelist-\(language)")
         add.tap()
@@ -155,13 +163,15 @@ extension NativeHostFlowTests {
         let link = settingsRow("defaults-link")
         reveal(link, under: app.navigationBars[language == "ja" ? "動作設定" : "Site behavior"])
         link.tap()
-        let bar = app.navigationBars[language == "ja" ? "既定の設定" : "Default settings"]
-        for control in [app.buttons["defaults-trigger"], app.buttons["defaults-mode"], app.switches["defaults-password"],
-                        app.switches["defaults-phone"], app.buttons["defaults-length-Increment"]] {
+        let bar = app.navigationBars[language == "ja" ? "既定の動作" : "Default behavior"]
+        for control in [app.buttons["defaults-trigger"], app.buttons["defaults-mode"], app.switches["defaults-phone"]] {
             reveal(control.firstMatch, under: bar)
         }
+        revealAndSet("defaults-password", on: true, under: bar, searchingUp: true)
+        reveal(app.buttons["defaults-length-Increment"], under: bar)
         XCTAssertTrue(app.steppers["defaults-length"].exists)
         capture("large-text-defaults-\(language)")
+        revealAndSet("defaults-password", on: false, under: bar, searchingUp: true)
         bar.buttons.element(boundBy: 0).tap()
         XCTAssertTrue(bar.waitForNonExistence(timeout: 5))
         XCTAssertTrue(settingsRow("defaults-link").waitForExistence(timeout: 5))

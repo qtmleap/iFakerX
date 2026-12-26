@@ -12,18 +12,34 @@ enum HostTab: String {
     case home, whitelist, settings
 }
 
+/// What the one primary button of a guide page does.
+enum HostGuideAction {
+    case next, finish, openSettings, viewSteps, confirmManually
+
+    var title: String {
+        switch self {
+        case .next: return HostStrings.text("guide-continue")
+        case .finish: return HostStrings.text("get-started")
+        case .openSettings: return HostStrings.text("open-safari-settings")
+        case .viewSteps: return HostStrings.text("view-settings-guide")
+        case .confirmManually: return HostStrings.text("guide-done")
+        }
+    }
+}
+
 enum HostGuideStep: Int, CaseIterable {
-    case intro, extensionSettings, sitePermission
+    case welcome, setup
 
-    func canAdvance(extensionStatus: HostExtensionStatus, canCheckState: Bool, manualConfirmed: Bool) -> Bool {
-        guard self == .extensionSettings else { return true }
-        return canCheckState ? extensionStatus.isEnabled : extensionStatus == .unknown && manualConfirmed
+    /// Setup never blocks. It leads to Safari settings until the extension is seen enabled, and shows the steps where Safari cannot report that.
+    func action(extensionStatus: HostExtensionStatus, canCheckState: Bool) -> HostGuideAction {
+        guard self == .setup else { return .next }
+        if extensionStatus.isEnabled { return .finish }
+        guard canCheckState else { return .viewSteps }
+        return extensionStatus == .unknown ? .confirmManually : .openSettings
     }
 
-    /// Setup can wait whenever Safari reports that the extension is off or its state is unavailable.
-    func canSkipFallback(extensionStatus: HostExtensionStatus, canCheckState: Bool) -> Bool {
-        self == .extensionSettings && canCheckState && [.disabled, .failed].contains(extensionStatus)
-    }
+    /// Where Safari cannot report its state, the user may say that setup is done. This is never the main action.
+    func offersManualConfirmation(canCheckState: Bool) -> Bool { self == .setup && !canCheckState }
 }
 
 enum HostSettingsDestination: String, CaseIterable, Hashable {
@@ -32,10 +48,6 @@ enum HostSettingsDestination: String, CaseIterable, Hashable {
 
 enum HostSettingsLayout {
     static let sidebarWidth = 320.0
-
-    static func usesColumns(availableWidth: Double, regular: Bool) -> Bool {
-        regular && availableWidth.isFinite && availableWidth >= sidebarWidth + 400
-    }
 }
 
 enum HostAppearance: String, CaseIterable {
@@ -56,8 +68,17 @@ enum HostExtensionStatus {
         switch self {
         case .checking: return HostStrings.text("extension-checking")
         case .enabled: return HostStrings.text("home-on")
-        case .disabled: return HostStrings.text("home-off")
+        case .disabled: return HostStrings.text("extension-disabled")
         case .unknown, .failed: return HostStrings.text("home-check-settings")
+        }
+    }
+
+    var homeSubtitle: String {
+        switch self {
+        case .checking: return HostStrings.text("home-subtitle-checking")
+        case .enabled: return HostStrings.text("home-subtitle-enabled")
+        case .disabled: return HostStrings.text("home-subtitle-disabled")
+        case .unknown, .failed: return HostStrings.text("home-subtitle-unknown")
         }
     }
 
@@ -83,17 +104,42 @@ enum HostExtensionStatus {
     }
 }
 
+/// What is known about the stored settings that Safari fills with.
+enum HostSettingsState: Equatable {
+    case ready
+    /// A refused save or a busy store. The stored settings may still be in use, so nothing is claimed about filling.
+    case reloadNeeded
+    /// Reading the store failed or found no usable settings, so filling is stopped.
+    case unavailable
+
+    /// Conflicts, busy stores and ambiguous preparation/IO errors do not prove that stored runtime settings are unusable.
+    private static let nonStopped: Set<String> = [
+        "native-busy", "stale-settings", "native-already-active", "migration-stale", "migration-missing", "native-unavailable"
+    ]
+
+    init(isLoaded: Bool, errorCode: String?) {
+        if isLoaded { self = errorCode == nil ? .ready : .reloadNeeded }
+        else { self = errorCode.map(Self.nonStopped.contains) == true ? .reloadNeeded : .unavailable }
+    }
+}
+
 /// What Home may claim: the observed Safari state, or that the app settings behind it need attention.
 enum HostHomeState: Equatable {
-    case safari(HostExtensionStatus), settingsAttention
+    case safari(HostExtensionStatus), settingsReloadNeeded, settingsAttention
 
-    init(extensionStatus: HostExtensionStatus, settingsReady: Bool) {
-        self = settingsReady || extensionStatus == .checking ? .safari(extensionStatus) : .settingsAttention
+    init(extensionStatus: HostExtensionStatus, settingsState: HostSettingsState) {
+        switch settingsState {
+        case _ where extensionStatus == .checking: self = .safari(.checking)
+        case .ready: self = .safari(extensionStatus)
+        case .reloadNeeded: self = .settingsReloadNeeded
+        case .unavailable: self = .settingsAttention
+        }
     }
 
     var title: String {
         switch self {
         case .safari(let status): return status.homeTitle
+        case .settingsReloadNeeded: return HostStrings.text("home-settings-reload")
         case .settingsAttention: return HostStrings.text("home-settings-attention")
         }
     }
@@ -101,11 +147,24 @@ enum HostHomeState: Equatable {
     var symbol: String {
         switch self {
         case .safari(let status): return status.homeSymbol
+        case .settingsReloadNeeded: return "arrow.clockwise.circle"
         case .settingsAttention: return "exclamationmark.triangle.fill"
         }
     }
 
+    var subtitle: String {
+        switch self {
+        case .safari(let status): return status.homeSubtitle
+        case .settingsReloadNeeded: return HostStrings.text("home-subtitle-reload")
+        case .settingsAttention: return HostStrings.text("home-subtitle-attention")
+        }
+    }
+
     var isEnabled: Bool { self == .safari(.enabled) }
+    var isChecking: Bool { self == .safari(.checking) }
+    var needsReload: Bool { self == .settingsReloadNeeded || self == .settingsAttention }
+    /// Only an observed problem is a warning. A state Safari cannot report stays neutral.
+    var isWarning: Bool { needsReload || self == .safari(.disabled) || self == .safari(.failed) }
 }
 
 struct HostNavigation {
@@ -116,51 +175,41 @@ struct HostNavigation {
 
     init(completed: Bool) {
         self.completed = completed
-        step = completed ? nil : .intro
+        step = completed ? nil : .welcome
     }
 
-    mutating func advance(allowed: Bool = true) {
-        guard allowed, let step else { return }
+    mutating func advance() {
+        guard let step else { return }
         if let next = HostGuideStep(rawValue: step.rawValue + 1) {
             self.step = next
         } else {
-            completed = true
-            self.step = nil
-            tab = settingsPending ? .settings : .home
-            settingsPending = false
+            finish()
         }
     }
 
-    mutating func skipGuideFallback(allowed: Bool) {
-        guard allowed, step == .extensionSettings else { return }
-        let wasCompleted = completed
+    /// Leaves the guide from any page without claiming that Safari is set up. A replay only closes.
+    mutating func deferSetup() {
+        guard step != nil else { return }
+        if completed { step = nil } else { finish() }
+    }
+
+    /// Completes the guide from its last action, or when the user says that setup is done.
+    mutating func finish() {
+        guard step != nil else { return }
         completed = true
         step = nil
-        if !wasCompleted {
-            tab = settingsPending ? .settings : .home
-            settingsPending = false
-        }
+        tab = settingsPending ? .settings : .home
+        settingsPending = false
     }
 
-    mutating func back() {
-        guard let step, let previous = HostGuideStep(rawValue: step.rawValue - 1) else { return }
-        self.step = previous
-    }
-
-    var guidePath: [HostGuideStep] {
-        guard let step, step != .intro else { return [] }
-        return HostGuideStep.allCases.filter { $0.rawValue > 0 && $0.rawValue <= step.rawValue }
-    }
-
-    mutating func setGuidePath(_ path: [HostGuideStep]) {
-        guard step != nil, path.count <= guidePath.count,
-              Array(guidePath.prefix(path.count)) == path else { return }
-        step = path.last ?? .intro
+    mutating func selectStep(_ selected: HostGuideStep) {
+        guard step != nil else { return }
+        step = selected
     }
 
     mutating func showGuide() {
         guard completed else { return }
-        step = .intro
+        step = .welcome
     }
 
     mutating func closeGuide() {

@@ -28,11 +28,7 @@ struct HmeSettingsView: View {
         List {
             HmeSettingsSection(model: model)
             Section {
-                if let address = model.selectedAddress {
-                    Text(address)
-                        .textSelection(.enabled)
-                        .accessibilityIdentifier("hme-selected-address")
-                } else {
+                if model.selectedAddress == nil {
                     Text(HmeStrings.text("hme-no-addresses")).foregroundStyle(.secondary)
                 }
                 ForEach(model.entries, id: \.id) { entry in
@@ -66,33 +62,34 @@ struct HmeSettingsView: View {
     }
 }
 
-/// One saved address. Both buttons carry an explicit style, otherwise a tap anywhere on the row triggers both.
+/// One saved address. A tap selects it; deleting is a swipe or long-press action.
 struct HmeAliasRow: View {
     @ObservedObject var model: HmeSettingsModel
     let entry: HmeCatalogEntry
     @Binding var deleting: HmeCatalogEntry?
     private var selected: Bool { entry.id == model.selectedId }
     var body: some View {
-        HStack {
-            Button { model.select(entry.id) } label: {
-                HStack {
-                    Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                        .foregroundStyle(selected ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
-                        .accessibilityHidden(true)
-                    Text(entry.address).multilineTextAlignment(.leading)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
+        Button { model.select(entry.id) } label: {
+            HStack {
+                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                    .foregroundStyle(selected ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                    .accessibilityHidden(true)
+                Text(entry.address).multilineTextAlignment(.leading)
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(entry.address)
-            .accessibilityAddTraits(selected ? .isSelected : [])
-            .accessibilityIdentifier("hme-alias-select-\(entry.address)")
-            Button(role: .destructive) { deleting = entry } label: { Image(systemName: "trash") }
-                .buttonStyle(.borderless)
-                .accessibilityLabel(HmeStrings.text("hme-alias-delete") + " " + entry.address)
-                .accessibilityIdentifier("hme-alias-delete-\(entry.address)")
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .accessibilityLabel(entry.address)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier("hme-alias-select-\(entry.address)")
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) { deleteButton }
+        .contextMenu { deleteButton }
+    }
+
+    private var deleteButton: some View {
+        Button(role: .destructive) { deleting = entry } label: { Label(HmeStrings.text("hme-alias-delete"), systemImage: "trash") }
+            .accessibilityIdentifier("hme-alias-delete-\(entry.address)")
     }
 }
 
@@ -100,6 +97,7 @@ struct HmeAppleSetupSheet: View {
     @ObservedObject var model: HmeSettingsModel
     @Binding var isPresented: Bool
     @State private var setup: HmeSetupState
+    @AppStorage("hostAppearance") private var appearance = HostAppearance.system.rawValue
     private var candidate: String? { setup.candidate }
     private var confirmingUse: Binding<Bool> {
         Binding(get: { setup.confirming }, set: { if !$0 { setup.dismissConfirmation() } })
@@ -132,20 +130,20 @@ struct HmeAppleSetupSheet: View {
                         Text(HmeStrings.text("hme-avoid-personal-email"))
                             .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
                             .accessibilityIdentifier("hme-avoid-personal-email")
-                        ZStack {
-                            HmeAppleAddressReceiver(active: model.canAddAddress) { setup.receive($0) }
-                                .id(setup.attempt)
-                            Label(HmeStrings.text("hme-open-keyboard"), systemImage: "keyboard")
-                                .foregroundStyle(.tint)
-                                .allowsHitTesting(false)
-                        }
-                        .frame(height: 44)
-                        .background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
+                        Label(HmeStrings.text("hme-open-keyboard"), systemImage: "keyboard")
+                            .foregroundStyle(.tint)
+                            .padding(.vertical, 8)
+                            .frame(maxWidth: .infinity)
+                            .frame(minHeight: 44)
+                            .allowsHitTesting(false)
+                            .background {
+                                HmeAppleAddressReceiver(active: model.canAddAddress) { setup.receive($0) }
+                                    .id(setup.attempt)
+                            }
+                            .background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
                         Button(HmeStrings.text("hme-retry")) { restart() }
                             .disabled(!model.canAddAddress)
                             .accessibilityIdentifier("hme-retry")
-                        Text(HmeStrings.text("hme-no-suggestion"))
-                            .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
                     }
                     if let message = model.catalogMessageKey {
                         Text(HmeStrings.text(message)).foregroundStyle(.secondary)
@@ -180,6 +178,8 @@ struct HmeAppleSetupSheet: View {
             }
             .onChange(of: model.canAddAddress) { canAdd in setup.availabilityChanged(canAdd: canAdd) }
         }
+        .tint(HostTheme.accent)
+        .preferredColorScheme(HostAppearance(rawValue: appearance)?.colorScheme)
     }
 
     private func restart() { setup.restart(revision: model.setupRevision) }

@@ -15,6 +15,7 @@ class ViewController: UIViewController {
         super.viewDidLoad()
         webView.removeFromSuperview()
         webView = nil
+        view.tintColor = UIColor(HostTheme.accent)
         applyAppearance(UserDefaults.standard.string(forKey: "hostAppearance") ?? HostAppearance.system.rawValue)
         let host = UIHostingController(rootView: HostRootView(appLinks: appLinks, onAppearanceChange: { [weak self] value in
             self?.applyAppearance(value)

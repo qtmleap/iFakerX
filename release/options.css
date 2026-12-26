@@ -1,5 +1,7 @@
-:root { color-scheme: light dark; font: 17px/1.5 -apple-system, BlinkMacSystemFont, sans-serif; }
+:root { color-scheme: light dark; font: 17px/1.5 -apple-system, BlinkMacSystemFont, sans-serif; --accent: #4f46e5; --accent-hover: #4338ca; --button-bg: #4f46e5; }
 body { margin: 0; }
 main { min-height: 100svh; display: grid; place-items: center; padding: 24px; box-sizing: border-box; }
-a { box-sizing: border-box; width: min(100%, 320px); min-height: 44px; padding: 12px 20px; border-radius: 12px; background: #595bd3; color: white; text-align: center; text-decoration: none; }
-a:focus-visible { outline: 3px solid currentColor; outline-offset: 4px; }
+a { box-sizing: border-box; width: min(100%, 320px); min-height: 44px; padding: 12px 20px; border-radius: 12px; background: var(--button-bg); color: white; text-align: center; text-decoration: none; }
+a:hover { background: var(--accent-hover); }
+a:focus-visible { outline: 3px solid var(--accent); outline-offset: 4px; }
+@media (prefers-color-scheme: dark) { :root { --accent: #818cf8; --accent-hover: #4f46e5; --button-bg: #5b52f0; } }

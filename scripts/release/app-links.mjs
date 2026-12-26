@@ -2,7 +2,7 @@ export const RELEASE_UI_FILES = Object.freeze(['options.html', 'options.js', 'op
 export const RELEASE_UI_SHA256 = Object.freeze({
   'options.html': '51892582ddccce509d2326760c7403aad5d5f512a3cc581d806fd7e0773bb173',
   'options.js': '943be80343354708fde97d6025f9caa4146c8ba25e8bfc6aee2ea2a9a6cfa34c',
-  'options.css': '2004a9dd716da14a2254a19922b5b1beb20994134b466ea60bc6548c32cd27c3',
+  'options.css': 'e0afb1da97bdda747b77876dc4f1d0a3b2b71fc112f97b796211475c2afff3fd',
 });
 
 export const APP_URL_TYPES = Object.freeze([Object.freeze({

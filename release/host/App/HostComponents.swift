@@ -26,12 +26,51 @@ struct HostPrimaryButton: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.headline)
+            .hostButtonShape(fill: isEnabled ? AnyShapeStyle(HostTheme.buttonFill) : AnyShapeStyle(.quaternary))
+            .foregroundStyle(isEnabled ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary))
+            .opacity(configuration.isPressed ? 0.7 : 1)
+    }
+}
+
+/// The quiet counterpart of `HostPrimaryButton`, with the same size so that swapping them does not move the layout.
+struct HostSecondaryButton: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .hostButtonShape(fill: AnyShapeStyle(HostTheme.accent.opacity(0.12)))
+            .foregroundStyle(HostTheme.accent)
+            .opacity(configuration.isPressed ? 0.7 : 1)
+    }
+}
+
+private extension View {
+    func hostButtonShape(fill: AnyShapeStyle) -> some View {
+        font(.headline)
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
             .frame(maxWidth: .infinity, minHeight: 52)
-            .background(Color.accentColor.opacity(configuration.isPressed ? 0.7 : 1))
-            .foregroundStyle(.white)
-            .clipShape(RoundedRectangle(cornerRadius: 14))
-            .opacity(isEnabled ? 1 : 0.4)
+            .background(fill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .contentShape(Rectangle())
+    }
+}
+
+/// A list row label: primary text with a brand-colored symbol, also inside tinted buttons.
+struct HostRowLabel: View {
+    let title: String
+    let symbol: String
+    /// A selected sidebar row takes its colors from the system, which keeps them legible on the selection fill.
+    var selected = false
+    var body: some View {
+        if selected {
+            Label(title, systemImage: symbol)
+        } else {
+            Label {
+                // The hierarchical `.primary` would resolve to the tint inside a button.
+                Text(title).foregroundStyle(Color.primary)
+            } icon: {
+                Image(systemName: symbol).foregroundStyle(HostTheme.accent)
+            }
+        }
     }
 }
 
@@ -42,8 +81,8 @@ struct HostStepRow: View {
         HStack(alignment: .top, spacing: 14) {
             Text("\(number)").font(.subheadline.bold())
                 .frame(minWidth: 28, minHeight: 28)
-                .background(Color.accentColor.opacity(0.12), in: Circle())
-                .foregroundStyle(Color.accentColor)
+                .background(HostTheme.accent.opacity(0.12), in: Circle())
+                .foregroundStyle(HostTheme.accent)
             Text(text).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 2)
         }.accessibilityElement(children: .combine)
     }
@@ -53,7 +92,7 @@ struct HostSettingsHelp: View {
     @AppStorage("hostAppearance") private var appearance = HostAppearance.system.rawValue
     @Environment(\.dismiss) private var dismiss
     static var buttonTitle: String {
-        if #available(iOS 26.2, *) { return HostStrings.text("open-settings") }
+        if #available(iOS 26.2, *) { return HostStrings.text("open-safari-settings") }
         return HostStrings.text("view-settings-guide")
     }
     static var settingsPath: String {
@@ -72,6 +111,7 @@ struct HostSettingsHelp: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .navigationBarTrailing) { Button(HostStrings.text("close")) { dismiss() }.accessibilityIdentifier("settings-help-close") } }
         }
+        .tint(HostTheme.accent)
         .preferredColorScheme(HostAppearance(rawValue: appearance)?.colorScheme)
     }
 }
