@@ -26,7 +26,7 @@ const REGISTERS_OTHER = new RegExp('^(?:(?:\\w+ )?regist(?:er|ration)\\b[^(\\-�
   `(?:shipping|billing|delivery|recipient|address|guardian|parent|(?!${PLACE})child(?:ren)?\\b|spouse|emergency)(?! portal)`);
 const OWN_OR_OFFERED = /\be-?mail address|\b(?:free|no|without|save) (?:shipping|billing|delivery)\b/g;
 // A step number or marker before a caption is not part of its subject.
-const CAPTION_PREFIX = /^(?:(?:step|ステップ|手順) ?\d+(?: ?(?:of|\/) ?\d+)?(?: ?[:.)、\-–—])? ?|\(?\d+[.):、] ?|[*※・]+ ?)/;
+const CAPTION_PREFIX = /^(?:(?:step|ステップ|手順) ?\d+(?: ?(?:of|\/) ?\d+)?(?: ?[:.)、\-–—])? ?|\(?\d+[.):、] ?|[*※・■□●○◎◆◇★☆▲△▼▽▶▷「『《〔]+ ?)/;
 // A caption that only counts steps or pages says nothing about the form.
 const STEP_CAPTION = /^[([]?(?:(?:step|page|ステップ|ページ|手順) ?\d+(?: ?(?:of|\/) ?\d+)?|第? ?\d+ ?(?:of|\/) ?\d+ ?(?:ステップ|ページ)?|第? ?\d+ ?(?:ステップ|ページ)目?)[)\]]?$/;
 // Other calls to register, and what the same words may link to instead: a sign-in service, or a text about the registration.
@@ -41,9 +41,10 @@ export const joined = (text) => normalized(text).replace(/([ぁ-ヿ一-鿿]) (?=
 // A note behind the first words of a caption, in brackets or after a mark.
 export const NOTE = /(?!^)(?:[([【]([^)\]】]*)[)\]】]?|※(.*))/g;
 // What is done to login data or an account that exists. An advice not to forget it is no recovery.
-export const JP_CHANGE = '変更|編集|更新|再[設発登作通取]|復旧(?!用)|リセット|忘れ(?!な|ず)|削除|解除|退会';
+export const JP_CHANGE = '変更|編集|更新|再[設発登作通取]|(?:復旧|回復|復元)(?!用)|リセット|忘れ(?!な|ず)|削除|解除|退会';
 export const CHANGE = '(?:reset|chang|updat|edit|recover|forgot|delet)';
-export const CHANGES = new RegExp(`${JP_CHANGE}|(?:アカウント|会員|プロフィール)(?:情報)?の?設定|\\b(?:${CHANGE}|manage (?:(?:your|the|my) )?(?:account|profile|password|settings|login|sign))|^(?:(?:your|my) )?(?:(?:account|security) )*(?:settings|preferences|security)(?:[.!]|$)`);
+export const CHANGES = new RegExp(`${JP_CHANGE}|(?:アカウント|会員|プロフィール)(?:情報)?の?設定|\\b(?:${CHANGE}|restore (?:(?:your|the|my) )?account|` +
+  `manage (?:(?:your|the|my) )?(?:(?:user|member|personal|log[ -]?in|sign[ -]?in) )?(?:account|profile|password|credentials|settings|log[ -]?in|sign[ -]?in))|^(?:(?:your|my) )?(?:(?:account|security) )*(?:settings|preferences|security)(?:[.!]|$)`);
 // A note that something cannot be changed, or that news are sent, offers no change.
 const NO_CHANGE = /(?:変更|編集|更新)(?:は?不可|.{0,5}(?:でき|出来)ません)|\bcan(?:not| not|['’]t) be (?:changed|edited|updated|modified)\b|\b(?:for|send|get|receive|e-?mail|order|news)(?: (?!password|log|sign)\w+){0,2} updates\b(?! (?:to|of)\b)/g;
 // One about what the data serves, about later or about a change elsewhere asks for nothing, unless it offers a change on this page. Who forgot
@@ -54,14 +55,14 @@ const ANYTIME = /いつでも|\balways\b|any ?time/;
 const ELSEWHERE = /マイページ(?:から|で|に)|(?:合わ?せ|連絡|知らせ)(?:$|[、。]|くだ|下さ|から|へ|フォーム|窓口)|\b(?:in|from|via) (?:(?:your|the|my) )?(?:\w+ )?(?:account|profile|settings|dashboard)\b|\bcontact (?:us|support)\b/;
 const NOW = /今すぐ|この(?:ページ|画面|フォーム)|\b(?:now|this (?:page|form|screen))\b/;
 const HERE = /こちら|ここ|下記|以下(?:の|から)|\b(?:here|below)\b/;
-const RECOVERS = /再[設発]|復旧|リセット|忘れ(?!な|ず)|\b(?:reset|recover|forgot)/;
+const RECOVERS = /再[設発]|復旧|(?:回復|復元)(?!用)|リセット|忘れ(?!な|ず)|\b(?:reset|recover|forgot|restore (?:(?:your|the|my) )?account)/;
 // A recovery at a later time is an offer for then, and without such words a request.
-const PERMITS = /(?:再[設発]|復旧|リセット).*(?:でき|出来|可能)|\b(?:can|able)\b.*\b(?:reset|recover)/;
+const PERMITS = /(?:再[設発]|復旧|回復|復元|リセット).*(?:でき|出来|可能)|\b(?:can|able)\b.*\b(?:reset|recover|restore)/;
 // Where a note goes on to something else. A condition or topic before a comma belongs to what follows.
 const CLAUSE = /[.!?;。]|(?<!は|場合|際|時|後|とき|方)、|(?<!(?:^|[.!?;,] ?)(?:to|if|when)\b[^,.]*), (?=you can|always|later|after)|,? (?:and )?(?:then|always (?:use|choose|keep)|(?<=and )(?:sign|log)[ -]?in)\b/;
 // To change something, by a verb or by a clause that names nothing else, which no advice behind it takes back.
-const DEMANDS = new RegExp('^ ?(?:please )?(?:change|update|edit|delete|manage) (?:your|the|my|password|account|profile|log|sign)|^ ?(?:(?:your|my|account|security|password|profile|log[ -]?in|e-?mail) )+(?:settings|preferences|security|changes?|updates?)$|' +
-  '(?:[のを]|^(?:パスワード|アカウント|会員|プロフィール|ログイン|登録|メールアドレス)(?:情報|内容)?)(?:変更|編集|更新|削除)(?:する|し|して(?:ください|下さい)?)?$|^(?:アカウント|会員|プロフィール)(?:情報)?の?設定$');
+const DEMANDS = new RegExp('^ ?(?:please )?(?:change|update|edit|delete|manage) (?:your|the|my|password|account|profile|credentials|user|member|personal|log|sign)|^ ?(?:(?:your|my|account|security|password|profile|log[ -]?in|e-?mail) )+(?:settings|preferences|security|changes?|updates?)$|' +
+  '(?:[のを]|^(?:パスワード|アカウント|会員|プロフィール|ログイン|登録|メールアドレス)(?:情報|内容)?)(?:変更|編集|更新|削除)(?:する|し|(?:し|致し|いたし)ます|して(?:ください|下さい)?)?$|^(?:アカウント|会員|プロフィール)(?:情報)?の?設定$');
 const isIdle = (text) => SERVES.test(text) || (!/忘れ(?!な|ず)|\bforgot/.test(text) && (ELSEWHERE.test(text) || ((LATER.test(text) || ANYTIME.test(text)) && (!RECOVERS.test(text) || PERMITS.test(text)))));
 // No caption is longer than this, and to look for its ends would take long.
 const CAPTION_LENGTH = 512;
@@ -73,7 +74,7 @@ export function isIdleNote(note) {
     rest.split(CLAUSE).some((part) => (RECOVERS.test(part) || DEMANDS.test(part) || (CHANGES.test(part) && HERE.test(part))) && !isIdle(part))) return false;
   return isIdle(rest);
 }
-export const captionSubject = (text) => normalized(text).replace(CAPTION_PREFIX, '');
+export const captionSubject = (text) => normalized(text).replace(CAPTION_PREFIX, '').replace(/[」』》〕]/g, '');
 export const registrationText = (text) => REGISTRATION.test(text) && !NO_ACCOUNT.test(text) && !REGISTERS_OTHER.test(text.replace(OWN_OR_OFFERED, ''));
 export const isRegistrationAction = (text) => registrationText(text) || /(?:^|\s|&)sign[ -]?up$|^登録(?:する)?$/.test(text);
 export function isRegistrationCaption(text) {
@@ -110,6 +111,12 @@ export function hiddenReason(el) {
 
 const lockReason = (el) => el.disabled || el.closest('fieldset[disabled]') ? 'disabled' : el.readOnly ? 'readonly' : el.closest('[inert]') ? 'inert' : null;
 export const ineligibleReason = (el) => hiddenReason(el) || lockReason(el);
+export const inClosedDetails = (el, node) => node.localName === 'details' && !node.open && node !== el && !node.querySelector(':scope > summary')?.contains(el);
+// True for what no visitor sees or can use, such as a benefit or a choice in a closed part of the page.
+export function isUnseen(el) {
+  for (let node = el; node; node = node.parentElement) if (inClosedDetails(el, node) || parseFloat(el.ownerDocument.defaultView.getComputedStyle(node).opacity) === 0) return true;
+  return !!ineligibleReason(el);
+}
 
 const headingsIn = (node) => [...node.querySelectorAll(HEADINGS)];
 const headingsFrom = (node) => node.matches(HEADINGS) ? [node, ...headingsIn(node)] : headingsIn(node);
@@ -133,7 +140,11 @@ export function isBrand(heading, form, cache) {
   if (headingRank(heading) !== 1 || form.contains(heading) || labelledNames(form, (node) => node).includes(heading)) return false;
   const words = hasWords(heading.textContent), links = [...heading.querySelectorAll(PAGE_LINK)], section = heading.closest(SECTION);
   const graphics = (node) => node.querySelectorAll('img, svg').length, shown = graphics(heading);
-  const isFullLink = (link) => graphics(link) === shown && (words ? normalized(link.textContent) === normalized(heading.textContent) : shown > 0);
+  // A graphic beside the link that is marked as a decoration says nothing.
+  const isDecorated = (link) => [...heading.querySelectorAll('img, svg')].every((node) => link.contains(node) || node.matches('[alt=""]') || node.closest('[aria-hidden="true"]')) &&
+    callTexts(heading).every((text) => callTexts(link).includes(text));
+  const isFullLink = (link) => (words ? normalized(link.textContent) === normalized(heading.textContent) : shown > 0) &&
+    (graphics(link) === shown || (words && isDecorated(link)));
   return !!heading.closest(PAGE_LINK) || links.some(isFullLink) || (!words && !links.length &&
     (![...form.elements].some((control) => section?.contains(control) && isDataField(control)) || titlesIn(form, section, cache).some((other) => precedes(heading, other))));
 }
@@ -189,11 +200,12 @@ export function opens(heading, form, cache) {
 // What the elements named by `aria-labelledby` say, one by one and, when there are several, as the one name they make up.
 export function labelledNames(el, read = (node) => node.textContent) {
   const names = (el.getAttribute('aria-labelledby') || '').split(/\s+/).map((id) => el.ownerDocument.getElementById(id)).filter(Boolean).map(read);
-  return names.length > 1 ? [...names, names.join(' ')] : names;
+  return names.length > 1 ? [...names, names.map((name) => Array.isArray(name) ? name[0] ?? '' : name).join(' ')] : names;
 }
 // What a link or button is called, to the eye and by its accessible names.
 export const callTexts = (call) => [call.localName === 'input' ? call.value : call.textContent, call.getAttribute('aria-label'), call.getAttribute('alt'),
-  ...labelledNames(call), ...[...call.querySelectorAll('img')].map((image) => image.alt)].map(normalized).filter(Boolean);
+  ...labelledNames(call), ...[...call.querySelectorAll('img')].map((image) => image.alt),
+  ...[...call.querySelectorAll('svg[aria-label], [role="img"][aria-label]')].map((image) => image.getAttribute('aria-label'))].map(normalized).filter(Boolean);
 
 // True for a link within the page to the form, a part of it or a block around it. A block with the link itself is only the page.
 function leadsTo(form, call) {
@@ -223,13 +235,15 @@ export function applicableForm(form) {
   return !ineligibleReason(form) && [...form.elements].some((control) =>
     ['text', 'email', 'password', 'tel'].includes(control.type) && !isSearch(control) && !ineligibleReason(control));
 }
+// True for a group with no other form than this.
+export const holdsOnly = (group, form, page) => memo(page, 'grouped', group, () => [...group.querySelectorAll('form')].filter(applicableForm)).every((other) => other === form);
 // What the legends of the groups around the form say, and of those around a control of it elsewhere, unless such a group has another form.
 // `all` adds the groups in the form. Without it, a group elsewhere only speaks for the form when it holds no fields, which it would speak for alone.
 export function legends(form, page, all) {
   const groups = new Set(all ? form.querySelectorAll('fieldset') : []);
   for (const start of [form, ...[...form.elements, ...imagesOf(form, page)].filter((control) => !form.contains(control) && !ineligibleReason(control))]) {
     for (let group = start.closest('fieldset'); group && !groups.has(group); group = group.parentElement?.closest('fieldset')) {
-      if (memo(page, 'grouped', group, () => [...group.querySelectorAll('form')].filter(applicableForm)).every((other) => other === form)) groups.add(group);
+      if (holdsOnly(group, form, page)) groups.add(group);
     }
   }
   return [...groups].filter((group) => all || group.contains(form) || !hasFields(group, page)).map((group) => group.querySelector(':scope > legend'))
@@ -264,7 +278,7 @@ export const PART_CAPTION = /^(?:(?:your|account|basic|personal|user|member|cont
 // That its fields are required or optional, or may be changed later, makes a caption no other.
 // Only for text whose spaces are collapsed, as it looks for the end of each run of them from every space.
 export const NECESSITY = /[(\[【]?\s*(?:(?:入力)?(?:必須|任意)(?:項目|事項)?|required|optional|mandatory)\s*[)\]】]?/g;
-export const withoutNecessity = (text) => text.length > CAPTION_LENGTH ? text : text.replace(NECESSITY, '').replace(/^[-–—: *※]+|[-–—: *※]+$/g, '');
+export const withoutNecessity = (text) => text.length > CAPTION_LENGTH ? text : text.replace(NECESSITY, '').replace(/^[-–—:/|・ *※]+|[-–—:/|・ *※]+$/g, '');
 // A note made up of nothing but these words. Any other, such as whose data it is, makes another caption.
 const NECESSITY_NOTE = /^(?=.*(?:必須|任意|required|optional|mandatory))(?:[ *※:=.,。のがはにを]|全て|すべて|全|入力|必須|任意|項目|事項|欄|印|マーク|です|となり|になり|ます|all|these|the|an?|fields?|items?|information|are|is|marked|with|by|indicates?|denotes?|means|asterisks?|required|optional|mandatory)+$/;
 export const isPartCaption = (heading) => captionsOf(heading).some((text) => PART_CAPTION.test(captionSubject(withoutNecessity(` ${captionSubject(text)}`

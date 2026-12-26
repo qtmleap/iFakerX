@@ -1,6 +1,6 @@
 // Whose data a control asks for, said by its labels, the groups around it and the heading over it.
-import { NECESSITY, PLACE, blockBeside, callTexts, captionSubject, formHeadings, hasFields, headingRank, ineligibleReason, isBrand, isDataField, isPartCaption, isRegistrationCaption,
-  isStepCaption, joined, labelledNames, legends, memo, precedes, readPage, takesData } from './analyzer-headings.js';
+import { NECESSITY, PLACE, blockBeside, callTexts, captionSubject, formHeadings, hasFields, headingRank, holdsOnly, ineligibleReason, isBrand, isDataField, isPartCaption, isRegistrationCaption,
+  isStepCaption, isUnseen, joined, labelledNames, legends, memo, precedes, readPage, takesData } from './analyzer-headings.js';
 
 // Only annotations made up entirely of these format words are dropped; the script they ask for (カナ, ふりがな, 漢字) stays.
 const NEED = '(?:必須|任意)';
@@ -46,7 +46,9 @@ const JP_FOR = '様?(?:の方|用)?';
 const JP_PARALLEL = '(?:配送情報|配送住所|請求情報|請求住所|電話番号|お?名前|氏名|メールアドレス)';
 // Data that the title says is not needed is not asked for. A waiver of only a part of it (建物名のみ不要) still asks for the rest.
 const JP_WAIVED = `(?!(?:情報|id|名)?(?:・${JP_PARALLEL})?(?:の?ご?(?:入力|登録|作成))?[はがの]?不要)`;
-const JP_ALWAYS = new RegExp(`${JP_DESTINATION}|${JP_DATA}${JP_WAIVED}|(?:${JP_KIN})様?の?(?:ご?(?:連絡先|住所|(?:基本|個人|会員|登録|ユーザー?|アカウント|ログイン)?情報)|アカウント(?![もは])|(?:ログイン|ユーザー?)?(?:id|名(?![義札入簿]))|プロフィール|生年月日|(?:ログイン)?パスワード|暗証番号|ニックネーム|お?(?:氏名|名前|電話(?:番号)?)|メール(?:アドレス)?)${JP_WAIVED}|` +
+// An account that may be created, here or elsewhere, or need not be, is an offer.
+const JP_OFFERED = '(?![もは](?:(?!必須|入力(?!は?不要))[^。.!]){0,40}(?:でき|出来|作れ|可|いただけ|頂け|不要|任意|必要(?:は|が)?(?:な[いし]|ありません)|[要い]り?ません|こちら(?:から)?(?:[)\\]】]|$)))';
+const JP_ALWAYS = new RegExp(`${JP_DESTINATION}|${JP_DATA}${JP_WAIVED}|(?:${JP_KIN})様?の?(?:ご?(?:連絡先|住所|(?:基本|個人|会員|登録|ユーザー?|アカウント|ログイン)?情報)|アカウント${JP_OFFERED}|(?:ログイン|ユーザー?)?(?:id|名(?![義札入簿]))|プロフィール|生年月日|(?:ログイン)?パスワード|暗証番号|ニックネーム|お?(?:氏名|名前|電話(?:番号)?)|メール(?:アドレス)?)${JP_WAIVED}|` +
   `(?:[([【/:]|[-–—])[おご]?(?:${JP_KIN})${JP_FOR}(?=[)\\]】]|$)`);
 // Whose data a field asks for. These only count as a scope: a registration title may mention them for other reasons.
 const OTHER_PARTY = new RegExp(`${JP_DESTINATION}|${JP_DATA}|${JP_KIN}`);
@@ -76,7 +78,7 @@ const KIN = `(?:legal)?${ANYONE}s?(?:['’]s?)?|[おご]?(?:${JP_KIN})${JP_FOR}`
 const PARTY_ALONE = new RegExp(`^(?:your|the)?(?:${KIN})(?:(?:and|or|または|もしくは|及び|[/&・,、とか])(?:${KIN}))*$`);
 const isAlone = (text) => PARTY_ALONE.test(textKey(captionSubject(text)));
 // Beside the heading of a benefit these name another, not an owner.
-const BENEFIT = /^(?:(?:member|our|your) )?(?:rewards?|benefits?|perks|points|offers?|discounts?|returns)\b(?! codes?\b)|^(?:会員)?(?:特典|ポイント|割引|クーポン)(?!コード)/;
+const BENEFIT = /^(?:(?:member|our|your) )?(?:rewards?|benefits?|perks|points|offers?|discounts?|returns)\b(?![ -]?codes?\b)|^(?:会員)?(?:特典|ポイント|割引|クーポン)(?!・?コード)/;
 const isOffer = (text) => /^(?:(?:shipping|billing|delivery)(?:and|or|[/&・,、])?)+$/.test(textKey(captionSubject(text)));
 
 function namesOtherParty(text) {
@@ -108,23 +110,34 @@ const titlesOtherParty = (text) => statesOtherOwner(text) || (!isRegistrationCap
 const attributeOfOtherParty = (node) => ['name', 'id'].some((name) =>
   PARTY_ATTRIBUTE.test((node.getAttribute(name) || '').replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase()));
 
+// The labels of a node, with what the elements that name it show and are called.
+const namesOf = (node, includePlaceholder) => [...labelTexts(node, includePlaceholder), ...labelledNames(node, callTexts).flat()];
+// The names of the groups and regions around the form that hold no other.
+function namesAround(form, page) {
+  const names = [];
+  for (let node = form.parentElement; node; node = node.parentElement) {
+    if (node.matches('[role="group"], [role="region"]') && holdsOnly(node, form, page)) names.push(...namesOf(node, false));
+  }
+  return names;
+}
+
 // The headings that may cover fields of the form, last first, each with the block that holds its fields, or none when no heading is foreign.
 // One of several top headings in a block may only advertise, so it must name whose data it is. One that does looks past controls that take no data
 // for its fields, unless it says nothing else over a choice. A caption of a step or a part ends nothing but earlier fields.
 function headingParts(form) {
   const cache = { page: readPage(form.ownerDocument) };
   const headings = formHeadings(form, true, true, cache);
-  const grouped = legends(form, cache.page).some(titlesOtherParty);
+  const grouped = legends(form, cache.page).some(titlesOtherParty) || namesAround(form, cache.page).some(titlesOtherParty);
   if (grouped || !headings.some((heading) => callTexts(heading).some(titlesOtherParty))) return { cache, grouped, parts: [] };
   const titles = new Set(formHeadings(form, false, true, cache));
   const fields = [...form.elements].filter(isDataField);
   // The ranks of the visible benefits in each block beside the form. A heading in no such block shares its own with none.
   const benefits = (heading) => memo(cache, 'benefits', blockBeside(heading, form) ?? heading, () => new Set());
-  for (const heading of headings) if (callTexts(heading).some((text) => BENEFIT.test(captionSubject(text))) && !ineligibleReason(heading)) benefits(heading).add(headingRank(heading));
+  for (const heading of headings) if (callTexts(heading).some((text) => BENEFIT.test(captionSubject(joined(text)))) && !isUnseen(heading)) benefits(heading).add(headingRank(heading));
   const isPanel = (heading) => !form.contains(heading) && callTexts(heading).every(isOffer) && benefits(heading).has(headingRank(heading));
   const parts = headings.map((heading, index) => {
     const texts = callTexts(heading), owner = texts.some(statesOtherOwner);
-    const holds = (node) => takesData(node, cache) || (form.contains(node) && hasFields(node, cache) && (!owner || (texts.some(isAlone) && [...node.querySelectorAll('select, [type=radio]')].some((control) => !ineligibleReason(control)))));
+    const holds = (node) => takesData(node, cache) || (form.contains(node) && hasFields(node, cache) && (!owner || (texts.some(isAlone) && [...node.querySelectorAll('select, [type=radio]')].some((control) => precedes(heading, control, cache) && !isUnseen(control)))));
     let block = ineligibleReason(heading) ? null : heading.parentElement;
     while (block && !holds(block)) block = block.parentElement;
     return block && { heading, block, rank: headingRank(heading), foreign: !isPanel(heading) && (owner || (titles.has(heading) && !isBrand(heading, form, cache) && texts.some(titlesOtherParty))),
@@ -150,8 +163,6 @@ function underForeignHeading(el, scan = new Map()) {
   return false;
 }
 
-// The labels of a node, with what the elements that name it show and are called.
-const namesOf = (node, includePlaceholder) => [...labelTexts(node, includePlaceholder), ...labelledNames(node, callTexts).flat()];
 // True when a control, a group around it or the heading over it asks for the data of a recipient, payer or relative.
 export function belongsToOtherParty(el, scan) {
   if (attributeOfOtherParty(el) || namesOf(el).some(namesOtherParty)) return true;

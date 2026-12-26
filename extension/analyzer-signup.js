@@ -21,15 +21,20 @@ export function passwordSignals(form) {
 const NEGATIVE = new RegExp('^(?:(?:log|sign)[ -]?in\\b(?! (?:details|info|credentials|id\\b)(?!.*\\b' + CHANGE + '))|ログイン(?! ?(?:情報|id|用|パスワード)(?!.*(?:' + JP_CHANGE + ')))|' +
   '(?:reset|change|update|edit|recover|forgot(?:ten)?)(?: (?!password)[\\w-]+){0,3} (?:password\\b|(?:log|sign)[ -]?in (?:details|info|credentials|id\\b))|create (?:a |your )?new password\\b|password (?:reset|recovery|change)\\b|' +
   '(?:新しい|(?:メールアドレス|id)[・と/])?パスワード[のを]?(?:再[設発登作通取]|変更|リセット|お?忘れ(?!な|ず))|新しいパスワード[のを](?:設定|入力|登録)|お?支払[いう]|決済|購入手続き|checkout\\b|payment\\b|pay now\\b|' +
-  '(?:(?:your|my) )?account (?:settings|preferences|security|recovery)\\b|security settings\\b|(?:edit|update|manage|delete|recover)(?: (?:your|my))? (?:account|profile)\\b|(?:アカウント|会員|メンバー|ユーザー?|プロフィール)(?:登録)?(?:情報|内容)?(?:の?設定|[のを]?(?:編集|変更|更新|削除|復旧(?!用)))|(?:アカウント|会員)の?退会|アカウントの?(?:回復|復元)|recovering (?:your |my )?account\\b|' +
+  '(?:(?:your|my) )?account (?:settings|preferences|security|recovery)\\b|security settings\\b|(?:edit|update|manage|delete|recover)(?: (?:your|my))?(?: (?:user|member|personal|log[ -]?in|sign[ -]?in))? (?:account|profile|credentials)\\b|(?:アカウント|会員|メンバー|ユーザー?|プロフィール)(?:登録)?(?:情報|内容)?(?:の?設定|[のを]?(?:編集|変更|更新|削除|復旧(?!用)))|(?:アカウント|会員)の?退会|アカウント[のを]?(?:回復|復元)(?!用)|(?:recovering|restor(?:e|ing)) (?:your |my )?account\\b|' +
   'ご?(?:登録|お客様|個人)(?:情報|内容)[のを]?ご?(?:編集|変更|更新)|退会の?お?手続)');
 
-const BADGE = new RegExp(`^[-–—: *※]*(?:${NECESSITY.source}[-–—: *※]*)*`);
+const MARKS = '[-–—:/|・ *※]*';
+const BADGE = new RegExp(`^${MARKS}(?:${NECESSITY.source}${MARKS})*`);
+// The notes a caption opens with, before any word of its own.
+const LEADING = /^(?:[-–—:/|・ *※]|[([【][^)\]】]*[)\]】]?)*/;
 // Expects a caption without its step number. A badge, as `(Required)`, says nothing, and a bracketed word before the caption is one of its own. A note beside the first words only counts when it
 // speaks of a change: with these words, by itself, or on the account or the data they name. A login before something else, as `log in to update`, is none.
 function negativeText(text) {
   const notes = [], before = isIdleNote(text) ? [] : [text.replace(/^登録後に?、? ?/, '')];
   const badged = ` ${text.replace(BADGE, '')}`, bare = (part) => captionSubject(joined(part).replace(BADGE, ''));
+  // Before the title of a registration such a note only says what that needs.
+  const caption = badged.replace(NOTE, ''), start = registrationText(bare(caption)) ? 0 : LEADING.exec(badged)[0].length;
   const whole = badged.replace(NOTE, (_, inner, behind, at) => {
     const note = captionSubject(inner ?? behind);
     // To set up login data is part of a registration, but not to set up an account.
@@ -37,12 +42,12 @@ function negativeText(text) {
     if (isIdleNote(note)) return '';
     const changes = CHANGES.test(note);
     if (changes) notes.push(note);
-    else if (at === 1) before.push(note);
+    else if (at < start) before.push(note);
     return changes ? ` ${note} ` : '';
   });
-  const caption = bare(withoutNecessity(joined(badged.replace(NOTE, ''))));
-  return [whole, ...before, ...notes.filter((note) => !/^(?:(?:log|sign)[ -]?in (?:to|and|or)|ログイン[し後])/.test(note))].some((part) => NEGATIVE.test(bare(part))) ||
-    (notes.length > 0 && (PART_CAPTION.test(caption) || /^(?:(?:your|my) )?(?:account|password|profile|アカウント|パスワード|プロフィール)$/.test(caption)));
+  const part = bare(withoutNecessity(joined(caption)));
+  return [whole, ...before, ...notes.filter((note) => !/^(?:(?:log|sign)[ -]?in (?:to|and|or)|ログイン[し後])/.test(note))].some((said) => NEGATIVE.test(bare(said))) ||
+    (notes.length > 0 && (PART_CAPTION.test(part) || /^(?:(?:your|my) )?(?:account|password|profile|アカウント|パスワード|プロフィール)$/.test(part)));
 }
 
 const setsPassword = (text) => /^(?:choose|set(?: up)?|enter|save)(?: (?:a|your|my))? new password\b/.test(text);
@@ -80,7 +85,8 @@ function scopedHeadings(form, page) {
   const titles = formHeadings(form, false, false, cache).filter((heading) => registers(heading) && !ineligibleReason(heading) &&
     lasting.has(heading) && !advertises(heading, form, cache));
   const texts = (names) => [...new Set(names.map(normalized).filter(Boolean))];
-  return { headings: texts([...around.concat(named).flatMap(callTexts), ...legends(form, page, true), ...labelTexts(form, false)]),
+  return { headings: texts([...around.concat(named).flatMap(callTexts), ...legends(form, page, true), ...labelTexts(form, false),
+    ...labelledNames(form, (node) => ineligibleReason(node) ? [] : callTexts(node)).flat()]),
     positiveHeadings: texts(titles.concat(named.filter(registers)).map((heading) => heading.textContent)) };
 }
 

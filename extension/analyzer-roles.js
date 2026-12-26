@@ -1,4 +1,4 @@
-import { NECESSITY, formHeadings, headingRank, hiddenReason, ineligibleReason, normalized } from './analyzer-headings.js';
+import { NECESSITY, formHeadings, headingRank, hiddenReason, inClosedDetails, ineligibleReason, normalized } from './analyzer-headings.js';
 import { belongsToOtherParty, labelTexts, registersOther, tails, textKey } from './analyzer-ownership.js';
 export { formHeadings, headingRank, hiddenReason, ineligibleReason, labelTexts, registersOther, tails, textKey };
 
@@ -211,10 +211,6 @@ function cutsOff(node, style) {
     [style.overflowY, [style.height, style.maxHeight], style.paddingTop, style.paddingBottom]].some(([overflow, sizes, ...paddings]) =>
     ['hidden', 'clip'].includes(overflow || style.overflow) &&
     sizes.some((size) => !/%$/.test(size) && parseFloat(size) <= 1) && paddings.every((padding) => pixels(padding) <= 1));
-}
-
-function inClosedDetails(el, node) {
-  return node.localName === 'details' && !node.open && node !== el && !node.querySelector(':scope > summary')?.contains(el);
 }
 
 // Rendered but invisible, as in a bot trap. Declared styles decide: a zero-size rectangle may only mean there is no layout yet.

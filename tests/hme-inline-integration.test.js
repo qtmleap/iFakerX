@@ -261,7 +261,8 @@ test('a manual popup fill never adds the undisclosed anonymous email', async () 
 test('the HME bundle adds one shared copy of the analyzer modules', () => {
   const copies = (script, name) => script.split(`function ${name}(`).length - 1;
   const standard = buildInlineScript({ profile }), experiment = buildHmeScripts({ profile }).inline;
-  for (const name of ['matchesHtmlPattern', 'validatePhoneData']) assert.deepEqual([copies(standard, name), copies(experiment, name)], [1, 2], name);
+  // Only names that a module exports are the same in both, as the standard bundle shortens the others.
+  for (const name of ['hintConstraint', 'isPhoneCandidate']) assert.deepEqual([copies(standard, name), copies(experiment, name)], [1, 2], name);
 });
 
 test('the standard bundle carries no HME markers or wording', () => {
