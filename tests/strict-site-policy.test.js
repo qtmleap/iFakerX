@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import * as settings from '../extension/site-settings.js';
+import * as settings from '../extension/src/site-settings.ts';
 
-const profiles = await import('../extension/location-profile.js').catch(() => ({}));
+const profiles = await import('../extension/src/location-profile.ts').catch(() => ({}));
 const production = { kind: 'permission-scoped-https' };
 const legacyKey = 'ifakerxSiteSettings';
 const settingKey = 'ifakerxSitePolicyV3';

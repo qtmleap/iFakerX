@@ -1,17 +1,18 @@
+import { spawnSync } from 'node:child_process';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { fingerprint, validateConfig } from './preflight.mjs';
 import { sha256 } from './preflight.mjs';
 import { patchDevelopmentSigning } from './development.mjs';
-import { hostLocaleFilesFor, hmeCompilationArguments, validateArtifactFlavor, validateCompileLog } from './artifact-flavor.mjs';
+import { hostLocaleFilesFor, hmeCompilationArguments, validateArtifactFlavor, validateCompileLog, compileModulesFor } from './artifact-flavor.mjs';
 import { stageKeyboard } from './keyboard-composition.mjs';
 import { validateKeyboardBuildSettings, validateKeyboardDevelopmentBundle } from './keyboard-bundle.mjs';
-import { KEYBOARD_BUNDLE_ID, validateKeyboardConfig, validateKeyboardManifest, same } from './keyboard-contract.mjs';
+import { KEYBOARD_BUNDLE_ID, KEYBOARD_TARGET, validateKeyboardConfig, validateKeyboardManifest, same } from './keyboard-contract.mjs';
 import { execute, runCommand, reportTo, checkFingerprint } from './release-io.mjs';
 
 const repositoryRoot = fileURLToPath(new URL('../../', import.meta.url));
-const ruby = '/opt/homebrew/opt/ruby/bin/ruby';
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const buildSourceFiles = ['keyboard-development.mjs', 'keyboard-composition.mjs', 'keyboard-contract.mjs', 'keyboard-bundle.mjs',
   'keyboard-data.mjs', 'keyboard-project.rb', 'development.mjs', 'release-bundle.mjs'];
@@ -19,6 +20,45 @@ const buildSourceFiles = ['keyboard-development.mjs', 'keyboard-composition.mjs'
 async function buildSourceHashes() {
   return Object.fromEntries(await Promise.all(buildSourceFiles.map(async filename => [`scripts/release/${filename}`,
     sha256(await fs.readFile(path.join(repositoryRoot, 'scripts/release', filename)))])));
+}
+
+function probeRuby({ command, args }, script, env) {
+  return spawnSync(command, [...args, '-e', script], { env, encoding: 'utf8', timeout: 60000 });
+}
+
+// Fastlane depends on xcodeproj, so its interpreter and gem home work even when `ruby` lacks the gem.
+function fastlaneRuby(env) {
+  for (const directory of (env.PATH || '').split(path.delimiter).filter(Boolean)) {
+    try {
+      const bin = path.dirname(realpathSync(path.join(directory, 'fastlane')));
+      // Homebrew keeps the gems under ../libexec; a RubyGems install keeps them next to bin/.
+      const gemHome = [path.resolve(bin, '../libexec'), path.resolve(bin, '..')].find(home => existsSync(path.join(home, 'specifications')));
+      if (!gemHome) continue;
+      const [command, ...args] = readFileSync(path.join(gemHome, 'bin/fastlane'), 'utf8').split('\n')[0].replace(/^#!/, '').trim().split(/\s+/);
+      if (!path.isAbsolute(command)) continue;
+      const paths = probeRuby({ command, args }, 'print Gem.path.join(File::PATH_SEPARATOR)', env);
+      if (paths.status !== 0) continue;
+      // The release runner has no environment option, so GEM_PATH travels through env(1).
+      return { command: '/usr/bin/env', args: [`GEM_PATH=${[gemHome, paths.stdout].join(path.delimiter)}`, command, ...args] };
+    } catch (error) {
+      if (!['ENOENT', 'ENOTDIR', 'EACCES'].includes(error.code)) throw error;
+    }
+  }
+  return null;
+}
+
+export function resolveKeyboardRuby(env = process.env) {
+  const loads = candidate => probeRuby(candidate, 'require "xcodeproj"', env).status === 0;
+  if (env.IFAKERX_RUBY) {
+    const explicit = { command: env.IFAKERX_RUBY, args: [] };
+    if (!loads(explicit)) throw new Error(`IFAKERX_RUBY cannot load the xcodeproj gem: ${env.IFAKERX_RUBY}`);
+    return explicit;
+  }
+  const system = { command: 'ruby', args: [] };
+  if (loads(system)) return system;
+  const fallback = fastlaneRuby(env);
+  if (fallback && loads(fallback)) return fallback;
+  throw new Error('Ruby with the xcodeproj gem is required: set IFAKERX_RUBY or install fastlane');
 }
 
 export async function readKeyboardSigning(filename, config) {
@@ -80,6 +120,7 @@ export async function buildKeyboardDevelopment({ preparedDir, outputDir, signing
   if (!input.hostLocalizations || !same(Object.keys(input.hostLocalizations).sort(), hostLocaleFilesFor('debug-hme').sort())) throw new Error('Prepared keyboard localization set mismatch');
   const signing = await readKeyboardSigning(signingPath, config);
   const keyboardBuildSources = await buildSourceHashes();
+  const ruby = resolveKeyboardRuby();
   await fs.mkdir(outputDir);
   const copiedProject = path.join(outputDir, 'project');
   await fs.cp(project, copiedProject, { recursive: true, errorOnExist: true });
@@ -91,14 +132,15 @@ export async function buildKeyboardDevelopment({ preparedDir, outputDir, signing
   validateKeyboardManifest(report);
   const injectionPath = path.join(outputDir, 'keyboard-injection.json');
   await fs.writeFile(injectionPath, JSON.stringify({ config, signing }, null, 2) + '\n');
-  await execute(run, ruby, [path.join(repositoryRoot, 'scripts/release/keyboard-project.rb'), copiedProject, injectionPath], { logPath: path.join(outputDir, 'keyboard-injection.log') });
+  await execute(run, ruby.command, [...ruby.args, path.join(repositoryRoot, 'scripts/release/keyboard-project.rb'), copiedProject, injectionPath], { logPath: path.join(outputDir, 'keyboard-injection.log') });
   const finalProjectFingerprint = await fingerprint(copiedProject);
   await reportTo(outputDir, { ...report, phase: 'keyboard-development-prepared', deviceId, signing, finalProjectFingerprint, upload: 'not-run', installed: false });
   const common = ['-project', path.join(copiedProject, `${config.appName}.xcodeproj`), '-configuration', 'Debug', 'CODE_SIGNING_ALLOWED=YES', ...hmeCompilationArguments('debug-hme')];
   const settings = await execute(run, 'xcodebuild', [...common, '-alltargets', '-sdk', 'iphoneos', '-showBuildSettings'], { logPath: path.join(outputDir, 'build-settings.log') });
   validateKeyboardBuildSettings(settings.stdout || '', { config, signing });
   const built = await execute(run, 'xcodebuild', [...common, '-scheme', config.appName, '-destination', `platform=iOS,id=${deviceId}`, '-derivedDataPath', derivedData, 'build'], { logPath: path.join(outputDir, 'build.log') });
-  validateCompileLog(`${built.stdout || ''}${built.stderr || ''}`, 'debug-hme');
+  // The command-line HME condition also reaches the keyboard target, so its compile commands are expected.
+  validateCompileLog(`${built.stdout || ''}${built.stderr || ''}`, 'debug-hme', { ...compileModulesFor(config.appName), additionalModules: [KEYBOARD_TARGET] });
   await checkFingerprint(copiedProject, finalProjectFingerprint);
   if (!same(await buildSourceHashes(), keyboardBuildSources)) throw new Error('Keyboard build implementation changed during build');
   const appPath = path.join(derivedData, 'Build/Products/Debug-iphoneos', `${config.appName}.app`);

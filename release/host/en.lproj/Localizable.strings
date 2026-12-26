@@ -10,6 +10,7 @@
 "extension-unknown" = "Check Safari settings";
 "extension-failed" = "Extension status unavailable";
 "check-again" = "Check again";
+"guide-skip-fallback" = "Set up later";
 "manually-enabled" = "I enabled it in Safari";
 "back" = "Back";
 "close-guide" = "Close guide";
@@ -21,8 +22,8 @@
 "enable-extension" = "Enable the extension";
 "open-settings" = "Open Settings";
 "turn-on-ifakerx" = "Turn on iFakerX";
-"all-sites-title" = "Enabled on all websites";
-"all-sites-description" = "Add sites to Excluded sites to turn iFakerX off there.";
+"all-sites-title" = "Allow website access";
+"all-sites-description" = "Website access is a separate Safari setting. Allow All Websites, then list any sites to skip in Excluded sites.";
 "safari-extension" = "Safari extension";
 "continue-setup" = "Continue setup";
 "management-summary" = "Manage filling and excluded sites in this app.";
@@ -51,7 +52,8 @@
 "privacy-uses" = "Do not use for payments, deliveries or identity checks. Registration is never submitted automatically.";
 "home-autofill" = "iFakerX";
 "home-on" = "Enabled";
-"home-privacy-protected" = "Your privacy is protected";
+"home-extension-enabled" = "Extension is enabled. Allow website access in Safari settings.";
+"home-settings-attention" = "Check app settings";
 "home-off" = "Disabled";
 "home-check-settings" = "Check Safari settings";
 "extension-help-footer" = "Allow access to All Websites.";
@@ -69,6 +71,9 @@
 "permission-separate" = "This does not change Safari website permissions.";
 "excluded-empty" = "No excluded sites.";
 "remove-site" = "Remove site";
+"excluded-delete-title" = "Delete this excluded site?";
+"site-delete-title" = "Delete this site’s settings?";
+"delete" = "Delete";
 "add-site" = "Add site";
 "https-site" = "HTTPS URL";
 "origin-help" = "Enter an HTTPS site. Paths are not stored. Subdomains and different ports are separate sites.";
@@ -114,6 +119,10 @@
 "add" = "Add";
 "error-native-unavailable" = "Shared settings are unavailable. Filling is stopped.";
 "error-native-invalid-settings" = "Invalid settings. Check the URL, duplicates and entry limit.";
+"error-invalid-origin" = "Enter a valid public HTTPS URL.";
+"error-duplicate-origin" = "This site is already in the list.";
+"error-site-limit" = "No more sites can be added. The limit is 100.";
+"error-auto-approval-needed" = "Allow automatic filling for this site, or choose Confirm.";
 "error-native-unsupported" = "Unsupported settings format. Filling is stopped.";
 "error-native-invalid-request" = "Invalid settings request.";
 "error-native-profile-unavailable" = "The source Safari profile could not be verified.";

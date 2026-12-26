@@ -67,7 +67,7 @@ for name in ["index.json", "names.json"] { try manager.copyItem(at: dataDirector
 require((try? ProfileDataset(directory: brokenData))?.containsAddress(hokkaido.completeAddress) != true, "Missing shard cannot validate")
 let traversal = isolated()
 try manager.copyItem(at: dataDirectory.appendingPathComponent("names.json"), to: traversal.appendingPathComponent("names.json"))
-try Data(#"{"files":[{"path":"../x.json","prefecture":"A"}]}"#.utf8).write(to: traversal.appendingPathComponent("index.json"))
+try Data(#"{"files":[{"path":"../x.json","prefecture":"A","count":1}]}"#.utf8).write(to: traversal.appendingPathComponent("index.json"))
 require((try? ProfileDataset(directory: traversal)) == nil, "Unsafe shard path rejected")
 
 let (directory, writer) = seeded()
@@ -174,6 +174,15 @@ do {
     _ = reader(directory).readSelection()
     _ = try writer.addAndSelect("later@icloud.com")
 }
+
+for (file, protection) in [("hme-catalog.v1.json", FileProtectionType.complete), ("hme-journal.v1.json", .complete),
+                           ("hme-settings.v1.json", .completeUntilFirstUserAuthentication),
+                           ("hme-site-rules.v1.json", .completeUntilFirstUserAuthentication), ("unknown.json", .complete)] {
+    require(HmeSystemIO.protection(for: file) == protection, "Protection class of " + file)
+}
+
+runPresenterChecks()
+runDatasetChecks()
 
 for url in cleanup { try? manager.removeItem(at: url) }
 print("keyboard contract ok")

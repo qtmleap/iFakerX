@@ -3,8 +3,15 @@ import Foundation
 import SwiftUI
 import UIKit
 
+/// The row and settings revision a delete confirmation was opened for.
+struct NativeSiteDeletion {
+    let origin: String
+    let revision: String
+}
+
 struct NativeExcludedSitesView: View {
     @ObservedObject var model: NativeSettingsModel
+    @State private var deletion: NativeSiteDeletion?
     @State private var showAdd = false
 
     var body: some View {
@@ -17,7 +24,7 @@ struct NativeExcludedSitesView: View {
                         HStack {
                             Text(origin).textSelection(.enabled)
                             Spacer()
-                            Button(role: .destructive) { model.removeExcluded(origin, expectedRevision: snapshot.revision) } label: {
+                            Button(role: .destructive) { deletion = NativeSiteDeletion(origin: origin, revision: snapshot.revision) } label: {
                                 Image(systemName: "trash")
                             }
                             .buttonStyle(.borderless)
@@ -47,6 +54,11 @@ struct NativeExcludedSitesView: View {
         .sheet(isPresented: $showAdd) {
             NativeExcludedEditor(model: model, expectedRevision: model.snapshot?.revision)
         }
+        .alert(HostStrings.text("excluded-delete-title"), isPresented: $deletion.isPresent(), presenting: deletion) { item in
+            Button(HostStrings.text("cancel"), role: .cancel) {}
+            Button(HostStrings.text("delete"), role: .destructive) { model.removeExcluded(item.origin, expectedRevision: item.revision) }
+                .accessibilityIdentifier("excluded-delete-confirm")
+        } message: { item in Text(item.origin) }
     }
 }
 
@@ -71,8 +83,10 @@ private struct NativeExcludedEditor: View {
                 } footer: {
                     Text(HostStrings.text("origin-help")).font(.footnote).foregroundStyle(.secondary)
                 }
+                NativeInputNotice(model: model)
                 NativePolicyNotice(model: model)
             }
+            .onAppear { model.clearInputError() }
             .navigationTitle(HostStrings.text("add-excluded-site"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

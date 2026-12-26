@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const background = await import('../extension/background.js').catch(() => ({}));
-const client = await import('../extension/page-session.js').catch(() => ({}));
+const background = await import('../extension/src/background.ts').catch(() => ({}));
+const client = await import('../extension/src/page-session.ts').catch(() => ({}));
 const KEY = 'ifakerxSitePolicyV3';
 const origin = 'http://localhost';
 const profile = { kind: 'debug-local' };
@@ -185,7 +185,9 @@ test('page ports reject old names, forged senders and malformed or concurrent re
   assert.equal(current.connect('ifakerx-page-v4', { id: 'other' }).page.closed, 1);
   for (const message of [{ protocol: 2, type: 'authorize', requestId: 1, operation: 'scan' }, { protocol: 4, type: 'authorize', requestId: 0, operation: 'scan' },
     { protocol: 4, type: 'authorize', requestId: 1, operation: 'scan', extra: true }, { protocol: 4, type: 'authorize', requestId: 1 },
-    { protocol: 4, type: 'address', requestId: 1, operation: 'scan' }, { protocol: 4, type: 'delete', requestId: 1 }]) {
+    { protocol: 4, type: 'address', requestId: 1, operation: 'scan' }, { protocol: 4, type: 'delete', requestId: 1 },
+    { protocol: 4, type: 'name', requestId: 1 }, { protocol: 4, type: 'name', requestId: 1, nameStyle: 'any', usernameSeparator: '_' },
+    { protocol: 4, type: ['name'], requestId: 1, nameStyle: 'any' }]) {
     const { page, received } = current.connect();
     page.onMessage.emit(message);
     await settle();

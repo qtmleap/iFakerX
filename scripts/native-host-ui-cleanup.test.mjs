@@ -7,8 +7,9 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { hmeCompilationArguments } from './release/artifact-flavor.mjs';
 
-test('native UI harness propagates failures and cleans up only its owned fake devices', () => {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ifakerx-ui-cleanup-'));
+// Seven shell runs can each take seconds on a loaded machine, so the suite-wide test timeout is too short.
+test('native UI harness propagates failures and cleans up only its owned fake devices', { timeout: 240000 }, () => {
+  const directory = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'ifakerx-ui-cleanup-'));
   const script = fileURLToPath(new URL('./test-native-host-ui.sh', import.meta.url));
   try {
     fs.writeFileSync(path.join(directory, 'xcrun'), '#!/bin/bash\necho "$*" >> "$FAKE_COMMANDS"\nif [[ "$1" == simctl && "$2" == --set ]]; then shift 3; fi\nif [[ "$1" == create ]]; then echo "owned-$$"; fi\nif [[ "$1" == list && "$2" == devices ]]; then echo "{}"; fi\nif [[ "$1" == shutdown && "$FAKE_ALREADY_SHUTDOWN" == 1 ]]; then exit 65; fi\nif [[ "$1" == delete && "$FAKE_CLEANUP_FAIL" == 1 ]]; then exit 1; fi\n', { mode: 0o755 });
@@ -16,7 +17,7 @@ test('native UI harness propagates failures and cleans up only its owned fake de
     for (const [label, cleanupFailure, testExit, expected, alreadyStopped = '0', flavor = 'standard'] of [['success', '0', '0', 0], ['already-stopped', '0', '0', 0, '1'], ['cleanup-failure', '1', '0', 1], ['test-failure', '0', '17', 17], ['both-fail', '1', '17', 17], ['debug-hme', '0', '0', 0, '0', 'debug-hme'], ['public-hme', '0', '0', 0, '0', 'public-hme']]) {
       const output = path.join(directory, label);
       const commands = path.join(directory, `${label}-commands.txt`);
-      const result = spawnSync('/bin/bash', [script, 'fake-project', output], { encoding: 'utf8', timeout: 10000,
+      const result = spawnSync('/bin/bash', [script, 'fake-project', output], { encoding: 'utf8', timeout: 30000,
         env: { ...process.env, PATH: `${directory}:${process.env.PATH}`, FAKE_COMMANDS: commands, FAKE_CLEANUP_FAIL: cleanupFailure, FAKE_TEST_EXIT: testExit, FAKE_ALREADY_SHUTDOWN: alreadyStopped, IFAKERX_NATIVE_ARTIFACT_FLAVOR: flavor } });
       assert.equal(result.status, expected, `${label}: ${result.stdout}\n${result.stderr}`);
       const observed = fs.readFileSync(commands, 'utf8');

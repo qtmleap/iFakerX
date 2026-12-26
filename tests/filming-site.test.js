@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { JSDOM } from 'jsdom';
-import { scanDocument, fillScanned } from '../extension/analyzer.js';
+import { scanDocument, fillScanned } from '../extension/src/analyzer.ts';
 
 async function page() {
   const html = await readFile(new URL('../probe/filming/index.html', import.meta.url), 'utf8');

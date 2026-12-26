@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
-import * as analyzer from '../extension/analyzer.js';
-import { scanDocument, fillScanned } from '../extension/analyzer.js';
-import { generateCandidate, NAME_STYLES } from '../extension/generator.js';
-import { createInlineController } from '../extension/inline-controller.js';
-import { createPageSession } from '../extension/page-session.js';
-import { installPage } from '../extension/page-controller.js';
+import * as analyzer from '../extension/src/analyzer.ts';
+import { scanDocument, fillScanned } from '../extension/src/analyzer.ts';
+import { generateCandidate, NAME_STYLES } from '../extension/src/generator.ts';
+import { createInlineController } from '../extension/src/inline-controller.ts';
+import { createPageSession } from '../extension/src/page-session.ts';
+import { installPage } from '../extension/src/page-controller.ts';
 
 test('an earlier input handler cannot cause later fields to be overwritten', () => {
   const page = new JSDOM('<form><input id="family" autocomplete="family-name"><input id="username" autocomplete="username"><input id="password" type="password" autocomplete="new-password"></form>', { url: 'http://localhost:8769/signup' });

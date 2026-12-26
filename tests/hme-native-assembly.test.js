@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import { assembleHostSource } from '../scripts/release/release.mjs';
 
 test('experimental native composition is explicit and leaves standard assembly unchanged', async () => {
-  const { composeHmeHostSource } = await import('../experimental/hme/build.mjs');
+  const { composeHmeHostSource } = await import('../experimental/hme/build.ts');
   const config = JSON.parse(await fs.readFile(new URL('../release/config.json', import.meta.url)));
   const repositoryRoot = new URL('../', import.meta.url).pathname;
   for (const target of ['app', 'extension']) {

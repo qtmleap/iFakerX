@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
-import * as analyzer from '../extension/analyzer.js';
-import { generateCandidate, NAME_STYLES } from '../extension/generator.js';
-import { generatePhoneCandidate } from '../extension/phone.js';
+import * as analyzer from '../extension/src/analyzer.ts';
+import { generateCandidate, NAME_STYLES } from '../extension/src/generator.ts';
+import { generatePhoneCandidate } from '../extension/src/phone.ts';
 import { PHONE_DATA } from '../extension/phone-data.js';
 import { module, origin, MARKUP, settle, basePolicy, allowed, isAllowedLocation, stubAnalyzer, deferred, messages, features, open, stubSession } from './helpers/page-controller.js';
 
@@ -57,9 +57,13 @@ test('denied, excluded, malformed, wrong-origin, epoch-less and stale first resp
   context.after(() => hidden.window.close());
   Object.defineProperty(hidden.window.document, 'visibilityState', { configurable: true, value: 'hidden' });
   let loads = 0;
-  await module.installPage({ document: hidden.window.document, browserApi: { runtime: { onMessage: messages() } }, isAllowedLocation, createSession: stubSession(),
+  let authorizations = 0;
+  const waiting = await module.installPage({ document: hidden.window.document, browserApi: { runtime: { onMessage: messages() } }, isAllowedLocation,
+    createSession: () => ({ ...stubSession()(), authorize: async () => { authorizations += 1; return good; } }),
     loadFeatures: () => { loads += 1; return features(); } });
-  assert.equal(loads, 0);
+  await settle();
+  assert.deepEqual([loads, authorizations], [0, 0]);
+  waiting.destroy();
 });
 
 test('an allowed first response loads features exactly once and registers one manual listener', async context => {

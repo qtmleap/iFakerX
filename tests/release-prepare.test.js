@@ -38,6 +38,25 @@ test('prepare uses a fresh copied project and fills host icons and both privacy 
   assert.equal(calls.length, 1);
 });
 
+test('prepare says that Xcode 26.x is required when the packager writes the Xcode 27 project layout', async (context) => {
+  for (const layout of [[], [config.appName]]) {
+    const root = await fixture(context);
+    const run = async (_command, args) => {
+      const parent = args[args.indexOf('--project-location') + 1];
+      await write(path.join(parent, ...layout, `${config.appName}.xcodeproj/project.xcproj`), '{}\n');
+      return { code: 0 };
+    };
+    await assert.rejects(release.prepareRelease({ repositoryRoot: root, outputDir: path.join(root, 'prepared'), run }),
+      { message: /Xcode 27\+ project\.xcproj layout, which is not yet supported.*Xcode 26\.x/ });
+  }
+});
+
+test('prepare keeps the generic layout error when the packager writes no project file', async (context) => {
+  const root = await fixture(context);
+  await assert.rejects(release.prepareRelease({ repositoryRoot: root, outputDir: path.join(root, 'prepared'), run: async () => ({ code: 0 }) }),
+    { message: 'Packager did not create exactly one known project layout' });
+});
+
 test('prepare includes the actual native launch flow and resolves both Safari API identifiers', async (context) => {
   const root = await fixture(context);
   for (const filename of HOST_SWIFT_FILES) await write(path.join(root, 'release/host', filename), await fs.readFile(path.join(repository, 'release/host', filename)));

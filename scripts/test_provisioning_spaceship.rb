@@ -72,6 +72,8 @@ class ProvisioningSpaceshipAdapterTest < Minitest::Test
   def test_create_html_gateway_bodies_make_exactly_one_transport_call
     ['<h3>Bad Gateway</h3>', '<title>302 Found</title>', '<title>503 Service Temporarily Unavailable</title>'].each do |body|
       @calls.clear
+      # A request locks the client's Faraday builder, so each body needs a client that can still be stubbed.
+      @client = T::SpaceshipClient.new(@token)
       stub_transport(@client.writer, :post, '/v1/bundleIds') { |_n| [200, { 'Content-Type' => 'text/html' }, body] }
       assert_raises(StandardError) { create_bundle }
       assert_equal 1, @calls.length, body

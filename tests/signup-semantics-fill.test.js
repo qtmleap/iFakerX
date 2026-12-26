@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { inspectDocument, scanDocument, fillScanned } from '../extension/analyzer.js';
-import { generateCandidate } from '../extension/generator.js';
+import { inspectDocument, scanDocument, fillScanned } from '../extension/src/analyzer.ts';
+import { generateCandidate } from '../extension/src/generator.ts';
 import { VALUES, USER_HINT, PASSWORD_HINT, IDENTITY, PASSWORD, CONFIRM, REGISTER, SIGNUP, withPage, utmeMarkup } from './helpers/signup-semantics.js';
 
 test('visible card autocomplete vetoes only its own form for explicit and inferred passwords', () => {

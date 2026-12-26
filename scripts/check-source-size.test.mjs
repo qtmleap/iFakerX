@@ -31,6 +31,12 @@ test('the limit is below 400 lines and files at exactly 400 fail', context => {
   assert.equal(MAX_LINES, 399);
 });
 
+test('TypeScript sources are held to the same limit', context => {
+  const root = tree(context, { 'extension/src/at-limit.ts': lines(399), 'extension/src/over.ts': lines(400), 'scripts/tool.mts': lines(401), 'release/tool.cts': lines(402),
+    'extension/popup.js': lines(900), 'extension/options.js': lines(900), 'release/options.js': lines(900) });
+  assert.deepEqual(findOversized({ root }), [{ file: 'release/tool.cts', lines: 402 }, { file: 'scripts/tool.mts', lines: 401 }, { file: 'extension/src/over.ts', lines: 400 }]);
+});
+
 test('only exact listed paths are excluded and data or dependencies are not scanned', context => {
   const root = tree(context, {
     'extension/inline.js': lines(900), 'extension/nested/inline.js': lines(900), 'extension/data.json': lines(900),

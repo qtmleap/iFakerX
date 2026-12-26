@@ -54,9 +54,12 @@ test('build settings and compile log checks demand the flag on both native targe
   assert.throws(() => flavor.validateBuildSettingsOutput(section('iFakerXBeta', 'DEBUG IFAKERX_HME_EXPERIMENT'), { appName: 'iFakerXBeta', flavor: 'debug-hme' }), /exactly/);
   assert.throws(() => flavor.validateBuildSettingsOutput(experimental, { appName: 'iFakerXBeta', flavor: 'standard' }), /standard/);
   assert.throws(() => flavor.validateBuildSettingsOutput(experimental, { appName: 'iFakerXBeta', flavor: 'x' }), /flavor/);
-  assert.equal(flavor.validateCompileLog('swiftc -D DEBUG -D IFAKERX_HME_EXPERIMENT a.swift\nswiftc -D DEBUG -D IFAKERX_HME_EXPERIMENT b.swift', 'debug-hme'), true);
-  assert.throws(() => flavor.validateCompileLog('swiftc -D DEBUG -D IFAKERX_HME_EXPERIMENT a.swift', 'debug-hme'), /flag/);
-  assert.throws(() => flavor.validateCompileLog('swiftc -D DEBUG a.swift', 'debug-hme'), /flag/);
+  const compile = (module) => `swiftc -module-name ${module} -D DEBUG -D IFAKERX_HME_EXPERIMENT a.swift`;
+  const modules = flavor.compileModulesFor('iFakerXBeta');
+  assert.equal(flavor.validateCompileLog(`${compile('iFakerXBeta')}\n${compile('iFakerXBeta_Extension')}`, 'debug-hme', modules), true);
+  for (const module of ['iFakerXBeta', 'iFakerXBeta_Extension']) assert.throws(() => flavor.validateCompileLog(`${compile(module)}\n${compile(module)}`, 'debug-hme', modules), /flag/);
+  assert.throws(() => flavor.validateCompileLog(compile('iFakerXBeta'), 'debug-hme', modules), /flag/);
+  assert.throws(() => flavor.validateCompileLog('swiftc -D DEBUG a.swift', 'debug-hme', modules), /flag/);
   assert.throws(() => flavor.validateCompileLog('swiftc -D IFAKERX_HME_EXPERIMENT a.swift', 'standard'), /standard/);
   assert.equal(flavor.validateCompileLog('swiftc -D DEBUG a.swift', 'standard'), true);
 });

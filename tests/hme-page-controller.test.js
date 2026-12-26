@@ -2,9 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { JSDOM } from 'jsdom';
-import { buildHmeRegistrationInspector } from '../experimental/hme/build.mjs';
-import * as locationProfile from '../release/location-profile.js';
-import { installHmePage } from '../experimental/hme/page-controller.js';
+import { buildHmeRegistrationInspector } from '../experimental/hme/build.ts';
+import * as locationProfile from '../release/location-profile.ts';
+import { installHmePage } from '../experimental/hme/page-controller.ts';
 
 const alias = 'sample@icloud.com';
 const token = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';

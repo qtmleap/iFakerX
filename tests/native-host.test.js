@@ -145,6 +145,62 @@ test('guide shares observed Safari state and pins one footer outside fitting con
   assert.match(guideView, /frame\(maxWidth: usesCenteredLayout \? 320 : 480\)/);
 });
 
+test('guide offers a fallback in page content without adding a second footer action', () => {
+  const guideView = readHostFile('App/HostGuideView.swift');
+  const copy = guideView.slice(guideView.indexOf('@ViewBuilder private func guideCopy('));
+  assert.match(copy, /canSkipFallback\(extensionStatus: safari\.status, canCheckState: HostSafariState\.canCheckState\)[\s\S]*?navigation\.skipGuideFallback\(allowed: true\)[\s\S]*?accessibilityIdentifier\("guide-skip-fallback"\)[\s\S]*?accessibilityIdentifier\("guide-last-text"\)/);
+  assert.equal((guideView.match(/guide-skip-fallback"\)/g) || []).length, 2, 'one localized title and one identifier');
+  assert.equal((guideView.match(/guideButton\(step\)/g) || []).length, 1);
+  const models = readHostFile('App/HostModels.swift');
+  assert.match(models, /func canSkipFallback\(/);
+  assert.match(models, /mutating func skipGuideFallback\(allowed: Bool\)/);
+});
+
+test('setup copy treats website access as a separate Safari setting', () => {
+  const read = language => fs.readFileSync(new URL(`../release/host/${language}.lproj/Localizable.strings`, import.meta.url), 'utf8');
+  const value = (strings, key) => new RegExp(`^"${key}" = "(.+)";$`, 'm').exec(strings)?.[1];
+  const [english, japanese] = ['en', 'ja'].map(read);
+  assert.equal(value(english, 'extension-enabled'), 'Extension is on');
+  assert.equal(value(japanese, 'extension-enabled'), '機能拡張はオン');
+  assert.match(value(english, 'all-sites-description'), /separate Safari setting.*Allow All Websites/);
+  assert.match(value(japanese, 'all-sites-description'), /Safariの別の設定.*「すべてのWebサイト」を許可/);
+  assert.doesNotMatch(value(english, 'all-sites-title'), /enabled/i);
+  assert.doesNotMatch(value(japanese, 'all-sites-title'), /有効/);
+  assert.equal(value(english, 'guide-skip-fallback'), 'Set up later');
+  assert.equal(value(japanese, 'guide-skip-fallback'), 'あとで設定');
+});
+
+test('deleting a site asks first, names it and uses the revision the row was shown with', () => {
+  for (const [file, prefix, call] of [
+    ['Settings/NativeExcludedSitesView.swift', 'excluded', 'model.removeExcluded('],
+    ['Settings/NativeSiteBehaviorsView.swift', 'site', 'model.removeSite('],
+  ]) {
+    const source = readHostFile(file);
+    const alert = source.split(`.alert(HostStrings.text("${prefix}-delete-title"), isPresented: $deletion.isPresent(), presenting: deletion) { item in`)[1]?.split('\n    }\n')[0];
+    assert.ok(alert, file);
+    assert.match(alert, /"cancel"\), role: \.cancel\)/);
+    assert.ok(alert.includes(`role: .destructive) { ${call}item.origin, expectedRevision: item.revision) }`), file);
+    assert.ok(alert.includes(`.accessibilityIdentifier("${prefix}-delete-confirm")`), file);
+    assert.match(alert, /message: \{ item in Text\(item\.origin\) \}/);
+    assert.equal(source.split(call).length, 2, `${call} runs only from its confirmation`);
+    assert.match(source, /deletion = NativeSiteDeletion\(origin: \w+(?:\.origin)?, revision: snapshot\.revision\)/);
+  }
+});
+
+test('automatic filling consent names the site and is passed to the save', () => {
+  const editor = readHostFile('Settings/NativeSiteBehaviorsView.swift').split('private struct NativeSiteEditor: View')[1];
+  assert.match(editor, /\[request\.origin, HostStrings\.text\("auto-warning"\)\]/);
+  assert.match(editor, /approvedOrigin = request\.origin \?\? ""/);
+  assert.match(editor, /model\.saveSite\(saved, [^\n]*approvedOrigin: approvedOrigin\)/);
+  assert.match(editor, /inputErrorCode == NativeSettingsModel\.approvalNeededCode[\s\S]*?requestConsent\(savesOnApproval: true\)/);
+  assert.equal(editor.split('autoApproved = true').length, 2, 'only the alert approves');
+  const code = /approvalNeededCode = "([^"]+)"/.exec(readHostFile('Settings/NativeSettingsModel.swift'))[1];
+  for (const language of ['en', 'ja']) {
+    const strings = fs.readFileSync(new URL(`../release/host/${language}.lproj/Localizable.strings`, import.meta.url), 'utf8');
+    assert.ok(strings.includes(`"error-${code}" = `), language);
+  }
+});
+
 test('settings uses a native two-column split only in regular width and regular height', () => {
   const source = app();
   const foundation = readHostFile('App/HostModels.swift').split('#if canImport(UIKit)')[0];
@@ -176,6 +232,31 @@ test('iPad Home is centered in one column without moving its bottom actions', ()
   assert.match(header, /multilineTextAlignment\(\.center\)/);
   assert.match(source, /padding\(\.bottom, max\(56, bottomInset \+ 22\)\)/);
   assert.match(source, /accessibilityIdentifier\("home-status-indicator"\)/);
+});
+
+test('Home claims only the observed extension state and asks for attention when settings are unreadable', () => {
+  const root = readHostFile('App/HostRootView.swift');
+  assert.match(root, /HostHomeState\(extensionStatus: safari\.status, settingsReady: model\.canEdit\)/);
+  assert.equal(root.split('homeState.title').length, 3, 'phone and iPad');
+  assert.equal(root.split('if homeState.isEnabled {').length, 3, 'phone and iPad');
+  assert.doesNotMatch(root, /safari\.status\.(?:isEnabled|homeTitle|homeSymbol)|home-privacy/);
+  for (const [language, copy] of [['en', 'Extension is enabled. Allow website access in Safari settings.'], ['ja', '機能拡張はオンです。Webサイトの許可はSafari設定で確認できます。']]) {
+    const strings = fs.readFileSync(new URL(`../release/host/${language}.lproj/Localizable.strings`, import.meta.url), 'utf8');
+    assert.ok(strings.includes(`"home-extension-enabled" = "${copy}";`), language);
+  }
+});
+
+test('the reload reminder is a dismissible overlay and store errors stay inline', () => {
+  const [notice, toast] = readHostFile('Settings/NativePolicyNotice.swift').split('struct NativePolicyNotice: View')[1].split('struct NativeReloadToast: View');
+  assert.doesNotMatch(notice, /reloadNeeded|reload-needed/);
+  assert.match(notice, /accessibilityIdentifier\("native-reload"\)/);
+  assert.match(notice, /accessibilityIdentifier\("native-error"\)/);
+  assert.doesNotMatch(toast, /Section/);
+  assert.match(toast, /accessibilityIdentifier\("reload-needed"\)/);
+  assert.match(toast, /model\.dismissReloadNotice\(\)[\s\S]*?accessibilityIdentifier\("native-reload-dismiss"\)/);
+  const root = readHostFile('App/HostRootView.swift');
+  assert.equal(root.split('.overlay(alignment: .bottom) { NativeReloadToast(model: model)').length, 4, 'phone Home, excluded sites and settings');
+  assert.equal(root.split('.overlay(alignment: .top) { padHomeToast }').length, 3, 'both iPad Home layouts');
 });
 
 test('native screens expose no operating-scope confirmation or hidden setup prerequisite', () => {

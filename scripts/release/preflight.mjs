@@ -7,17 +7,24 @@ import { REPORT_SCHEMA_VERSION } from './artifact-flavor.mjs';
 import { HOST_SWIFT_FILES, NO_LOGGING_SOURCES } from './host-sources.mjs';
 import { RELEASE_UI_FILES, RELEASE_UI_SHA256 } from './app-links.mjs';
 
-export const PRODUCT_FILES = Object.freeze(['address-data.js', 'analyzer.js', 'analyzer-roles.js', 'analyzer-values.js', 'analyzer-signup.js', 'background-entry.js', 'background.js', 'generator.js', 'generator-core.js', 'name-data.js', 'phone.js', 'phone-data.js', 'gesture-intent.js',
-  'inline-controller.js', 'inline-support.js', 'inline.js', 'location-profile.js', 'manifest.json', 'options.css', 'options.html',
-  'password-characters.js', 'password-pattern.js', 'password-rules.js', 'password-form.js',
-  'options.js', 'page-controller.js', 'page-session.js', 'popup.css', 'popup.html', 'popup.js', 'site-permissions.js', 'site-settings.js',
-  'site-permission-changes.js', 'native-settings.js', 'i18n.js', '_locales/en/messages.json', '_locales/ja/messages.json']);
+// What Safari loads. Everything else in the extension directory is source that no product may hold.
+export const PRODUCT_FILES = Object.freeze(['background-entry.js', 'inline.js', 'manifest.json', 'options.css', 'options.html', 'options.js',
+  'popup.css', 'popup.html', 'popup.js', '_locales/en/messages.json', '_locales/ja/messages.json']);
+const SOURCE_MODULES = ['address-data', 'analyzer-dom', 'analyzer-heading-patterns', 'analyzer-headings', 'analyzer-ownership', 'analyzer-patterns', 'analyzer-roles',
+  'analyzer-signup', 'analyzer-split', 'analyzer-types', 'analyzer-values', 'analyzer', 'background', 'browser-types', 'candidate', 'generator-core',
+  'generator', 'gesture-intent', 'i18n', 'inline-controller', 'inline-support', 'location-profile', 'name-candidate', 'native-settings', 'options',
+  'page-controller', 'page-session', 'page-types', 'password-characters', 'password-form', 'password-pattern', 'password-rules', 'phone', 'popup',
+  'site-permission-changes', 'site-permissions', 'site-settings', 'types'];
 export const ICON_SIZES = Object.freeze([48, 96, 128, 1024]);
 export const HOST_FILES = Object.freeze(['Main.html', 'Style.css', ...HOST_SWIFT_FILES,
   'en.lproj/Localizable.strings', 'ja.lproj/Localizable.strings', 'App.entitlements', 'Extension.entitlements']);
 const HOSTS = ['http://localhost/*', 'http://127.0.0.1/*'];
+const PHONE_WARN_DAYS = 14;
 export const DATA_FILES = ['data/index.json', ...Array.from({ length: 47 }, (_, index) => `data/addresses-${String(index + 1).padStart(2, '0')}.json`)];
 export const ICON_FILES = Object.freeze(ICON_SIZES.map((size) => `icons/icon-${size}.png`));
+// All that the source directory may hold. The generated content.js is inert and never shipped.
+export const EXTENSION_SOURCE_FILES = Object.freeze([...PRODUCT_FILES, ...DATA_FILES, ...SOURCE_MODULES.map((name) => `src/${name}.ts`), 'build.ts', 'bun-worker.ts',
+  'content.js', 'globals.d.ts', 'name-data.js', 'name-data.d.ts', 'phone-data.js', 'phone-data.d.ts'].sort());
 export const STAGED_RESOURCE_FILES = Object.freeze([...PRODUCT_FILES, ...DATA_FILES, ...ICON_FILES].sort());
 const VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 const PRIVATE_ADDRESS = /\b(?:10\.(?:\d{1,3}\.){2}\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}|169\.254\.\d{1,3}\.\d{1,3}|0\.0\.0\.0)\b/;
@@ -170,7 +177,7 @@ async function validateData(extensionDir) {
   return total;
 }
 
-async function validateNames(extensionDir, sourceDir) {
+async function validateNames(extensionDir) {
   const source = await fs.readFile(path.join(extensionDir, 'name-data.js'), 'utf8');
   const match = source.match(/^export const NAME_DATA = (\{[\s\S]*\});\n$/);
   requireCondition(match, 'Invalid name data module');
@@ -188,41 +195,48 @@ async function validateNames(extensionDir, sourceDir) {
       writings.add(tuple[0]);
     }
   }
-  const metadataPath = path.join(path.dirname(sourceDir || extensionDir), 'data/names/metadata.json');
+  const metadataPath = path.join(path.dirname(extensionDir), 'data/names/metadata.json');
   const metadata = JSON.parse(await fs.readFile(metadataPath, 'utf8'));
   requireCondition(metadata.version === 1 && metadata.output?.sha256 === sha256(Buffer.from(source)) &&
     metadata.output?.bytes === Buffer.byteLength(source), 'Name data hash differs from prepared metadata');
   for (const [style, rows] of Object.entries(pools)) requireCondition(metadata.counts?.[style] === rows.length, `Name metadata count mismatch: ${style}`);
 }
 
-async function validatePhones(extensionDir, sourceDir) {
+async function validatePhones(extensionDir, { now = Date.now() } = {}) {
   const source = await fs.readFile(path.join(extensionDir, 'phone-data.js'), 'utf8');
   const match = source.match(/^export const PHONE_DATA = (\{[^\n]+\});\n$/);
   requireCondition(match, 'Invalid phone data module');
   const data = JSON.parse(match[1]);
-  const validator = await import(pathToFileURL(path.join(sourceDir || extensionDir, 'phone.js')).href);
-  const policy = await validator.validatePhoneData(data);
-  requireCondition(policy, 'Phone data is invalid or expired');
-  const metadata = JSON.parse(await fs.readFile(path.join(path.dirname(sourceDir || extensionDir), 'data/phones/metadata.json'), 'utf8'));
+  const validator = await import(pathToFileURL(path.join(extensionDir, 'src/phone.ts')).href);
+  const { status, asOf, expiresAt, daysRemaining, policy } = await validator.inspectPhoneData(data, { now });
+  requireCondition(status !== 'expired', `Phone data expired on ${expiresAt} (asOf ${asOf}); run "bun run update:phones && bun run build"`);
+  requireCondition(status === 'valid', 'Phone data is invalid or expired');
+  const metadata = JSON.parse(await fs.readFile(path.join(path.dirname(extensionDir), 'data/phones/metadata.json'), 'utf8'));
   const payload = JSON.parse(data.payload);
   requireCondition(metadata.version === 1 && metadata.output?.sha256 === sha256(Buffer.from(source)) &&
     metadata.output?.bytes === Buffer.byteLength(source) && metadata.asOf === payload.asOf && metadata.expiresAt === payload.expiresAt &&
     metadata.counts?.unassignedPrefixes === policy.prefixes.length && metadata.counts?.checkedPrefixes === 900 &&
     metadata.counts?.numbersPerPrefix === 100000, 'Phone metadata mismatch');
   equal(metadata.sources, payload.sources, 'Phone source provenance mismatch');
+  return { asOf, expiresAt, daysRemaining, expiringSoon: daysRemaining <= PHONE_WARN_DAYS };
 }
 
-export async function validateExtension({ extensionDir, sourceDir, config }) {
-  const builder = await import(pathToFileURL(path.join(sourceDir || extensionDir, 'build.js')).href);
-  return validateExtensionWithBuilder({ extensionDir, sourceDir, config, buildInlineScript: builder.buildInlineScript,
-    buildBackgroundScript: builder.buildBackgroundScript, buildContentScript: builder.buildContentScript });
+function importBuilder(sourceDir) {
+  return import(pathToFileURL(path.join(sourceDir, 'build.ts')).href);
 }
 
-export async function validateExtensionWithBuilder({ extensionDir, sourceDir, config, buildInlineScript, buildBackgroundScript, buildContentScript }) {
+export async function validateExtension({ extensionDir, sourceDir, config, now }) {
+  const { buildInlineScript, buildBackgroundScript, buildContentScript, buildPopupScript, buildOptionsScript } = await importBuilder(sourceDir || extensionDir);
+  return validateExtensionWithBuilder({ extensionDir, sourceDir, config, now, buildInlineScript, buildBackgroundScript, buildContentScript,
+    buildPopupScript, buildOptionsScript });
+}
+
+export async function validateExtensionWithBuilder({ extensionDir, sourceDir, config, now, buildInlineScript, buildBackgroundScript, buildContentScript,
+  buildPopupScript, buildOptionsScript }) {
   const staged = sourceDir !== undefined;
-  requireCondition(typeof buildInlineScript === 'function' && typeof buildBackgroundScript === 'function' && (staged || typeof buildContentScript === 'function'), 'Extension builder functions are required');
-  const expected = [...PRODUCT_FILES, ...DATA_FILES, ...(staged ? ICON_FILES : ['build.js', 'content.js'])].sort();
-  equal(await listFiles(extensionDir), expected, 'Unexpected resource outside release whitelist');
+  const builders = [buildInlineScript, buildBackgroundScript, ...(staged ? [] : [buildContentScript, buildPopupScript, buildOptionsScript])];
+  requireCondition(builders.every((builder) => typeof builder === 'function'), 'Extension builder functions are required');
+  equal(await listFiles(extensionDir), staged ? STAGED_RESOURCE_FILES : EXTENSION_SOURCE_FILES, 'Unexpected resource outside release whitelist');
   const manifest = validateManifest(JSON.parse(await fs.readFile(path.join(extensionDir, 'manifest.json'), 'utf8')), { debug: !staged });
   const catalogs = await Promise.all(['en', 'ja'].map(async (language) => JSON.parse(await fs.readFile(path.join(extensionDir, `_locales/${language}/messages.json`), 'utf8'))));
   equal(Object.keys(catalogs[0]).sort(), Object.keys(catalogs[1]).sort(), 'Extension localization keys differ');
@@ -238,42 +252,50 @@ export async function validateExtensionWithBuilder({ extensionDir, sourceDir, co
     requireCondition(config && manifest.version === config.version && manifest.name === config.displayName, 'Staged manifest version or name mismatch');
     requireCondition(manifest.icons !== undefined, 'Missing release icons');
   }
-  const analyzer = await fs.readFile(path.join(extensionDir, 'analyzer.js'), 'utf8');
-  const allowFunction = analyzer.match(/export function isAllowedLocation\(loc\) \{[\s\S]*?\n\}/g);
-  const expectedFunction = 'export function isAllowedLocation(loc) { return isProfileLocation(loc); }';
+  // A product only holds scripts bundled from the sources, so those are checked in either case.
+  const sources = sourceDir || extensionDir;
+  const analyzer = await fs.readFile(path.join(sources, 'src/analyzer.ts'), 'utf8');
+  const allowFunction = analyzer.match(/export function isAllowedLocation\([^\n]*\n[\s\S]*?\n\}/g);
+  const expectedFunction = 'export function isAllowedLocation(loc: LocationLike | null): boolean { return isProfileLocation(loc); }';
   requireCondition(allowFunction?.length === 1 && allowFunction[0].replace(/\s+/g, '') === expectedFunction.replace(/\s+/g, ''), 'Analyzer profile delegation changed');
-  for (const filename of PRODUCT_FILES) {
+  for (const filename of staged ? PRODUCT_FILES : EXTENSION_SOURCE_FILES.filter((name) => !DATA_FILES.includes(name))) {
     const bytes = await fs.readFile(path.join(extensionDir, filename));
     requireCondition(!PRIVATE_ADDRESS.test(bytes.toString('utf8')), `LAN address found in release source: ${filename}`);
-    if (staged && !['manifest.json', 'location-profile.js', 'inline.js', 'background-entry.js'].includes(filename)) {
+    if (staged && !['manifest.json', 'inline.js', 'background-entry.js'].includes(filename)) {
       const source = RELEASE_UI_FILES.includes(filename) ? path.join(path.dirname(sourceDir), 'release', filename) : path.join(sourceDir, filename);
       requireCondition(bytes.equals(await fs.readFile(source)), `Staged resource changed: ${filename}`);
       if (RELEASE_UI_FILES.includes(filename)) requireCondition(sha256(bytes) === RELEASE_UI_SHA256[filename], `Unaudited app launcher: ${filename}`);
     }
   }
-  await validateNames(extensionDir, sourceDir);
-  await validatePhones(extensionDir, sourceDir);
+  await validateNames(sources);
+  const phoneData = await validatePhones(sources, { now });
   const profile = { kind: staged ? 'permission-scoped-https' : 'debug-local' };
-  const profileSource = await fs.readFile(path.join(staged ? path.dirname(sourceDir) : path.dirname(extensionDir), staged ? 'release/location-profile.js' : 'extension/location-profile.js'), 'utf8');
-  if (staged) equal(await fs.readFile(path.join(extensionDir, 'location-profile.js'), 'utf8'), profileSource, 'Staged profile changed');
-  else requireCondition(profileSource.includes("Object.freeze({ kind: 'debug-local' })"), 'Debug profile changed');
-  if (!staged) equal(await fs.readFile(path.join(extensionDir, 'content.js'), 'utf8'), buildContentScript(), 'Stale generated content bundle');
-  equal(await fs.readFile(path.join(extensionDir, 'inline.js'), 'utf8'), buildInlineScript({ profile }), 'Stale generated inline bundle');
-  equal(await fs.readFile(path.join(extensionDir, 'background-entry.js'), 'utf8'), buildBackgroundScript({ profile }), 'Stale generated background bundle');
-  if (staged) for (const filename of ['location-profile.js', 'inline.js', 'background-entry.js']) {
+  if (!staged) {
+    const profileSource = await fs.readFile(path.join(extensionDir, 'src/location-profile.ts'), 'utf8');
+    requireCondition(profileSource.includes("Object.freeze({ kind: 'debug-local' } as LocationProfile);"), 'Debug profile changed');
+  }
+  const generated = { inline: ['inline.js', buildInlineScript], background: ['background-entry.js', buildBackgroundScript],
+    ...(staged ? {} : { content: ['content.js', buildContentScript], popup: ['popup.js', buildPopupScript], options: ['options.js', buildOptionsScript] }) };
+  for (const [name, [filename, build]] of Object.entries(generated)) {
+    equal(await fs.readFile(path.join(extensionDir, filename), 'utf8'), build({ profile }), `Stale generated ${name} bundle`);
+  }
+  // The popup is copied from the source directory, which holds that of the debug profile, so it must not depend on the profile.
+  if (staged) for (const filename of PRODUCT_FILES.filter((name) => name.endsWith('.js'))) {
     requireCondition(!/debug-local|debug-lan|http:\/\/localhost|127\.0\.0\.1/.test(await fs.readFile(path.join(extensionDir, filename), 'utf8')), 'Debug code in product bundle');
   }
   if (staged) for (const size of ICON_SIZES) validatePng(await fs.readFile(path.join(extensionDir, `icons/icon-${size}.png`)), size, { allowTransparency: true });
-  return { addressRows: await validateData(extensionDir), resources: await fingerprint(extensionDir) };
+  return { addressRows: await validateData(extensionDir), resources: await fingerprint(extensionDir), phoneData };
 }
 
-export async function preflightRelease({ repositoryRoot, configPath } = {}) {
+export async function preflightRelease({ repositoryRoot, configPath, now } = {}) {
   requireCondition(typeof repositoryRoot === 'string' && repositoryRoot.length > 0, 'Explicit repositoryRoot is required');
   const root = path.resolve(repositoryRoot);
   const config = validateConfig(JSON.parse(await fs.readFile(configPath ? path.resolve(root, configPath) : path.join(root, 'release/config.json'), 'utf8')));
-  const validated = await validateExtension({ extensionDir: path.join(root, 'extension') });
+  const validated = await validateExtension({ extensionDir: path.join(root, 'extension'), now });
   validateManifest(JSON.parse(await fs.readFile(path.join(root, 'release/manifest.json'), 'utf8')));
   for (const filename of RELEASE_UI_FILES) requireCondition(sha256(await fs.readFile(path.join(root, 'release', filename))) === RELEASE_UI_SHA256[filename], `Unaudited app launcher: ${filename}`);
+  const { buildReleaseOptionsScript } = await importBuilder(path.join(root, 'extension'));
+  equal(await fs.readFile(path.join(root, 'release/options.js'), 'utf8'), buildReleaseOptionsScript(), 'Stale generated release options bundle');
   for (const size of ICON_SIZES) validatePng(await fs.readFile(path.join(root, `release/assets/icon-${size}.png`)), size);
   for (const size of ICON_SIZES) validatePng(await fs.readFile(path.join(root, `release/assets/extension-icon-${size}.png`)), size, { allowTransparency: true });
   validatePng(await fs.readFile(path.join(root, 'release/assets/icon-source.png')), 1024, { allowTransparency: true });
@@ -285,5 +307,5 @@ export async function preflightRelease({ repositoryRoot, configPath } = {}) {
     if (NO_LOGGING_SOURCES.includes(filename)) requireCondition(!/\bos_log\b|\bNSLog\b|\bprint\s*\(/.test(source), 'Native message logging refused');
     if (filename.endsWith('.entitlements')) requireCondition(source.trim().replace(/>\s+</g, '><') === GROUP_ENTITLEMENT, 'Unexpected native group entitlement template');
   }
-  return { reportSchemaVersion: REPORT_SCHEMA_VERSION, artifactFlavor: 'standard', phase: 'preflight', config, encryptionCompliance: config.usesNonExemptEncryption === null ? 'publisher-decision-pending' : 'publisher-configured', addressRows: validated.addressRows };
+  return { reportSchemaVersion: REPORT_SCHEMA_VERSION, artifactFlavor: 'standard', phase: 'preflight', config, encryptionCompliance: config.usesNonExemptEncryption === null ? 'publisher-decision-pending' : 'publisher-configured', addressRows: validated.addressRows, phoneData: validated.phoneData };
 }

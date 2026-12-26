@@ -30,9 +30,11 @@ struct HostRootView: View {
                 .tabItem { Label(HostStrings.text("home"), systemImage: "house").accessibilityIdentifier("tab-home") }
                 .tag(HostTab.home)
             NavigationStack { NativeExcludedSitesView(model: model) }
+                .overlay(alignment: .bottom) { NativeReloadToast(model: model).padding(16) }
                 .tabItem { Label(HostStrings.text("excluded-sites"), systemImage: "globe").accessibilityIdentifier("tab-whitelist") }
                 .tag(HostTab.whitelist)
             settings.id(appLinks.settingsRequests)
+                .overlay(alignment: .bottom) { NativeReloadToast(model: model).padding(16) }
                 .tabItem { Label(HostStrings.text("settings"), systemImage: "gearshape").accessibilityIdentifier("tab-settings") }
                 .tag(HostTab.settings)
         }
@@ -104,18 +106,18 @@ struct HostRootView: View {
                     Text(HostStrings.text("home-autofill")).font(.title.bold())
                         .accessibilityIdentifier("home-title")
                     VStack(spacing: 12) {
-                        Image(systemName: safari.status.homeSymbol)
+                        Image(systemName: homeState.symbol)
                             .font(.system(size: 88, weight: .light))
-                            .foregroundStyle(safari.status.isEnabled ? Color.accentColor : Color.secondary)
+                            .foregroundStyle(homeTint)
                             .accessibilityHidden(true)
-                        Text(safari.status.homeTitle).font(.largeTitle.bold())
+                        Text(homeState.title).font(.largeTitle.bold())
                             .multilineTextAlignment(.center)
                             .accessibilityIdentifier("extension-status")
-                        if safari.status.isEnabled {
-                            Text(HostStrings.text("home-privacy-protected"))
+                        if homeState.isEnabled {
+                            Text(HostStrings.text("home-extension-enabled"))
                                 .font(.subheadline).foregroundStyle(.secondary)
                                 .multilineTextAlignment(.center)
-                                .accessibilityIdentifier("home-privacy-status")
+                                .accessibilityIdentifier("home-access-status")
                         }
                     }
                     NativePolicyNotice(model: model)
@@ -125,6 +127,7 @@ struct HostRootView: View {
                 .padding(24)
             }
             .accessibilityIdentifier("home-phone-scroll")
+            .overlay(alignment: .bottom) { NativeReloadToast(model: model).padding(16) }
             Button(HostSettingsHelp.buttonTitle) { safari.openSettings() }
                 .buttonStyle(HostPrimaryButton())
                 .accessibilityIdentifier("home-safari-settings")
@@ -165,6 +168,7 @@ struct HostRootView: View {
                 }
                 .frame(maxWidth: 320)
                 .fixedSize(horizontal: false, vertical: true)
+                .overlay(alignment: .top) { padHomeToast }
                 .padding(.bottom, max(56, bottomInset + 22))
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -185,6 +189,7 @@ struct HostRootView: View {
                 padHomeActions
                     .frame(maxWidth: 320)
                     .fixedSize(horizontal: false, vertical: true)
+                    .overlay(alignment: .top) { padHomeToast }
                     .padding(.bottom, max(24, bottomInset + 12))
             }
             .padding(.top, topInset)
@@ -211,18 +216,18 @@ struct HostRootView: View {
 
     private var padHomeIndicator: some View {
         VStack(spacing: 18) {
-            Image(systemName: safari.status.homeSymbol).resizable().scaledToFit()
+            Image(systemName: homeState.symbol).resizable().scaledToFit()
                 .frame(width: 132, height: 132)
-                .foregroundStyle(safari.status.isEnabled ? Color.accentColor : Color.secondary)
+                .foregroundStyle(homeTint)
                 .accessibilityHidden(true)
-            Text(safari.status.homeTitle).font(.largeTitle.bold())
+            Text(homeState.title).font(.largeTitle.bold())
                 .multilineTextAlignment(.center)
                 .accessibilityIdentifier("extension-status")
-            if safari.status.isEnabled {
-                Text(HostStrings.text("home-privacy-protected"))
+            if homeState.isEnabled {
+                Text(HostStrings.text("home-extension-enabled"))
                     .font(.body).foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
-                    .accessibilityIdentifier("home-privacy-status")
+                    .accessibilityIdentifier("home-access-status")
             }
         }
         .frame(maxWidth: 560)
@@ -236,6 +241,20 @@ struct HostRootView: View {
             Button(HostSettingsHelp.buttonTitle) { safari.openSettings() }
                 .buttonStyle(HostPrimaryButton()).accessibilityIdentifier("home-safari-settings")
         }
+    }
+
+    /// Floats just above the bottom actions, so they stay reachable.
+    private var padHomeToast: some View {
+        NativeReloadToast(model: model).alignmentGuide(.top) { $0[.bottom] + 12 }
+    }
+
+    private var homeState: HostHomeState {
+        HostHomeState(extensionStatus: safari.status, settingsReady: model.canEdit)
+    }
+
+    private var homeTint: Color {
+        if homeState == .settingsAttention { return .orange }
+        return homeState.isEnabled ? .accentColor : .secondary
     }
 
     private var usesRegularLayout: Bool {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { webcrypto, createHash } from 'node:crypto';
-import { defaultSettings } from '../../extension/site-settings.js';
+import { defaultSettings } from '../../extension/src/site-settings.ts';
 
 export const SRC = 'https://signup.example.org/register';
 
@@ -14,13 +14,14 @@ export const aliasDigest = address => createHash('sha256').update(`${hex('a')}\0
 
 export function rig({ enabled = true, claimFails = null, mainFails = null, hold = false, strict = false, confirmed = false } = {}) {
   const log = [], listeners = [], standard = [], removed = [], coreMessages = [];
+  const siteRules = { schemaVersion: 1, revision: crypto.randomUUID(), excludedOrigins: [] };
   const prefs = { schemaVersion: 1, revision: crypto.randomUUID(), enabled };
   const tabs = new Map([[5, { id: 5, url: SRC, incognito: false, active: true }], [6, { id: 6, url: SRC, incognito: false, active: true }]]);
   let operation = { id: crypto.randomUUID(), origin: 'https://signup.example.org', label: '', salt: hex('a'), phase: confirmed ? 'confirmed' : 'prepared', ...(confirmed ? { digest: aliasDigest('x@icloud.com') } : {}) };
   operation.label = `iFakerX-hme-v1-${hex('b')}-${operation.id}`;
   const reply = () => ({ ok: true, protocol: 1, context: { profileId: PROFILE_ID }, operation: { ...operation } });
   const nativeClient = {
-    readPreferences: async () => ({ context: { profileId: PROFILE_ID }, preferences: { ...prefs } }),
+    readPreferences: async () => ({ context: { profileId: PROFILE_ID }, preferences: { ...prefs }, siteRules }),
     begin: async origin => { log.push('begin'); assert.equal(origin, operation.origin); return reply(); },
     claim: async (id, stage) => { log.push('claim:' + stage); if (claimFails === stage || (strict && !['prepared', 'generated'].includes(operation.phase))) throw new Error('invalid-transition'); operation.phase = stage === 'generate' ? 'generate-dispatched' : 'reserve-dispatched'; return reply(); },
     recordCandidate: async (id, digest) => { log.push('record'); operation.digest = digest; operation.phase = 'generated'; return reply(); },
@@ -59,7 +60,7 @@ export function rig({ enabled = true, claimFails = null, mainFails = null, hold 
 }
 
 export async function install(r) {
-  const { installHmeBackground } = await import('../../experimental/hme/background.js');
+  const { installHmeBackground } = await import('../../experimental/hme/background.ts');
   installHmeBackground({ browserApi: r.browserApi, nativeClient: r.nativeClient, nativeSettings: r.nativeSettings,
     installStandard: api => { api.runtime.onConnect.addListener(port => { r.standard.push(port); port.onMessage.addListener(message => r.coreMessages.push(message)); }); } });
 }

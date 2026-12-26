@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { webcrypto, createHash } from 'node:crypto';
-import { defaultSettings } from '../extension/site-settings.js';
+import { defaultSettings } from '../extension/src/site-settings.ts';
 import { ICLOUD, rig, install, connect, settleTo, ready } from './helpers/hme-background.js';
 
 test('source and broker complete once with durable claims before MAIN writes', async () => {
@@ -73,7 +73,7 @@ test('failures before any claim: profile, revision, permission, exclusion, incog
   }
   const r = rig(); await install(r);
   const source = connect(r); await source.call('begin');
-  r.nativeClient.readPreferences = async () => ({ context: { profileId: crypto.randomUUID() }, preferences: { ...r.prefs } });
+  r.nativeClient.readPreferences = async () => ({ context: { profileId: crypto.randomUUID() }, preferences: { ...r.prefs }, siteRules: { schemaVersion: 1, revision: crypto.randomUUID(), excludedOrigins: [] } });
   const broker = connect(r, { tab: 9, url: ICLOUD });
   assert.equal((await broker.call('begin')).ok, false);
   assert.ok(!r.log.some(x => x.startsWith('claim')));

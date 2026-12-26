@@ -27,7 +27,7 @@ test('native form navigation retains a same-origin Origin without leaking cross-
 });
 
 test('the production location profile module enforces public HTTPS eligibility directly', async () => {
-  const productionProfile = await import('../release/location-profile.js');
+  const productionProfile = await import('../release/location-profile.ts');
   assert.deepEqual(productionProfile.PROFILE, { kind: 'permission-scoped-https' });
   assert.equal(productionProfile.normalizeSiteOrigin('https://EXAMPLE.org:443/path?query#fragment'), 'https://example.org');
   assert.equal(productionProfile.normalizeSiteOrigin('https://example.org:8443'), 'https://example.org:8443');

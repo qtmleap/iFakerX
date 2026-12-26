@@ -6,7 +6,7 @@ import os from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { fingerprint, sha256 } from './release/preflight.mjs';
 import { assembleHostSource } from './release/host-assembly.mjs';
-import { composeHmeHostSource } from '../experimental/hme/build.mjs';
+import { composeHmeHostSource } from '../experimental/hme/build.ts';
 import { validateNativeBundle } from './release/release-bundle.mjs';
 import { validateKeyboardResources, KEYBOARD_PRIVACY_SHA256 } from './release/keyboard-contract.mjs';
 import { runCommand } from './release/release-io.mjs';
@@ -24,6 +24,10 @@ const profile = '11111111-2222-4333-8444-555555555555';
 const certificate = 'e610317b894db8584e669d703ed8a9fab395c693';
 const signing = () => ({ teamId: config.teamId, certificateSha1: certificate,
   provisioningProfiles: Object.fromEntries(['', '.Extension', '.Keyboard'].map(suffix => [config.bundleId + suffix, profile])) });
+
+let resolvedRuby;
+const ruby = () => resolvedRuby ??= builder.resolveKeyboardRuby();
+const runRuby = (args, options) => execFileSync(ruby().command, [...ruby().args, ...args], options);
 
 async function temporary(context) {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'ifakerx-keyboard-packaging-'));
@@ -44,6 +48,16 @@ test('keyboard build accepts only explicit prepared debug-hme without an existin
       signingPath: '/unused', deviceId, run: () => { throw new Error('Unexpected command'); } }), /flavor|prepared|keyboard/i);
     await assert.rejects(fs.access(path.join(preparedDir, 'out')));
   }
+});
+
+test('Ruby resolution honours IFAKERX_RUBY and refuses a broken override or a missing gem', async context => {
+  assert.equal(typeof builder.resolveKeyboardRuby, 'function');
+  const wrapper = path.join(await temporary(context), 'ruby');
+  const target = [ruby().command, ...ruby().args].map(value => `'${value}'`).join(' ');
+  await fs.writeFile(wrapper, `#!/bin/sh\nexec ${target} "$@"\n`, { mode: 0o755 });
+  assert.deepEqual(builder.resolveKeyboardRuby({ ...process.env, IFAKERX_RUBY: wrapper }), { command: wrapper, args: [] });
+  assert.throws(() => builder.resolveKeyboardRuby({ ...process.env, IFAKERX_RUBY: '/nonexistent/ruby' }), /IFAKERX_RUBY/);
+  assert.throws(() => builder.resolveKeyboardRuby({ PATH: '/nonexistent' }), /xcodeproj/);
 });
 
 test('keyboard signing requires exactly main Safari and keyboard profiles', async context => {
@@ -115,11 +129,11 @@ test('Ruby injection adds one target while preserving the signed pair and refuse
   const projectPath = path.join(directory, 'iFakerX.xcodeproj');
   const manifest = path.join(directory, 'injection.json');
   const setup = `require 'xcodeproj'; project=Xcodeproj::Project.new(ARGV[0]); targets=['iFakerX','iFakerX Extension'].map { |name| target=project.new_target(name.end_with?('Extension') ? :app_extension : :application,name,:ios,'16.4'); target.build_configurations.each { |build| build.build_settings.merge!({'CODE_SIGN_STYLE'=>'Manual','ENABLE_DEBUG_DYLIB'=>'NO','CODE_SIGN_IDENTITY'=>'${certificate}','PROVISIONING_PROFILE_SPECIFIER'=>'${profile}'}) }; target }; embed=targets.first.new_copy_files_build_phase('Embed Foundation Extensions'); embed.dst_subfolder_spec='13'; embed.add_file_reference(targets.last.product_reference,true).settings={'ATTRIBUTES'=>['RemoveHeadersOnCopy']}; project.save`;
-  execFileSync('/opt/homebrew/opt/ruby/bin/ruby', ['-e', setup, projectPath]);
+  runRuby(['-e', setup, projectPath]);
   const pbxPath = path.join(projectPath, 'project.pbxproj');
   await fs.writeFile(pbxPath, (await fs.readFile(pbxPath, 'utf8')).replace('dstSubfolderSpec = 13;', 'dstSubfolder = PlugIns;'));
   const rawCopies = `require 'xcodeproj'; require 'json'; raw=Xcodeproj::Plist.read_from_path(ARGV[0]); puts JSON.generate(raw.fetch('objects').select { |_identifier,value| value['isa']=='PBXCopyFilesBuildPhase' && value['name']=='Embed Foundation Extensions' })`;
-  const originalCopies = JSON.parse(execFileSync('/opt/homebrew/opt/ruby/bin/ruby', ['-e', rawCopies, pbxPath], { encoding: 'utf8' }));
+  const originalCopies = JSON.parse(runRuby(['-e', rawCopies, pbxPath], { encoding: 'utf8' }));
   assert.equal(Object.values(originalCopies)[0].dstSubfolder, 'PlugIns');
   await fs.writeFile(manifest, JSON.stringify({ config, signing: { certificateSha1: certificate, profiles: signing().provisioningProfiles } }));
   const script = path.join(root, 'scripts/release/keyboard-project.rb');
@@ -127,18 +141,18 @@ test('Ruby injection adds one target while preserving the signed pair and refuse
   for (const [changed, expected] of [[beforeInjection.replace('dstSubfolder = PlugIns;', 'dstSubfolder = Frameworks;'), /Unsupported original copy phase destination/],
     [beforeInjection.replace('dstSubfolder = PlugIns;', 'dstSubfolder = PlugIns;\n\t\t\tunexpectedFlag = YES;'), /Original copy phase has unsupported attributes/]]) {
     await fs.writeFile(pbxPath, changed);
-    assert.throws(() => execFileSync('/opt/homebrew/opt/ruby/bin/ruby', [script, directory, manifest], { stdio: 'pipe' }), expected);
+    assert.throws(() => runRuby([script, directory, manifest], { stdio: 'pipe' }), expected);
     assert.equal(await fs.readFile(pbxPath, 'utf8'), changed);
   }
   await fs.writeFile(pbxPath, beforeInjection);
-  const output = execFileSync('/opt/homebrew/opt/ruby/bin/ruby', [script, directory, manifest], { encoding: 'utf8' });
+  const output = runRuby([script, directory, manifest], { encoding: 'utf8' });
   assert.equal(JSON.parse(output).target, 'iFakerXKeyboard');
-  assert.deepEqual(JSON.parse(execFileSync('/opt/homebrew/opt/ruby/bin/ruby', ['-e', rawCopies, pbxPath], { encoding: 'utf8' })), originalCopies);
+  assert.deepEqual(JSON.parse(runRuby(['-e', rawCopies, pbxPath], { encoding: 'utf8' })), originalCopies);
   const inspect = `require 'xcodeproj'; require 'json'; project=Xcodeproj::Project.open(ARGV[0]); puts JSON.generate(project.targets.map { |target| [target.name,target.build_configurations.map(&:build_settings)] }.to_h)`;
-  const targets = JSON.parse(execFileSync('/opt/homebrew/opt/ruby/bin/ruby', ['-e', inspect, projectPath], { encoding: 'utf8' }));
+  const targets = JSON.parse(runRuby(['-e', inspect, projectPath], { encoding: 'utf8' }));
   assert.deepEqual(Object.keys(targets).sort(), ['iFakerX', 'iFakerX Extension', 'iFakerXKeyboard']);
   for (const settings of targets.iFakerXKeyboard) assert.equal(settings.PRODUCT_BUNDLE_IDENTIFIER, 'jp.qleap.ifakerx.Keyboard');
-  assert.throws(() => execFileSync('/opt/homebrew/opt/ruby/bin/ruby', [script, directory, manifest], { stdio: 'pipe' }), /Command failed/);
+  assert.throws(() => runRuby([script, directory, manifest], { stdio: 'pipe' }), /Command failed/);
 });
 
 test('keyboard cache path accepts one external absolute path and rejects project overlap including symlinks', async context => {
@@ -241,7 +255,7 @@ test('the builder stages the canonical data and host additions after pair signin
   const project = path.join(preparedDir, 'project');
   const projectPath = path.join(project, `${config.appName}.xcodeproj`);
   const createProject = `require 'xcodeproj'; require 'json'; project=Xcodeproj::Project.new(ARGV[0]); targets=['iFakerX','iFakerX Extension'].map { |name| target=project.new_target(name.end_with?('Extension') ? :app_extension : :application,name,:ios,'16.4'); target.build_configurations.each { |build| build.build_settings['CODE_SIGN_STYLE']='Automatic' }; target }; project.save; puts JSON.generate(targets.flat_map { |target| target.build_configurations.map { |build| [build.uuid,build.name,target.name] } })`;
-  const configurations = JSON.parse(execFileSync('/opt/homebrew/opt/ruby/bin/ruby', ['-e', createProject, projectPath], { encoding: 'utf8' }));
+  const configurations = JSON.parse(runRuby(['-e', createProject, projectPath], { encoding: 'utf8' }));
   const pbxPath = path.join(projectPath, 'project.pbxproj');
   let pbx = await fs.readFile(pbxPath, 'utf8');
   for (const [identifier, variant, target] of configurations) pbx = pbx.replace(`${identifier} /* ${variant} */ = {`, `${identifier} /* ${variant} configuration for PBXNativeTarget "${target}" */ = {`);
@@ -269,7 +283,7 @@ test('the builder stages the canonical data and host additions after pair signin
   let observedSettings = false;
   let observedBuild = false;
   const run = async (command, args, options) => {
-    if (command === '/opt/homebrew/opt/ruby/bin/ruby') return runCommand(command, args, options);
+    if (command === ruby().command) return runCommand(command, args, options);
     assert.equal(command, 'xcodebuild');
     if (args.includes('-showBuildSettings')) {
       observedSettings = true;

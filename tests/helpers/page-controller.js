@@ -1,10 +1,11 @@
 import { JSDOM } from 'jsdom';
-import * as analyzer from '../../extension/analyzer.js';
-import { generateCandidate, NAME_STYLES } from '../../extension/generator.js';
-import { createInlineController } from '../../extension/inline-controller.js';
-import { createPageSession } from '../../extension/page-session.js';
+import * as analyzer from '../../extension/src/analyzer.ts';
+import { generateCandidate, NAME_STYLES } from '../../extension/src/generator.ts';
+import { createInlineController } from '../../extension/src/inline-controller.ts';
+import { createPageSession } from '../../extension/src/page-session.ts';
+import { nameReply } from './name-reply.js';
 
-export const module = await import('../../extension/page-controller.js').catch(() => ({}));
+export const module = await import('../../extension/src/page-controller.ts').catch(() => ({}));
 
 export const origin = 'http://localhost:8769';
 
@@ -63,11 +64,11 @@ export function connectedPage(context, { policy = basePolicy({ trigger: 'load' }
     onDisconnect: { addListener: value => port.listeners.disconnect.add(value), removeListener: value => port.listeners.disconnect.delete(value) },
     disconnect() { log.push('disconnect'); }, postMessage(message) { port.posted.push(message); log.push(message.type); } };
   const emit = message => { for (const listener of [...port.listeners.message]) listener(message); };
-  const answer = message => emit({ protocol: 4, type: 'response', requestId: message.requestId, ...(message.type === 'address' ? { ok: false } : allowed(policy)) });
+  const answer = message => emit({ protocol: 4, type: 'response', requestId: message.requestId, ...(message.type === 'address' ? { ok: false } : message.type === 'name' ? nameReply(message) : allowed(policy)) });
   port.postMessage = message => {
     port.posted.push(message);
-    log.push(message.type === 'authorize' || message.type === 'address' ? message.type : message.type);
-    if (message.type === 'authorize' || message.type === 'address') queueMicrotask(() => port.hold || port.holdRequest?.(message) ? port.held.push(message) : answer(message));
+    log.push(message.type);
+    if (['authorize', 'address', 'name'].includes(message.type)) queueMicrotask(() => port.hold || port.holdRequest?.(message) ? port.held.push(message) : answer(message));
   };
   port.held = [];
   dom.window.confirm = message => { log.push('confirm'); return confirm ? confirm({ port, emit, dom, log }) : true; };
@@ -75,7 +76,7 @@ export function connectedPage(context, { policy = basePolicy({ trigger: 'load' }
   return { dom, port, emit, answer, log, writes, browserApi, document: dom.window.document };
 }
 
-export async function install(page) {
+export async function install(page, extra = {}) {
   let controllerDestroyed = 0;
   const result = await module.installPage({ document: page.document, browserApi: page.browserApi, isAllowedLocation, createSession: createPageSession,
     isTrusted: event => event?.testTrusted === true,
@@ -83,7 +84,7 @@ export async function install(page) {
       createController: options => {
         const controller = createInlineController({ ...options, isTrusted: event => event?.isTrusted === true || event?.testTrusted === true });
         return { start: () => controller.start(), destroy: () => { controllerDestroyed += 1; page.log.push('controller-destroy'); controller.destroy(); } };
-      } }) });
+      }, ...extra }) });
   return { result, destroyed: () => controllerDestroyed };
 }
 

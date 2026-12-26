@@ -127,6 +127,7 @@ const swiftSources = [
     .map(name => path.join(root, 'tests/native-keyboard', name)),
   path.join(keyboard, 'ProfileDataset.swift'),
   path.join(keyboard, 'AliasSelection.swift'),
+  path.join(keyboard, 'KeyboardAliasPresenter.swift'),
   path.join(root, 'release/host/Policy/NativeOrigin.swift'),
   path.join(root, 'release/host/Policy/NativePolicyCore.swift'),
   path.join(root, 'experimental/hme/native/HmeStore.swift'),
@@ -143,7 +144,7 @@ test('Swift reader/dataset contract against the real NativeHmeStore writer', { s
 });
 
 const read = relative => fs.readFileSync(path.join(keyboard, relative), 'utf8');
-const swiftFiles = ['ProfileDataset', 'AliasSelection', 'KeyboardEnvironment', 'KeyboardViewController'].map(name => `${name}.swift`);
+const swiftFiles = ['ProfileDataset', 'AliasSelection', 'KeyboardAliasPresenter', 'KeyboardEnvironment', 'KeyboardViewController'].map(name => `${name}.swift`);
 
 test('source guards: no network, clipboard, document context or writer', () => {
   const forbidden = /URLSession|NWConnection|NWPath|CFNetwork|WKWebView|UIPasteboard|documentContext|NativeHmeStore|HmeSystemIO|HmeFileIO|createFile|FileHandle\(forWriting|O_WRONLY|O_RDWR|O_CREAT|O_TRUNC|\.write\(|rename\(|unlink|ftruncate|setEnabled|addAndSelect|NSLog|print\(|os_log|Logger|@available\(iOS 1[7-9]|#available\(iOS 1[7-9]/;
@@ -152,14 +153,33 @@ test('source guards: no network, clipboard, document context or writer', () => {
     assert.doesNotMatch(text, forbidden, file);
     assert.ok(text.split('\n').length < 400, file);
   }
+  assert.doesNotMatch(read('KeyboardAliasPresenter.swift'), /UIKit|KeyboardEnvironment/);
   assert.match(read('AliasSelection.swift'), /O_NOFOLLOW/);
   assert.match(read('AliasSelection.swift'), /LOCK_SH \| LOCK_NB/);
 });
 
 test('keyboard exposes its actual read-only Full Access state without requesting it', () => {
   const source = read('KeyboardViewController.swift');
-  assert.equal((source.match(/status\.accessibilityValue = "fullAccess=" \+ String\(hasFullAccess\)/g) || []).length, 2);
+  assert.equal((source.match(/status\.accessibilityValue = localized\(hasFullAccess \? "keyboard\.fullAccess\.on" : "keyboard\.fullAccess\.off"\)/g) || []).length, 1);
+  assert.equal((source.match(/status\.(?:text|accessibilityValue) = /g) || []).length, 2, 'every status goes through one place');
   assert.doesNotMatch(source, /hasFullAccess\s*=|RequestsOpenAccess/);
+});
+
+test('VoiceOver reads localized labels and values, never debug state', () => {
+  const source = read('KeyboardViewController.swift');
+  assert.doesNotMatch(source, /fullAccess=|alias=|accessibility(?:Label|Value|Hint) = [^\n]*String\(/);
+  const configure = source.slice(source.indexOf('private func configure('), source.indexOf('private func refreshAlias('));
+  assert.match(configure, /let detail = value \?\? localized\("keyboard\.unavailable"\)/);
+  assert.match(configure, /button\.accessibilityLabel = title\n\s*button\.accessibilityValue = detail\n/);
+});
+
+test('town shares the third split row with city and inserts only the town', () => {
+  const source = read('KeyboardViewController.swift');
+  assert.match(source, /\[\(cityButton, #selector\(insertCity\), "ifakerxKeyboardInsertCity"\),\s*\(townButton, #selector\(insertTown\), "ifakerxKeyboardInsertTown"\)\]/);
+  assert.match(source, /configure\(townButton, title: localized\("keyboard\.town"\), value: profile\?\.town\)/);
+  assert.match(source, /func insertTown\(\) \{ insert\(profile\?\.town\) \}/);
+  assert.match(read('en.lproj/Localizable.strings'), /^"keyboard\.town" = "Town";$/m);
+  assert.match(read('ja.lproj/Localizable.strings'), /^"keyboard\.town" = "町域";$/m);
 });
 
 test('plist and entitlements pin the keyboard identity without Full Access', () => {
@@ -177,10 +197,22 @@ test('plist and entitlements pin the keyboard identity without Full Access', () 
 test('accessibility identifiers are unique, new and exact', () => {
   const text = read('KeyboardViewController.swift');
   const ids = [...text.matchAll(/"(ifakerx[A-Za-z]+)"/g)].map(match => match[1]);
-  assert.deepEqual(ids.sort(), ['ifakerxKeyboardInsertAddress', 'ifakerxKeyboardInsertEmail', 'ifakerxKeyboardInsertName', 'ifakerxKeyboardReload', 'ifakerxKeyboardStatus', 'ifakerxNextKeyboard']);
+  assert.deepEqual(ids.sort(), [
+    'ifakerxKeyboardDelete',
+    'ifakerxKeyboardInsertAddress', 'ifakerxKeyboardInsertCity', 'ifakerxKeyboardInsertEmail', 'ifakerxKeyboardInsertFamily',
+    'ifakerxKeyboardInsertGiven', 'ifakerxKeyboardInsertName', 'ifakerxKeyboardInsertPostal', 'ifakerxKeyboardInsertPrefecture',
+    'ifakerxKeyboardInsertTown',
+    'ifakerxKeyboardReload', 'ifakerxKeyboardReturn', 'ifakerxKeyboardStatus', 'ifakerxNextKeyboard',
+  ]);
   assert.doesNotMatch(text, /"probe|"keyboardInsert/);
   assert.match(read('KeyboardEnvironment.swift'), /group\.jp\.qleap\.ifakerx/);
   assert.match(read('KeyboardEnvironment.swift'), /KeyboardData/);
+});
+
+test('editing keys only delete backward and insert a line break', () => {
+  const source = read('KeyboardViewController.swift');
+  assert.match(source, /textDocumentProxy\.deleteBackward\(\)/);
+  assert.match(source, /textDocumentProxy\.insertText\("\\n"\)/);
 });
 
 test('ja and en localizations have identical keys and every used key exists', () => {
@@ -194,7 +226,7 @@ test('ja and en localizations have identical keys and every used key exists', ()
   const en = keys('en');
   assert.deepEqual(keys('ja'), en);
   assert.equal(new Set(en).size, en.length);
-  const used = [...read('KeyboardViewController.swift').matchAll(/localized\("([^"]+)"/g)].map(match => match[1]);
+  const used = [...read('KeyboardViewController.swift').matchAll(/"(keyboard\.[A-Za-z.]+)"/g)].map(match => match[1]);
   assert.ok(used.length >= 8);
   for (const key of used) assert.ok(en.includes(key), key);
   assert.match(read('ja.lproj/Localizable.strings'), /[぀-ヿ]/);

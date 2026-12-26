@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { defaultSettings } from '../extension/site-settings.js';
+import { defaultSettings } from '../extension/src/site-settings.ts';
 import { ICLOUD, rig, install, connect, settleTo, ready } from './helpers/hme-background.js';
 
 test('a second source tab cannot share the live profile and origin, even when begun simultaneously', async () => {

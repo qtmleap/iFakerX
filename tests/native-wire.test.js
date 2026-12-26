@@ -18,7 +18,7 @@ test('production JS consumes real Swift native bridge success and fixed failures
   const binary = path.join(directory, 'native-wire');
   const compile = spawnSync('xcrun', ['swiftc', ...sources, path.join(directory, 'main.swift'), '-o', binary], { encoding: 'utf8', timeout: 45000 });
   assert.equal(compile.status, 0, `${compile.stdout}\n${compile.stderr}`);
-  const { createNativeSettings } = await import('../extension/native-settings.js');
+  const { createNativeSettings } = await import('../extension/src/native-settings.ts');
   for (const [mode, state] of [['active', 'ok'], ['imported', 'ok'], ['absent', 'native-settings-absent'], ['unavailable', 'native-unavailable'], ['corrupt', 'native-invalid-settings'], ['bad-echo', 'native-invalid-settings']]) {
     const process = spawn(binary, [path.join(directory, mode), mode], { stdio: ['pipe', 'pipe', 'pipe'] });
     let stderr = '';

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import * as analyzer from '../extension/analyzer.js';
+import * as analyzer from '../extension/src/analyzer.ts';
 import { VALUES, MARKUP, POLICY, settle, deferred, fixture, loadClock, mountLoadForm, CUSTOM_PASSWORD_POLICY } from './helpers/standard-confirm.js';
 
 test('input during preparation aborts instead of silently refreshing consent', async () => {

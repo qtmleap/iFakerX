@@ -13,6 +13,14 @@ final class NativeHostFlowTests: XCTestCase {
         app.launch()
     }
 
+    /// "version (build)" of the app under test. The project generator copies both settings onto this test bundle.
+    func expectedAppVersion() throws -> String {
+        let info = Bundle(for: NativeHostFlowTests.self).infoDictionary ?? [:]
+        let version = try XCTUnwrap(info["CFBundleShortVersionString"] as? String, "The test bundle must carry the app version")
+        let build = try XCTUnwrap(info["CFBundleVersion"] as? String, "The test bundle must carry the app build")
+        return "\(version) (\(build))"
+    }
+
     func capture(_ name: String) {
         let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         attachment.name = name
@@ -131,6 +139,21 @@ final class NativeHostFlowTests: XCTestCase {
         let changed = expectation(for: NSPredicate(format: "value == %@", expected), evaluatedWith: container)
         wait(for: [changed], timeout: 5)
         XCTAssertEqual(container.value as? String, expected)
+    }
+
+    /// Confirms or cancels the open delete alert. Alerts do not always forward SwiftUI identifiers, so the label is the fallback.
+    func answerDeletion(_ identifier: String, naming item: String? = nil, cancel: Bool = false) {
+        let alert = app.alerts.firstMatch
+        XCTAssertTrue(alert.waitForExistence(timeout: 5), "Deleting must ask first: \(identifier)")
+        if let item {
+            let named = alert.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", item)).firstMatch
+            XCTAssertTrue(named.exists, "The alert must name \(item)")
+        }
+        let identified = alert.buttons[identifier].firstMatch
+        let confirm = identified.exists ? identified : alert.buttons["Delete"].firstMatch
+        XCTAssertTrue(confirm.exists, identifier)
+        (cancel ? alert.buttons["Cancel"].firstMatch : confirm).tap()
+        XCTAssertTrue(alert.waitForNonExistence(timeout: 5))
     }
 
     func activateIfNeeded() {

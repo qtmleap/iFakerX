@@ -209,6 +209,11 @@ func exerciseNativeModel() throws {
     requireModel(defaultsModel.saveDefaults(chosen, expectedRevision: withOverride.revision), "Explicit global automatic defaults save through the existing CAS")
     let afterDefaults = try defaultsStore.readSnapshot()
     requireModel(afterDefaults.policy.defaultBehavior == chosen && defaultsModel.snapshot?.revision == afterDefaults.revision && defaultsModel.reloadNeeded, "Saved defaults persist and request a page reload")
+    requireModel(defaultsModel.showsReloadNotice, "A save shows the reload notice")
+    defaultsModel.dismissReloadNotice()
+    requireModel(!defaultsModel.reloadNeeded && !defaultsModel.showsReloadNotice && defaultsModel.canEdit && defaultsModel.snapshot == afterDefaults, "Dismissing the notice changes nothing else")
+    defaultsModel.reload()
+    requireModel(!defaultsModel.reloadNeeded, "A reload does not bring a dismissed notice back")
     requireModel(afterDefaults.policy.siteOverrides == [keepOverride] && afterDefaults.policy.excludedOrigins == withOverride.policy.excludedOrigins, "Saving defaults never rewrites existing overrides or exclusions")
     let seeded = defaultsModel.newSiteOverride(origin: "")
     requireModel(seeded.trigger == "focus" && seeded.mode == "auto" && seeded.autoApproved && seeded.fillPassword && !seeded.fillTel && seeded.nameStyle == "female" && seeded.origin == "", "A new override seeds the current effective defaults")
@@ -229,4 +234,110 @@ func exerciseNativeModel() throws {
     print("Native settings model passed")
 }
 
-try await MainActor.run { try exerciseNativeModel() }
+@MainActor
+func exerciseInputErrors() throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = NativePolicyStore(directory: directory)
+    let model = NativeSettingsModel(store: store)
+    model.reload()
+    requireModel(model.addExcluded("https://kept.example.org", expectedRevision: model.snapshot?.revision), "Input fixture saves one site")
+    let loaded = model.snapshot!
+    let rejected = [("http://unsafe.example", "invalid-origin"), ("not a url", "invalid-origin"), ("https://localhost", "invalid-origin"),
+                    ("https://KEPT.example.org/path", "duplicate-origin")]
+    for (input, code) in rejected {
+        requireModel(!model.addExcluded(input, expectedRevision: loaded.revision), "Rejected entry must not save: " + input)
+        requireModel(model.inputErrorCode == code && model.errorCode == nil, "Rejected entry reports an input error: " + input)
+        requireModel(model.canEdit && model.snapshot == loaded, "Rejected entry keeps the loaded list editable: " + input)
+        requireModel(try store.readSnapshot() == loaded, "Rejected entry must not write: " + input)
+    }
+    requireModel(model.addExcluded("https://corrected.example.org", expectedRevision: loaded.revision), "A corrected entry saves without a reload")
+    requireModel(model.inputErrorCode == nil && model.canEdit, "A saved correction clears the input error")
+    requireModel(try store.readSnapshot().policy.excludedOrigins == ["https://kept.example.org", "https://corrected.example.org"], "Existing entries survive the correction")
+    _ = model.addExcluded("invalid", expectedRevision: model.snapshot?.revision)
+    requireModel(model.removeExcluded("https://corrected.example.org", expectedRevision: model.snapshot?.revision), "Other edits stay available after a rejected entry")
+    model.clearInputError()
+    requireModel(model.inputErrorCode == nil, "A reopened editor starts without the previous error")
+
+    let site = NativeSiteOverride(origin: "https://site.example.org")
+    requireModel(model.saveSite(site, originalOrigin: nil, expectedRevision: model.snapshot?.revision), "Input fixture saves one override")
+    let withSite = model.snapshot!
+    for (origin, code) in [("http://site.example.org", "invalid-origin"), ("https://site.example.org/again", "duplicate-origin")] {
+        requireModel(!model.saveSite(NativeSiteOverride(origin: origin), originalOrigin: nil, expectedRevision: withSite.revision), "Rejected override must not save: " + origin)
+        requireModel(model.inputErrorCode == code && model.canEdit && model.snapshot == withSite, "Rejected override keeps the list editable: " + origin)
+    }
+    requireModel(model.saveSite(NativeSiteOverride(origin: "https://other.example.org"), originalOrigin: nil, expectedRevision: withSite.revision), "A corrected override saves without a reload")
+
+    var full = model.snapshot!.policy
+    full.excludedOrigins = (0..<100).map { "https://site\($0).example.org" }
+    _ = try store.savePolicy(full, expectedRevision: model.snapshot!.revision)
+    model.reload()
+    requireModel(!model.addExcluded("https://overflow.example.org", expectedRevision: model.snapshot?.revision), "The entry limit is enforced")
+    requireModel(model.inputErrorCode == "site-limit" && model.canEdit && model.snapshot?.policy.excludedOrigins.count == 100, "Reaching the limit keeps the list editable")
+    model.reload()
+    requireModel(model.inputErrorCode == nil, "Reload clears the input error")
+
+    let stale = model.snapshot!.revision
+    requireModel(model.removeExcluded("https://site0.example.org", expectedRevision: stale), "Make room for a conflicting save")
+    requireModel(!model.addExcluded("https://late.example.org", expectedRevision: stale), "A stale revision is refused")
+    requireModel(model.errorCode == "stale-settings" && model.inputErrorCode == nil && !model.canEdit, "A store conflict still stops editing")
+    requireModel(model.reloadNeeded && !model.showsReloadNotice, "A store failure outranks the reload notice")
+    requireModel(!model.addExcluded("invalid", expectedRevision: stale) && model.errorCode == "stale-settings" && !model.canEdit, "An input error never hides a store failure")
+    model.reload()
+    requireModel(model.showsReloadNotice, "Recovering brings the pending reload notice back")
+    model.dismissReloadNotice()
+    requireModel(model.removeExcluded("https://site1.example.org", expectedRevision: model.snapshot?.revision) && model.showsReloadNotice, "The next save shows a dismissed notice again")
+    try Data("garbage".utf8).write(to: directory.appendingPathComponent("settings.v1.json"))
+    requireModel(!model.addExcluded("https://late.example.org", expectedRevision: model.snapshot?.revision), "A corrupt store refuses the save")
+    requireModel(model.errorCode != nil && model.inputErrorCode == nil && !model.canEdit, "A corrupt store still stops editing")
+    model.reload()
+    requireModel(model.errorCode == "native-invalid-settings" && model.inputErrorCode == nil && !model.canEdit, "Reloading a corrupt store reports it as a store failure")
+    print("Native settings input errors passed")
+}
+
+@MainActor
+func exerciseOriginApproval() throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = NativePolicyStore(directory: directory)
+    let model = NativeSettingsModel(store: store)
+    model.reload()
+    let old = "https://old.example.org"
+    let new = "https://new.example.org"
+    let auto = NativeSiteOverride(origin: old, mode: "auto", autoApproved: true)
+    requireModel(model.saveSite(auto, originalOrigin: nil, expectedRevision: model.snapshot?.revision, approvedOrigin: old), "An approved new site saves")
+    requireModel(model.saveSite(NativeSiteOverride(origin: "https://taken.example.org"), originalOrigin: nil, expectedRevision: model.snapshot?.revision), "Approval fixture saves a second site")
+    let loaded = model.snapshot!
+    func edited(_ origin: String, mode: String = "auto") -> NativeSiteOverride { NativeSiteOverride(origin: origin, mode: mode, autoApproved: true) }
+    func refuses(_ origin: String, from original: String?, approved: String?, code: String = NativeSettingsModel.approvalNeededCode, _ message: String) throws {
+        requireModel(!model.saveSite(edited(origin), originalOrigin: original, expectedRevision: model.snapshot?.revision, approvedOrigin: approved), message)
+        requireModel(model.inputErrorCode == code && model.canEdit, message + ": reported as a correctable input error")
+        requireModel(try store.readSnapshot() == loaded && model.snapshot == loaded, message + ": nothing is written")
+    }
+    try refuses(new, from: old, approved: nil, "The old approval must not follow a rule to another host")
+    for origin in ["https://sub.old.example.org", "https://old.example.org:8443", "HTTPS://NEW.example.org/path"] {
+        try refuses(origin, from: old, approved: nil, "Every other normalized origin needs its own approval: " + origin)
+    }
+    try refuses(new, from: old, approved: old, "Approving the previous host does not cover the new one")
+    try refuses(new, from: old, approved: "https://other.example.org", "Approving a third host does not cover the new one")
+    try refuses(new, from: old, approved: "", "An approval that named no site covers no site")
+    try refuses(old, from: old, approved: new, "Returning to the stored host after approving another one asks again")
+    try refuses(new, from: nil, approved: old, "Retyping the host of a new rule after approval asks again")
+    try refuses("https://taken.example.org", from: old, approved: nil, code: "duplicate-origin", "A duplicate is reported before asking for approval")
+
+    var unchanged = edited("https://OLD.example.org:443/signup")
+    unchanged.nameStyle = "female"
+    requireModel(model.saveSite(unchanged, originalOrigin: old, expectedRevision: loaded.revision), "Case, default port and path changes keep the approval")
+    requireModel(model.inputErrorCode == nil && model.snapshot?.policy.siteOverrides.first?.origin == old && model.snapshot?.policy.siteOverrides.first?.autoApproved == true, "The same normalized origin stays approved")
+    requireModel(model.saveSite(edited(new + "/path"), originalOrigin: old, expectedRevision: model.snapshot?.revision, approvedOrigin: new), "Fresh approval of the new host saves")
+    var stored = try store.readSnapshot().policy.siteOverrides
+    requireModel(stored.map(\.origin) == [new, "https://taken.example.org"] && stored[0].mode == "auto" && stored[0].autoApproved, "The approved host replaces the old rule")
+    requireModel(model.saveSite(edited(old, mode: "confirm"), originalOrigin: new, expectedRevision: model.snapshot?.revision), "A confirm-mode rule may move without approval")
+    stored = try store.readSnapshot().policy.siteOverrides
+    requireModel(stored[0].origin == old && stored[0].mode == "confirm" && !stored[0].autoApproved, "Moving a rule clears its stored approval")
+    print("Native settings origin approval passed")
+}
+
+try await MainActor.run { try exerciseNativeModel(); try exerciseInputErrors(); try exerciseOriginApproval() }

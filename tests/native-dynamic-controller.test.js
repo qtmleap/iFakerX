@@ -1,17 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, lstatSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, lstatSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { JSDOM, ResourceLoader, VirtualConsole } from 'jsdom';
-import * as analyzer from '../extension/analyzer.js';
-import { createInlineController } from '../extension/inline-controller.js';
+import * as analyzer from '../extension/src/analyzer.ts';
+import { createInlineController } from '../extension/src/inline-controller.ts';
 import { SCENARIOS, DEFAULT_VALUES } from './fixtures/registration-corpus.js';
 import { buildRegistrationDemo } from '../scripts/build-registration-demo.mjs';
 import { buildNativeRegistrationChecks } from '../scripts/build-native-registration-checks.mjs';
 
 const origin = 'http://localhost:8769';
-const root = mkdtempSync(join(tmpdir(), 'native-dynamic-'));
+const root = mkdtempSync(join(realpathSync(tmpdir()), 'native-dynamic-'));
 const out = join(root, 'out');
 await buildRegistrationDemo({ outputDirectory: join(root, 'base'), numberedNavigation: true });
 await buildNativeRegistrationChecks({ baseDirectory: join(root, 'base'), outputDirectory: out });

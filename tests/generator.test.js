@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { generateCandidate, randomInt } from '../extension/generator.js';
-import * as generator from '../extension/generator.js';
+import { generateCandidate, randomInt } from '../extension/src/generator.ts';
+import * as generator from '../extension/src/generator.ts';
 
 function indexedSource(familyIndex, givenIndex) {
   const values = [familyIndex, givenIndex];

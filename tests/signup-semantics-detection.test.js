@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { inspectDocument, scanDocument, fillScanned } from '../extension/analyzer.js';
+import { inspectDocument, scanDocument, fillScanned } from '../extension/src/analyzer.ts';
 import { VALUES, IDENTITY, PASSWORD, SIGNUP, withPage, utmeMarkup } from './helpers/signup-semantics.js';
 
 test('observed Qiita scoped email heading supports unannotated password and preserves consent', () => {
@@ -40,13 +40,14 @@ test('observed UNIQLO anchored registration title supports weak member-info head
     <label for=postal>郵便番号</label><input id=postal type=tel maxlength=7><button type=button>会員登録する</button></form>`, '新規会員の登録 | ユニクロ公式');
 });
 
-test('observed Yodobashi title and next anchor support only actual name placeholders', () => {
+test('observed Yodobashi title and next anchor support name placeholders and the split postal code', () => {
   withPage((doc) => {
     const scan = scanDocument(doc);
-    assert.deepEqual(scan.fields.map((entry) => entry.role), ['family', 'given', 'familyKana', 'givenKana']);
-    assert.equal(fillScanned(doc, VALUES, { fillPassword: true, fillTel: true }).ok, true);
+    assert.deepEqual(scan.fields.map((entry) => entry.role), ['family', 'given', 'familyKana', 'givenKana', 'postal', 'postal']);
+    assert.equal(fillScanned(doc, { ...VALUES, postalCode: '0600001' }, { fillPassword: true, fillTel: true }).ok, true);
     assert.deepEqual([...doc.querySelectorAll('[placeholder]')].map((element) => element.value), ['山田', '太郎', 'ヤマダ', 'タロウ']);
-    for (const id of ['zip1', 'zip2', 'tel1', 'email', 'birthday']) assert.equal(doc.getElementById(id).value, '');
+    assert.deepEqual(['zip1', 'zip2'].map((id) => doc.getElementById(id).value), ['060', '0001']);
+    for (const id of ['tel1', 'email', 'birthday']) assert.equal(doc.getElementById(id).value, '');
     assert.equal(doc.querySelector('#consent').checked, false);
   }, `<form><input id=email autocomplete=off><input name="name.lastName" placeholder=姓 autocomplete=off>
     <input name="name.firstName" placeholder=名 autocomplete=off><input name="name.lastNameKana" placeholder=セイ autocomplete=off>

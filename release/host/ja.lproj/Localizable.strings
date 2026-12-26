@@ -10,6 +10,7 @@
 "extension-unknown" = "設定を確認";
 "extension-failed" = "状態を確認できません";
 "check-again" = "再確認";
+"guide-skip-fallback" = "あとで設定";
 "manually-enabled" = "Safariで有効にしました";
 "back" = "戻る";
 "close-guide" = "案内を閉じる";
@@ -21,8 +22,8 @@
 "enable-extension" = "機能拡張をオン";
 "open-settings" = "設定を開く";
 "turn-on-ifakerx" = "iFakerXをオン";
-"all-sites-title" = "すべてのサイトで有効";
-"all-sites-description" = "使わないサイトはホワイトリストに追加。";
+"all-sites-title" = "Webサイトへのアクセスを許可";
+"all-sites-description" = "アクセスの許可は、Safariの別の設定です。「すべてのWebサイト」を許可し、使わないサイトはホワイトリストに追加。";
 "safari-extension" = "Safariの機能拡張";
 "continue-setup" = "設定を続ける";
 "management-summary" = "入力方法・ホワイトリストはアプリで設定。";
@@ -51,7 +52,8 @@
 "privacy-uses" = "決済・配送・本人確認には使わないでください。登録ボタンは自動で押しません。";
 "home-autofill" = "iFakerX";
 "home-on" = "有効";
-"home-privacy-protected" = "あなたのプライバシーは保護されています";
+"home-extension-enabled" = "機能拡張はオンです。Webサイトの許可はSafari設定で確認できます。";
+"home-settings-attention" = "アプリの設定を確認";
 "home-off" = "無効";
 "home-check-settings" = "Safariの設定を確認";
 "extension-help-footer" = "「すべてのWebサイト」へのアクセスを許可。";
@@ -69,6 +71,9 @@
 "permission-separate" = "Safariのアクセス許可は変更しません。";
 "excluded-empty" = "登録されたサイトはありません。";
 "remove-site" = "サイトを削除";
+"excluded-delete-title" = "ホワイトリストから削除しますか？";
+"site-delete-title" = "このサイトの個別設定を削除しますか？";
+"delete" = "削除";
 "add-site" = "サイトを追加";
 "https-site" = "HTTPSのURL";
 "origin-help" = "HTTPSのURLを入力してください。パスは保存しません。サブドメインやポートが異なる場合は別サイトです。";
@@ -114,6 +119,10 @@
 "add" = "追加";
 "error-native-unavailable" = "共有設定を読み書きできません。入力補助は停止します。";
 "error-native-invalid-settings" = "設定が不正です。URL・重複・件数を確認してください。";
+"error-invalid-origin" = "公開サイトの正しいHTTPS URLを入力してください。";
+"error-duplicate-origin" = "このサイトは追加済みです。";
+"error-site-limit" = "追加できるサイトは100件までです。";
+"error-auto-approval-needed" = "このサイトでの自動入力を許可するか、「確認して入力」を選んでください。";
 "error-native-unsupported" = "この設定形式は未対応です。入力補助は停止します。";
 "error-native-invalid-request" = "設定の要求が不正です。";
 "error-native-profile-unavailable" = "移行元のSafariプロファイルを確認できません。";

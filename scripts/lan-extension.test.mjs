@@ -27,7 +27,10 @@ test('generated LAN extension permits only the selected private host and port', 
       assert.equal(reads, readsExpected, url);
     } finally { page.window.close(); }
   }
-  const { isProfileLocation } = await import(pathToFileURL(join(outputDirectory, 'location-profile.js')).href);
+  for (const filename of ['inline.js', 'background-entry.js', 'options.js']) {
+    assert.match(await readFile(join(outputDirectory, filename), 'utf8'), /http:\/\/192\.168\.1\.115:8770/, filename);
+  }
+  const { isProfileLocation } = await import(pathToFileURL(join(outputDirectory, 'src/location-profile.ts')).href);
   for (const [url, expected] of [
     ['http://192.168.1.115:8770/signup', true],
     ['http://192.168.1.115:8771/signup', false],

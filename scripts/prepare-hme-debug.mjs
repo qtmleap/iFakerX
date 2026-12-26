@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { prepareHmeDevelopment } from '../experimental/hme/build.mjs';
+import { prepareHmeDevelopment } from '../experimental/hme/build.ts';
 
 const values = {};
 const args = process.argv.slice(2);

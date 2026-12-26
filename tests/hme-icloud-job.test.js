@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { createHash, webcrypto } from 'node:crypto';
 
-const { icloudJob } = await import('../experimental/hme/icloud-job.js').catch(() => ({}));
+const { icloudJob } = await import('../experimental/hme/icloud-job.ts').catch(() => ({}));
 const operationId = '12345678-1234-4234-8234-123456789abc';
 const documentEpoch = 'document-epoch';
 const salt = 'a'.repeat(64);
@@ -65,6 +65,7 @@ async function advance(job, stage, permission) {
   assert.equal(state.ok, true);
   assert.equal(state.busy, true);
   await settle();
+  for (let index = 0; index < 100 && job.read().busy; index += 1) await new Promise(resolve => setTimeout(resolve, 10));
   return job.read();
 }
 async function ready(job) {

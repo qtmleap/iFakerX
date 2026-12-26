@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import * as analyzer from '../extension/analyzer.js';
-import { generateCandidate, NAME_STYLES } from '../extension/generator.js';
+import * as analyzer from '../extension/src/analyzer.ts';
+import { generateCandidate, NAME_STYLES } from '../extension/src/generator.ts';
 import { origin, MARKUP, settle, basePolicy, allowed, stubAnalyzer, deferred, features, open, stubSession, connectedPage, install, trustedPageTouch } from './helpers/page-controller.js';
 
 for (const moment of ['generation', 'scan', 'fill']) test(`manual ${moment} rejects a changed semantic evidence key`, async context => {
@@ -309,4 +309,56 @@ test('manual generation passes the approved password policy after form hints', a
     generateCandidate: options => { requested.push(options); return { username: 'u', password: 'p' }; } }) });
   assert.equal((await page.run('generate')).ok, true);
   assert.deepEqual(requested, [{ nameStyle: 'any', passwordPolicy }]);
+});
+
+const show = async (page, state) => {
+  Object.defineProperty(page.document, 'visibilityState', { configurable: true, value: state });
+  page.document.dispatchEvent(new page.dom.window.Event('visibilitychange'));
+  await settle();
+};
+
+for (const trigger of ['load', 'focus']) test(`a tab opened in the background starts its ${trigger} trigger once shown`, async context => {
+  const page = connectedPage(context, { policy: basePolicy({ trigger }) });
+  Object.defineProperty(page.document, 'visibilityState', { configurable: true, value: 'hidden' });
+  const { result } = await install(page);
+  context.after(() => result?.destroy());
+  await settle();
+  assert.deepEqual([page.log, page.browserApi.runtime.onMessage.registered], [[], false]);
+  await show(page, 'visible');
+  if (trigger === 'focus') await trustedPageTouch(page, '#family');
+  assert.equal(page.document.querySelector('#family').value, '検証');
+  await show(page, 'hidden');
+  await show(page, 'visible');
+  assert.equal(page.log.filter(item => item === 'generate').length, 1);
+});
+
+test('a tab hidden before its visibilitychange event is delivered waits instead of stopping', async context => {
+  const page = connectedPage(context);
+  page.port.hold = true;
+  const installing = install(page);
+  await settle();
+  Object.defineProperty(page.document, 'visibilityState', { configurable: true, value: 'hidden' });
+  page.port.hold = false;
+  page.answer(page.port.held.shift());
+  await settle();
+  assert.deepEqual([page.log.includes('disconnect'), page.log.includes('generate')], [false, false]);
+  await show(page, 'hidden');
+  await show(page, 'visible');
+  const { result } = await installing;
+  context.after(() => result?.destroy());
+  assert.equal(page.document.querySelector('#family').value, '検証');
+});
+
+for (const ending of ['stop', 'disconnect', 'pagehide', 'destroy']) test(`a background tab ended by ${ending} never starts when shown`, async context => {
+  const page = connectedPage(context);
+  Object.defineProperty(page.document, 'visibilityState', { configurable: true, value: 'hidden' });
+  const { result } = await install(page);
+  if (ending === 'stop') page.emit({ protocol: 4, type: 'stop', stopId: 'epoch:stop:1' });
+  else if (ending === 'disconnect') for (const listener of [...page.port.listeners.disconnect]) listener();
+  else if (ending === 'pagehide') page.dom.window.dispatchEvent(new page.dom.window.PageTransitionEvent('pagehide', { persisted: true }));
+  else result.destroy();
+  await show(page, 'visible');
+  assert.equal(page.port.posted.some(message => message.type === 'authorize'), false);
+  assert.equal(page.browserApi.runtime.onMessage.registered, false);
+  assert.equal(page.writes.length, 0);
 });

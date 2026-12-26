@@ -1,8 +1,8 @@
 import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
-import { createNativeSettings } from '../extension/native-settings.js';
-import { createSiteAuthority } from '../extension/site-permissions.js';
-import { buildBackgroundScript, buildInlineScript } from '../extension/build.js';
+import { createNativeSettings } from '../extension/src/native-settings.ts';
+import { createSiteAuthority } from '../extension/src/site-permissions.ts';
+import { buildBackgroundScript, buildInlineScript } from '../extension/build.ts';
 
 const production = { kind: 'permission-scoped-https' };
 const origin = 'https://example.org';

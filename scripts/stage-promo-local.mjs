@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { buildInlineScript } from '../extension/build.js';
+import { buildBackgroundScript, buildInlineScript, buildOptionsScript, buildPopupScript } from '../extension/build.ts';
+import { PRODUCT_FILES } from './release/preflight.mjs';
 
 const root = path.resolve(new URL('..', import.meta.url).pathname);
 const resources = path.join(root, 'artifacts/video-promo/project/iFakerXBeta Extension/Resources');
@@ -16,16 +17,12 @@ manifest.version = '1.0.0';
 manifest.action.default_title = 'iFakerX';
 manifest.icons = original.icons;
 await fs.writeFile(path.join(resources, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
-const blockPattern = /const locationProfile = \(\(\) => \{\n[\s\S]*?\n\}\)\(\);/;
-const localBlock = buildInlineScript({ profile }).match(blockPattern)?.[0];
-if (!localBlock) throw new Error('Canonical local location profile not found.');
-for (const filename of ['inline.js', 'background-entry.js']) {
-  const originalScript = await fs.readFile(path.join(archived, filename), 'utf8');
-  const originalBlock = originalScript.match(blockPattern)?.[0];
-  if (!originalBlock) throw new Error(`Archived location profile absent: ${filename}`);
-  if (originalScript.split(originalBlock).length !== 2) throw new Error('Ambiguous original profile.');
-  const localScript = originalScript.replace(originalBlock, () => localBlock);
-  if (localScript.split(localBlock).length !== 2 || localScript.replace(localBlock, () => originalBlock) !== originalScript) throw new Error('Unexpected source delta.');
-  await fs.writeFile(path.join(resources, filename), localScript);
+// The archive keeps the files that the Xcode project lists. All that Safari loads is replaced at once, since the scripts talk to each other.
+for (const filename of PRODUCT_FILES.filter(name => name !== 'manifest.json')) {
+  await fs.cp(path.join(root, 'extension', filename), path.join(resources, filename), { force: true });
 }
-console.log(`Canonical debug-local profile staged only in ${resources}`);
+await fs.writeFile(path.join(resources, 'inline.js'), buildInlineScript({ profile }));
+await fs.writeFile(path.join(resources, 'background-entry.js'), buildBackgroundScript({ profile }));
+await fs.writeFile(path.join(resources, 'popup.js'), buildPopupScript({ profile }));
+await fs.writeFile(path.join(resources, 'options.js'), buildOptionsScript({ profile }));
+console.log(`Current debug-local build staged only in ${resources}`);
