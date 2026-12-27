@@ -61,7 +61,7 @@ test('address addition follows the iCloud+ toggle in the view and open sheet', a
   assert.match(addSheet, /HmeAppleAddressReceiver\(active: model\.canAddAddress/);
   assert.match(addSheet, /model\.addAndSelect\(candidate, expectedRevision: expectedRevision\)/);
   assert.match(addSheet, /State\(initialValue: HmeSetupState\(revision: model\.setupRevision\)\)/);
-  assert.match(addSheet, /Button\(HmeStrings\.text\("hme-use"\)\)[\s\S]*?\.disabled\(!setup\.canUse\(canAdd: model\.canAddAddress\)\)/);
+  assert.match(addSheet, /Button\(HmeStrings\.text\("hme-use"\)\)[\s\S]*?\.disabled\(saving \|\| !setup\.canUse\(canAdd: model\.canAddAddress\)\)/);
 });
 
 test('Apple receiver requests OS suggestions without a manual form or paste/drop workflow', async () => {
@@ -110,7 +110,8 @@ test('setup sheet warns, allows choosing again and confirms before saving an add
 
 test('a refused save refreshes the expected revision before another attempt', async () => {
   const source = await read('../experimental/hme/native/HmeSettingsView.swift');
-  assert.match(source, /let saved = model\.addAndSelect\(candidate, expectedRevision: expectedRevision\)\s*setup\.finishSave\(saved: saved, canAdd: model\.canAddAddress, revision: model\.setupRevision\)\s*if saved \{ isPresented = false \}/);
+  assert.match(source, /let saved = await model\.confirmed \{ model\.addAndSelect\(candidate, expectedRevision: expectedRevision\) \}\s*setup\.finishSave\(saved: saved, canAdd: model\.canAddAddress, revision: model\.setupRevision\)\s*if saved \{ isPresented = false \}/);
+  assert.match(source, /guard !saving, let \(candidate, expectedRevision\) = setup\.beginSave\(\) else \{ return \}\s*saving = true\s*Task \{\s*defer \{ saving = false \}/);
 });
 
 test('setup sheet content scrolls while its toolbar and alert stay outside the scroll view', async () => {
@@ -125,7 +126,7 @@ test('setup sheet content scrolls while its toolbar and alert stay outside the s
   assert.match(scroll[2], /Button\(HmeStrings\.text\("hme-retry"\)\) \{ restart\(\) \}\s*\.disabled\(!model\.canAddAddress\)\s*\.accessibilityIdentifier\("hme-retry"\)/);
   assert.match(scroll[3], /^ +\.scrollDismissesKeyboard\(\.never\)\s*\.accessibilityIdentifier\("hme-setup-scroll"\)/);
   assert.match(scroll[3], /\.cancellationAction\) \{\s*Button[^\n]*\s*\.accessibilityIdentifier\("hme-cancel"\)/);
-  assert.match(scroll[3], /\.disabled\(!setup\.canUse\(canAdd: model\.canAddAddress\)\)\s*\.accessibilityIdentifier\("hme-use"\)/);
+  assert.match(scroll[3], /\.disabled\(saving \|\| !setup\.canUse\(canAdd: model\.canAddAddress\)\)\s*\.accessibilityIdentifier\("hme-use"\)/);
   assert.match(scroll[3], /\{ useCandidate\(\) \}\s*\.accessibilityIdentifier\("hme-confirm-use"\)/);
   assert.doesNotMatch(scroll[2], /maxHeight: \.infinity/);
   assert.match(scroll[3], /^ +\.scrollDismissesKeyboard\(\.never\)/);
@@ -156,7 +157,7 @@ test('per-site exclusions have their own section and add sheet', async () => {
   assert.match(section, /\.disabled\(!model\.canEditSiteRules \|\| model\.excludedOrigins\.count >= NativeHmeStore\.maxExcludedOrigins\)\s*\.accessibilityIdentifier\("hme-excluded-add"\)/);
   assert.equal(sheet.split('TextField(').length, 2);
   for (const identifier of ['hme-excluded-origin', 'hme-excluded-input-error', 'hme-excluded-cancel', 'hme-excluded-save']) assert.ok(sheet.includes(`.accessibilityIdentifier("${identifier}")`), identifier);
-  assert.match(sheet, /if model\.addExcludedOrigin\(origin\) \{ isPresented = false \}/);
+  assert.match(sheet, /if await model\.confirmed\(\{ model\.addExcludedOrigin\(normalized\) \}\) \{ isPresented = false \}/);
 });
 
 test('deleting an address or an excluded site asks first and names the item', async () => {

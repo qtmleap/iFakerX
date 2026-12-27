@@ -264,7 +264,7 @@ test('Home is an informative dashboard with one title and no invented values', (
   assert.match(home, /\.navigationTitle\("iFakerX"\)/);
   assert.equal(home.split('"iFakerX"').length, 2, 'the title is not repeated in the content');
   assert.doesNotMatch(home, /home-title/);
-  for (const [key, destination] of [['overview-default', 'openSiteBehavior'], ['excluded-sites', '\\{ navigation\\.tab = \\.whitelist \\}'],
+  for (const [key, destination] of [['overview-default', 'openDefaults'], ['excluded-sites', '\\{ navigation\\.tab = \\.whitelist \\}'],
     ['site-overrides', 'openSiteBehavior'], ['setup-guide', '\\{ navigation\\.showGuide\\(\\) \\}']]) {
     assert.match(home, new RegExp(`overviewRow\\("${key}", symbol: "[^"]+", action: ${destination}`), key);
   }
@@ -321,7 +321,7 @@ test('native excluded sites use a searchable system list, section footer and too
   const source = readHostFile('Settings/NativeExcludedSitesView.swift');
   const list = source.slice(source.indexOf('struct NativeExcludedSitesView: View'), source.indexOf('private struct NativeExcludedEditor: View'));
   assert.match(list, /footer:\s*\{\s*Text\(HostStrings\.text\("excluded-description"\)\)\.accessibilityIdentifier\("excluded-footer"\)/);
-  assert.match(list, /accessibilityIdentifier\("excluded-list"\)\s*\.searchable\(text: \$searchText\)/);
+  assert.match(list, /accessibilityIdentifier\("excluded-list"\)\s*\.modifier\(NativeSiteSearchable\(text: \$searchText, hasSites: /);
   assert.match(list, /ToolbarItem\(placement: \.primaryAction\)[\s\S]*?HostStrings\.text\("add"\)/);
   assert.match(list, /ContentUnavailableView \{[\s\S]*?excluded-empty/);
   assert.doesNotMatch(list, /isActive|activate|scope/);

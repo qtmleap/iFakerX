@@ -4,6 +4,9 @@ import Foundation
 import SwiftUI
 
 struct HostAboutView: View {
+    /// The last day, in Japan, on which the built-in phone data is used. It follows `data/phones/metadata.json`.
+    private static let phoneDataExpiry = "2027-02-28"
+
     private var version: String {
         let info = Bundle.main.infoDictionary ?? [:]
         return "\(info["CFBundleShortVersionString"] as? String ?? "—") (\(info["CFBundleVersion"] as? String ?? "—"))"
@@ -25,6 +28,14 @@ struct HostAboutView: View {
                 .frame(maxWidth: .infinity)
                 .listRowBackground(Color.clear)
             }
+            Section(HostStrings.text("data-sources")) {
+                sourceRow("source-postal", detail: "source-postal-detail")
+                sourceRow("source-phone", detail: "source-phone-detail")
+                LabeledContent(HostStrings.text("phone-data-expiry")) {
+                    Text(Self.phoneDataExpiry).monospacedDigit()
+                }
+                .accessibilityIdentifier("phone-data-expiry")
+            }
             Section {
                 NavigationLink { HostPrivacyView() } label: {
                     HostRowLabel(title: HostStrings.text("privacy"), symbol: "hand.raised")
@@ -35,6 +46,14 @@ struct HostAboutView: View {
         .listStyle(.insetGrouped)
         .navigationTitle(HostStrings.text("about"))
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func sourceRow(_ title: String, detail: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(HostStrings.text(title))
+            Text(HostStrings.text(detail)).font(.footnote).foregroundStyle(HostTheme.supportingText)
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 

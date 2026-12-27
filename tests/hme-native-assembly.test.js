@@ -23,6 +23,8 @@ test('experimental native composition is explicit and leaves standard assembly u
       assert.match(experimental, /Toggle\(HmeStrings.text\("hme-switch"\)/);
       assert.match(experimental, /hme-apple-receiver/);
       assert.doesNotMatch(experimental, /systemEmail/);
+      assert.match(experimental, /if await hmeModel\.confirmed\(\{ hmeModel\.reset\(\) \}\) \{ model\.reset\(\) \}/, 'HME is reset before the app settings');
+      assert.match(experimental, /\.modifier\(HmeResetFailureAlert\(model: hmeModel, retry: \{ resetAppSettings\(\) \}\)\)/);
     }
     else assert.match(experimental, /NativeHmeBridge/);
   }

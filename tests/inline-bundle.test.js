@@ -105,7 +105,7 @@ for (const acceptance of [false, true, 'invalidated']) test(`bundled native conf
   };
   dom.window.confirm = message => {
     confirmations++;
-    assert.equal(message, 'ダミーデータを入力しますか？');
+    assert.equal(message, 'iFakerX：このフォームの空欄にダミーデータを入力しますか？');
     assert.equal(dom.window.document.querySelector('input').value, '');
     if (acceptance === 'invalidated') for (const listener of [...messages]) listener({ protocol: 4, type: 'stop', stopId: 'epoch:stop:1' });
     return acceptance === true || acceptance === 'invalidated';

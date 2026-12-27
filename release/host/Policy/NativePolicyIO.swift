@@ -76,3 +76,28 @@ struct NativePolicySystemIO: NativePolicyFileIO {
         if unlink(url.path) != 0 && errno != ENOENT { throw NativePolicyIOFailure() }
     }
 }
+
+/// Runs App Group file work (`flock`, `fsync`) one job at a time, off the main thread.
+/// Each settings model owns one, so its jobs finish and report in the order they were issued.
+final class NativeStoreWorker {
+    /// `nil` runs every job on the caller. Only unit tests use it, to stay deterministic.
+    private let queue: DispatchQueue?
+
+    init(label: String) { queue = DispatchQueue(label: "ifakerx.store." + label, qos: .userInitiated) }
+
+    private init() { queue = nil }
+
+    static func immediate() -> NativeStoreWorker { NativeStoreWorker() }
+
+    /// Returns what `completion` returned when it already ran, otherwise `true`: the job was accepted and reports later.
+    @MainActor
+    func run<Outcome>(_ job: @escaping () -> Outcome, completion: @escaping @MainActor (Outcome) -> Bool) -> Bool {
+        guard let queue else { return completion(job()) }
+        queue.async {
+            let outcome = job()
+            // The main queue is FIFO, which separate main actor tasks do not promise.
+            DispatchQueue.main.async { MainActor.assumeIsolated { _ = completion(outcome) } }
+        }
+        return true
+    }
+}

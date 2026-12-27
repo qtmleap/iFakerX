@@ -128,12 +128,23 @@ final class NativePolicyStore {
     }
 
     func savePolicy(_ policy: NativePolicy, expectedRevision: String?) throws -> NativePolicySnapshot {
+        try savePolicy(policy, expectedRevision: expectedRevision, revision: UUID().uuidString)
+    }
+
+    /// What a save stores for `policy`. It touches no file, so a caller can validate before queueing the save.
+    static func storedPolicy(_ policy: NativePolicy) throws -> NativePolicy {
         var validated = try policy.validated().unconfirmedSanitized()
         validated.scopeConfirmed = true
+        return validated
+    }
+
+    /// The caller names the new revision, so a following edit can already be pinned to it while this save is queued.
+    func savePolicy(_ policy: NativePolicy, expectedRevision: String?, revision: String) throws -> NativePolicySnapshot {
+        let validated = try Self.storedPolicy(policy)
         return try locked(exclusive: true) {
             let current = try checkRevision(loadActive(), expected: expectedRevision)
             if let current, !current.policy.scopeConfirmed { throw NativePolicyError("stale-settings") }
-            let snapshot = NativePolicySnapshot(revision: UUID().uuidString, policy: validated,
+            let snapshot = NativePolicySnapshot(revision: revision, policy: validated,
                                                 migrationReceipt: current?.migrationReceipt ?? NativeMigrationReceipt.fresh)
             try markInitialized()
             try writeDocument(snapshot, name: "settings.v1.json")

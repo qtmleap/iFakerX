@@ -1,14 +1,18 @@
-# Manual / tagged TestFlight release of the public-hme flavor through the fastlane lanes, then `fastlane pilot upload`.
+# TestFlight release of the public-hme flavor through the fastlane lanes, then `fastlane pilot upload`.
 # GitHub environment `testflight` secrets:
 #   TESTFLIGHT_ASC_KEY_ID / TESTFLIGHT_ASC_ISSUER_ID / TESTFLIGHT_ASC_KEY_CONTENT   App Store Connect API key (.p8 content)
 #   TESTFLIGHT_CERTIFICATES_P12_BASE64 / TESTFLIGHT_CERTIFICATES_P12_PASSWORD       Apple Development + Apple Distribution identities
 #   TESTFLIGHT_DEV_APP_PROFILE_BASE64 / TESTFLIGHT_DEV_EXTENSION_PROFILE_BASE64     development profiles (archive)
 #   TESTFLIGHT_APP_PROFILE_BASE64 / TESTFLIGHT_EXTENSION_PROFILE_BASE64             App Store profiles (export)
 # The version and build number come from release/config.json only.
+# A merge to master releases when that version is newer than every SemVer tag, then creates the tag and GitHub Release.
+# Tag pushes and manual runs always pass the gate and create neither.
 name: Deployment
 
 on:
   push:
+    branches:
+      - master
     tags:
       - "v*"
   workflow_dispatch:
@@ -26,8 +30,55 @@ permissions:
   contents: read
 
 jobs:
+  check-release:
+    name: Check Release
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      should_release: ${{ steps.gate.outputs.should_release }}
+      create_tag: ${{ steps.gate.outputs.create_tag }}
+      tag: ${{ steps.gate.outputs.tag }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+
+      - name: Version-advance gate
+        id: gate
+        run: |
+          python3 - <<'PY'
+          import json, os, re, subprocess
+
+          SEMVER = re.compile(r"v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)")
+
+          def finish(release, reason, tag=""):
+              with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+                  output.write(f"should_release={str(release).lower()}\ncreate_tag={str(bool(tag)).lower()}\ntag={tag}\n")
+              print(f"::notice::{'Releasing' if release else 'Skipping release'}: {reason}")
+              raise SystemExit(0)
+
+          if os.environ["GITHUB_EVENT_NAME"] != "push" or os.environ["GITHUB_REF_TYPE"] != "branch":
+              finish(True, "tag push or manual run")
+          with open("release/config.json") as config:
+              version = json.load(config)["version"]
+          current = SEMVER.fullmatch(version)
+          if not current or version.startswith("v"):
+              raise SystemExit(f"::error::release/config.json version is not MAJOR.MINOR.PATCH: {version!r}")
+          tags = subprocess.run(["git", "tag", "--list"], check=True, capture_output=True, text=True).stdout.split()
+          numbers = lambda match: tuple(map(int, match.groups()))
+          latest = max(filter(None, map(SEMVER.fullmatch, tags)), key=numbers, default=None)
+          if latest and numbers(current) <= numbers(latest):
+              finish(False, f"{version} has not advanced past {latest[0]}")
+          finish(True, f"{version} is new", f"v{version}")
+          PY
+
   preflight:
     name: Release Preflight
+    needs: check-release
+    if: needs.check-release.outputs.should_release == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -263,3 +314,30 @@ jobs:
             security delete-keychain "$SIGNING/release.keychain-db" || true
           fi
           rm -rf "$SIGNING"
+
+  # Only after the upload, so that the next merge retries a failed release. A tag created with GITHUB_TOKEN starts no
+  # further run. An existing tag is never moved.
+  release:
+    name: Tag and GitHub Release
+    needs: [check-release, testflight]
+    if: needs.check-release.outputs.create_tag == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Create tag and release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.check-release.outputs.tag }}
+        run: |
+          set -euo pipefail
+          EXISTING=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$TAG" --jq ".[] | select(.ref == \"refs/tags/$TAG\") | .object.sha")
+          if [ -z "$EXISTING" ]; then
+            gh api --method POST "repos/$GH_REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA" >/dev/null
+          elif [ "$EXISTING" != "$GITHUB_SHA" ]; then
+            echo "::error::Tag $TAG already exists at another object; tags are immutable"
+            exit 1
+          fi
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --verify-tag --title "$TAG" --generate-notes

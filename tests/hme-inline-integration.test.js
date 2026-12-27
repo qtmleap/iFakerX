@@ -119,8 +119,8 @@ test('real experimental inline never overwrites an existing email address', asyn
   assert.equal(result.requests.some(request => request.type === 'selected-fill'), false);
 });
 
-const DEFAULTS = { en: 'Fill with dummy data?', ja: 'ダミーデータを入力しますか？' };
-const DISCLOSED = { en: 'Fill with dummy data and your selected anonymous email address?', ja: 'ダミーデータと選択済みの匿名メールアドレスを入力しますか？' };
+const DEFAULTS = { en: 'iFakerX: Fill the empty fields of this form with dummy data?', ja: 'iFakerX：このフォームの空欄にダミーデータを入力しますか？' };
+const DISCLOSED = { en: 'iFakerX: Fill the empty fields of this form with dummy data and your selected anonymous email address?', ja: 'iFakerX：このフォームの空欄にダミーデータと選択済みの匿名メールアドレスを入力しますか？' };
 
 test('production bundle keeps the alias when page validation reacts to it', async () => {
   const result = await run(buildHmeScripts({ profile }).inline, { enabled: true, validate: true });

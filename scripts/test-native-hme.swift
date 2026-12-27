@@ -65,16 +65,16 @@ require(try store.readOperation(operationId: operation.id, sourceProfile: profil
 rejects("profile-mismatch") { _ = try store.readOperation(operationId: operation.id, sourceProfile: UUID().uuidString) }
 let settings = try store.readPreferences()
 MainActor.assumeIsolated {
-    let model = HmeSettingsModel(store: store, supported: true)
+    let model = HmeSettingsModel(store: store, supported: true, worker: .immediate())
     require(model.enabled && model.canEdit, "Model must show persisted ON")
     model.setEnabled(false)
     require(!model.enabled && model.canEdit, "Model must persist OFF")
-    let reopened = HmeSettingsModel(store: store, supported: true)
+    let reopened = HmeSettingsModel(store: store, supported: true, worker: .immediate())
     require(!reopened.enabled, "Recreated model must read OFF")
-    let unavailable = HmeSettingsModel(store: NativeHmeStore(directory: nil), supported: true)
+    let unavailable = HmeSettingsModel(store: NativeHmeStore(directory: nil), supported: true, worker: .immediate())
     unavailable.setEnabled(true)
     require(!unavailable.enabled && !unavailable.canEdit, "Unavailable settings must not display false ON")
-    let unsupported = HmeSettingsModel(store: store, supported: false)
+    let unsupported = HmeSettingsModel(store: store, supported: false, worker: .immediate())
     require(!unsupported.canEdit && unsupported.errorCode == "unsupported", "Old OS remains unsupported without blocking core")
 }
 
@@ -307,7 +307,7 @@ MainActor.assumeIsolated {
     let modelDirectory = directory.appendingPathComponent("model")
     try! FileManager.default.createDirectory(at: modelDirectory, withIntermediateDirectories: true)
     let modelStore = NativeHmeStore(directory: modelDirectory)
-    let model = HmeSettingsModel(store: modelStore, supported: true)
+    let model = HmeSettingsModel(store: modelStore, supported: true, worker: .immediate())
     require(model.entries.isEmpty && model.selectedAddress == nil, "Model starts with no addresses")
     require(!model.addAndSelect("disabled@icloud.com"), "OFF must block adding an address")
     require(try! modelStore.readCatalog().entries.isEmpty, "OFF must leave the catalog unchanged")
@@ -339,7 +339,7 @@ MainActor.assumeIsolated {
     require(!model.addAndSelect("stale@icloud.com", expectedRevision: pinnedSetup), "Foreground reload must not rebase an open setup")
     require(!model.addAndSelect("stale@icloud.com", expectedRevision: pinnedSetup), "Repeated stale Use remains rejected")
     require(try! modelStore.readCatalog() == newer, "Repeated stale Use preserves the newer address")
-    let down = HmeSettingsModel(store: NativeHmeStore(directory: nil), supported: true)
+    let down = HmeSettingsModel(store: NativeHmeStore(directory: nil), supported: true, worker: .immediate())
     require(down.catalogErrorCode == "catalog-unavailable" && !down.addAndSelect("x@icloud.com"), "Unavailable catalog fails closed")
 }
 

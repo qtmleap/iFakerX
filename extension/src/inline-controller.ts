@@ -2,7 +2,8 @@ import { describe } from './analyzer-roles.ts';
 import { createGestureIntentRecorder } from './gesture-intent.ts';
 import { generatePhoneCandidate } from './phone.ts';
 import { INLINE_ADDRESS_ROLES, INLINE_NAME_ROLES, INLINE_VALUE_KEYS, INLINE_CANDIDATE_KEYS, changesPageState, confirmMessageFor, inlinePolicyKey,
-  mayRevealForm, nextFocusable, validInlinePolicy, visibleControl } from './inline-support.ts';
+  mayRevealForm, nextFocusable, noticeForFill, noticeMessageFor, validInlinePolicy, visibleControl, type FillNotice } from './inline-support.ts';
+import { showNotice } from './page-notice.ts';
 import type { AnalyzedField, FillValues, FormAnalysis } from './analyzer-types.ts';
 import type { ExtraFill, InlineController, InlineControllerOptions, InlinePhase, InlinePolicy, InlineSnapshot, LoadWait, RequestOptions } from './page-types.ts';
 import type { AddressRecord, Candidate } from './types.ts';
@@ -23,7 +24,7 @@ export function createInlineController({ document, analyzer, generateCandidate, 
   let started = false;
   let stopped = false;
   let consumed = false;
-  let confirmationShown = false;
+  let confirmationShown = false, refused = false;
   let revision = 0;
   let phase: InlinePhase = 'idle', filling = false;
   let candidate: InlineCandidate | null = null, snapshot: InlineSnapshot | null = null;
@@ -169,16 +170,26 @@ export function createInlineController({ document, analyzer, generateCandidate, 
       }) && JSON.stringify(inspected.skipped || []) === JSON.stringify(snapshot.skipped);
   }
 
+  function notify(notice: FillNotice) {
+    showNotice(document, noticeMessageFor(notice, language), language);
+  }
+
+  // Unlike a page that went away or a user who typed, this leaves an approved fill unanswered.
+  function refuse() {
+    refused = true;
+    stop();
+    return false;
+  }
+
   async function authorizeAction(capturedRevision: number) {
     if (!operationCurrent(capturedRevision)) return false;
     let approved: InlinePolicy | null;
     try { approved = await cancellableRead(readPolicy); }
-    catch { if (!stopped && capturedRevision === revision) stop(); return false; }
+    catch { return !stopped && capturedRevision === revision && refuse(); }
     if (stopped || consumed || capturedRevision !== revision) return false;
-    if (!validInlinePolicy(approved, currentOrigin) || inlinePolicyKey(approved) !== startingPolicyKey) { stop(); return false; }
+    if (!validInlinePolicy(approved, currentOrigin) || inlinePolicyKey(approved) !== startingPolicyKey) return refuse();
     if (!operationCurrent(capturedRevision)) return false;
-    if (!sameSnapshot()) { stop(); return false; }
-    return true;
+    return sameSnapshot() || refuse();
   }
 
   // An add-on may fill controls the analyzer leaves alone: { form, controls, isCurrent(), fill() }, or null when it has none.
@@ -248,14 +259,17 @@ export function createInlineController({ document, analyzer, generateCandidate, 
       confirmationShown = true;
       try { approved = confirmFill(message) === true; } catch {}
       if (!approved) { stop(); return; }
-      if (!await authorizeAction(capturedRevision)) return;
+      if (!await authorizeAction(capturedRevision)) { if (refused) notify('unfilled'); return; }
     }
     if (!operationCurrent(capturedRevision)) return;
     consumed = true;
     filling = true;
-    try { if (snapshot!.extra) snapshot!.extra.fill(); else analyzer.fillScanned(document, { ...candidate }, options); } catch {}
+    let notice: FillNotice | null = null;
+    try { if (snapshot!.extra) snapshot!.extra.fill(); else notice = noticeForFill(analyzer.fillScanned(document, { ...candidate }, options)); }
+    catch { notice = 'partial'; }
     filling = false;
     stop();
+    if (notice) notify(notice);
   }
 
   function focusedIntent() {

@@ -62,7 +62,7 @@ for (const scenario of [...SEMANTIC_SCENARIOS, phoneScenario]) test(`production 
       queueMicrotask(() => { for (const listener of listeners) listener({ protocol: 4, type: 'response', requestId: message.requestId, ...response }); });
     },
   };
-  dom.window.confirm = message => { confirmations++; assert.equal(message, 'ダミーデータを入力しますか？'); return true; };
+  dom.window.confirm = message => { confirmations++; assert.equal(message, 'iFakerX：このフォームの空欄にダミーデータを入力しますか？'); return true; };
   document.addEventListener('submit', event => { submissions++; event.preventDefault(); });
   dom.window.browser = { i18n: { getUILanguage: () => 'ja' }, runtime: { id: 'production-fixture',
     getURL: name => `safari-web-extension://production-fixture/${name}`,

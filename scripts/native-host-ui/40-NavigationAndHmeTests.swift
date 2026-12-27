@@ -82,10 +82,10 @@ extension NativeHostFlowTests {
         tapTab("tab-settings", fallback: "設定")
         revealSidebarIfNeeded()
         _ = visibleSettingsRow("hme-settings-link")
-        XCTAssertTrue(app.staticTexts["匿名メール"].isHittable)
+        XCTAssertTrue(app.staticTexts["メールを非公開"].isHittable)
         openSettingsDestination("hme-settings-link")
         XCTAssertTrue(setting.waitForExistence(timeout: 10))
-        XCTAssertTrue(setting.label.contains("匿名メールアドレスを利用する"))
+        XCTAssertTrue(setting.label.contains("「メールを非公開」を利用する"))
         XCTAssertEqual(setting.value as? String, "0")
         capture("hme-setting-ja-portrait-off")
         if isPad {

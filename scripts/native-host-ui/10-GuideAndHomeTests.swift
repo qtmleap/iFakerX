@@ -12,10 +12,12 @@ extension NativeHostFlowTests {
                 XCTAssertTrue(app.staticTexts["extension-status"].waitForExistence(timeout: 10))
                 XCTAssertFalse(app.buttons["show-guide"].exists)
                 capture("home-\(language)-\(orientation.rawValue)")
-                revealOnHome(app.buttons["home-setup-guide"]).tap()
-                XCTAssertTrue(app.buttons["guide-close"].waitForExistence(timeout: 5))
-                app.buttons["guide-close"].tap()
-                assertGuideDismissed()
+                if homeOverviewIdentifiers.contains("home-setup-guide") {
+                    revealOnHome(app.buttons["home-setup-guide"]).tap()
+                    XCTAssertTrue(app.buttons["guide-close"].waitForExistence(timeout: 5))
+                    app.buttons["guide-close"].tap()
+                    assertGuideDismissed()
+                }
                 openGuideFromSettings(language)
                 XCTAssertTrue(app.buttons["guide-close"].waitForExistence(timeout: 5))
                 app.buttons["guide-close"].tap()
@@ -163,7 +165,7 @@ extension NativeHostFlowTests {
         XCTAssertTrue(action.isHittable)
         XCTAssertTrue(window.contains(action.frame))
         XCTAssertTrue(window.contains(status.frame))
-        let overview = ["home-overview-default", "home-excluded-sites", "home-site-overrides", "home-setup-guide"].map { app.buttons[$0].firstMatch }
+        let overview = homeOverviewIdentifiers.map { app.buttons[$0].firstMatch }
         for row in overview {
             XCTAssertTrue(row.exists, "\(row)")
             XCTAssertGreaterThanOrEqual(row.frame.minY, action.frame.maxY)
@@ -179,7 +181,7 @@ extension NativeHostFlowTests {
         XCUIDevice.shared.orientation = .landscapeLeft
         launch("en", largeText: true)
         XCTAssertTrue(app.staticTexts["extension-status"].waitForExistence(timeout: 20))
-        for identifier in ["home-safari-settings", "home-overview-default", "home-excluded-sites", "home-setup-guide"] {
+        for identifier in ["home-safari-settings"] + homeOverviewIdentifiers {
             revealOnHome(app.buttons[identifier])
         }
         capture("home-ipad-large-text")

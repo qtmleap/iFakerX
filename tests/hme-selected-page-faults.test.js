@@ -8,13 +8,14 @@ import { buildHmeScripts } from '../experimental/hme/build.ts';
 import { installHmeBackground } from '../experimental/hme/selected-background.ts';
 import { installHmePage } from '../experimental/hme/selected-page.ts';
 import { nameReply } from './helpers/name-reply.js';
+import { recordNotices } from './helpers/notices.js';
 
 const profile = { kind: 'permission-scoped-https' };
 const script = new vm.Script(buildHmeScripts({ profile }).inline);
 const origin = 'https://signup.example.org';
 const alias = 'fixture.alias@icloud.com';
-const ORDINARY = 'Fill with dummy data?';
-const DISCLOSED = 'Fill with dummy data and your selected anonymous email address?';
+const ORDINARY = 'iFakerX: Fill the empty fields of this form with dummy data?';
+const DISCLOSED = 'iFakerX: Fill the empty fields of this form with dummy data and your selected anonymous email address?';
 const BINDING = { documentEpoch: 'hme-epoch', revision: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
   policyRevision: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', catalogRevision: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc' };
 const policy = { origin, enabled: true, excluded: false, trigger: 'load', autoApproved: false, nameStyle: 'any', fillPassword: true, fillTel: false };
@@ -32,7 +33,7 @@ const event = () => {
 const holdClock = context => context.mock.timers.enable({ apis: ['setTimeout'] });
 
 // `answer` returns a reply for an HME request, or undefined to leave it unanswered.
-async function mount(context, { mode = 'confirm', answer = () => undefined, connectHme } = {}) {
+async function mount(context, { mode = 'confirm', answer = () => undefined, connectHme, onWindow } = {}) {
   const dom = new JSDOM('<!doctype html><title>Create account</title><form><h1>Create account</h1><input id=email type=email>' +
     '<input id=name autocomplete=name><input id=password type=password autocomplete=new-password><button>Create account</button></form>',
   { url: origin + '/register', runScripts: 'outside-only', pretendToBeVisual: true });
@@ -41,7 +42,7 @@ async function mount(context, { mode = 'confirm', answer = () => undefined, conn
   window.clearTimeout = timer => clearTimeout(timer);
   window.HTMLElement.prototype.getClientRects = () => [{ x: 0, y: 0, width: 120, height: 24 }];
   window.HTMLElement.prototype.getBoundingClientRect = () => ({ x: 0, y: 0, top: 0, left: 0, right: 120, bottom: 24, width: 120, height: 24 });
-  const asked = [], confirmations = [], events = [], ports = [];
+  const asked = [], confirmations = [], events = [], ports = [], notices = recordNotices(window);
   const openPort = () => {
     const port = { onMessage: event(), onDisconnect: event(), disconnected: false, sent: [] };
     port.disconnect = () => { port.disconnected = true; };
@@ -74,13 +75,14 @@ async function mount(context, { mode = 'confirm', answer = () => undefined, conn
   for (const element of window.document.querySelectorAll('input')) for (const type of ['input', 'change'])
     element.addEventListener(type, () => events.push(`${element.id}:${type}`));
   const value = id => window.document.getElementById(id).value;
-  const page = { window, asked, confirmations, events, hme: undefined, email: () => value('email'),
+  const page = { window, asked, confirmations, events, notices, hme: undefined, email: () => value('email'),
     assertOrdinaryFill(label) {
       assert.notEqual(value('name'), '', `${label}: name`);
       assert.notEqual(value('password'), '', `${label}: password`);
     },
     assertNothingFilled: () => assert.deepEqual([value('name'), value('password'), value('email')], ['', '', '']) };
   context.after(() => { window.dispatchEvent(new window.Event('pagehide')); window.close(); });
+  onWindow?.(window);
   script.runInContext(dom.getInternalVMContext());
   await settle();
   return page;
@@ -166,6 +168,54 @@ test('a dropped or unusable eligibility port falls back to the ordinary fill wit
       assert.equal(page.asked.includes('selected-fill'), false);
     }
   }
+});
+
+const UNFILLED = 'iFakerX: Your selected anonymous email address could not be filled. Enter an email address yourself, or reload the page to try again.';
+const PARTIAL = 'iFakerX: Some fields could not be filled. Check the form before you continue.';
+const answerFill = reply => message => message.type === 'eligibility' ? eligible(message) : reply(message);
+
+test('an approved address that times out, is refused, malformed or dropped is reported once and then disappears', async context => {
+  holdClock(context);
+  const refusal = message => ({ protocol: 1, type: 'response', requestId: message.requestId, ok: false, reason: 'selected-address-unavailable' });
+  for (const mode of ['confirm', 'auto']) for (const [name, reply, act] of [['timeout', () => undefined, () => advance(10000, context)],
+    ['refusal', refusal], ['malformed', message => ({ ...filled(message), alias: null })], ['dropped', () => undefined, page => { page.hme.drop(); return settle(); }]]) {
+    const page = await mount(context, { mode, answer: answerFill(reply) }), label = `${mode}: ${name}`;
+    if (act) assert.deepEqual(page.notices.shown, [], `${label}, while pending`);
+    const events = [...page.events];
+    await act?.(page);
+    assert.deepEqual([page.notices.shown, page.email(), page.events], [[UNFILLED], '', events], label);
+    assert.equal(page.window.document.documentElement.outerHTML.includes(UNFILLED), false, label);
+    page.assertOrdinaryFill(label);
+    await advance(8000, context);
+    assert.deepEqual(page.notices.shown, [], label);
+  }
+});
+
+test('no notice without consent for the address, after a complete fill, or once the user typed an address', async context => {
+  holdClock(context);
+  const complete = await mount(context, { answer: answerFill(filled) });
+  assert.deepEqual([complete.email(), complete.notices.roots], [alias, []]);
+  for (const mode of ['confirm', 'auto']) {
+    const silent = await mount(context, { mode });
+    await advance(10000, context);
+    assert.deepEqual([silent.asked, silent.notices.roots], [['eligibility'], []], `${mode}: no eligibility`);
+  }
+  const typed = await mount(context, { answer: answerFill(() => undefined) });
+  typed.window.document.querySelector('#email').value = 'user@example.org';
+  await advance(10000, context);
+  const hidden = await mount(context, { answer: answerFill(() => undefined) });
+  Object.defineProperty(hidden.window.document, 'visibilityState', { configurable: true, value: 'hidden' });
+  hidden.window.document.dispatchEvent(new hidden.window.Event('visibilitychange'));
+  await advance(10000, context);
+  assert.deepEqual([typed.email(), typed.notices.roots, hidden.notices.roots], ['user@example.org', [], []]);
+});
+
+test('the notice of a partial ordinary fill does not keep the address from being filled', async context => {
+  const page = await mount(context, { answer: answerFill(filled), onWindow: window => {
+    const name = window.document.querySelector('#name');
+    name.addEventListener('input', () => { name.value = ''; });
+  } });
+  assert.deepEqual([page.notices.shown, page.email()], [[PARTIAL], alias]);
 });
 
 test('a port dropped while the address is pending ignores the late reply', async context => {

@@ -15,7 +15,7 @@ test('confirmed slash birthday survives candidate filtering; cancel writes nothi
 });
 
 test('the standard question follows the interface language and falls back to English', async () => {
-  for (const [language, expected] of [['ja-JP', 'ダミーデータを入力しますか？'], ['en-US', 'Fill with dummy data?'], ['fr-FR', 'Fill with dummy data?'], [undefined, 'Fill with dummy data?']]) {
+  for (const [language, expected] of [['ja-JP', 'iFakerX：このフォームの空欄にダミーデータを入力しますか？'], ['en-US', 'iFakerX: Fill the empty fields of this form with dummy data?'], ['fr-FR', 'iFakerX: Fill the empty fields of this form with dummy data?'], [undefined, 'iFakerX: Fill the empty fields of this form with dummy data?']]) {
     const run = fixture({ language });
     await run.controller.start(); await run.touch();
     assert.deepEqual(run.messages, [expected], String(language));
@@ -28,7 +28,7 @@ test('focus asks the exact standard question, writes after OK once, without pane
     assert.equal(current.document.querySelector('#family').value, ''); assert.equal(current.counts.fill, 0); return true;
   } });
   await run.controller.start(); assert.equal(run.counts.generate, 0); await run.touch();
-  assert.deepEqual(run.messages, ['ダミーデータを入力しますか？']);
+  assert.deepEqual(run.messages, ['iFakerX：このフォームの空欄にダミーデータを入力しますか？']);
   assert.equal(run.document.querySelector('#family').value, VALUES.family);
   assert.equal(run.document.querySelector('#password').value, '');
   assert.equal(run.document.querySelector('ifakerx-suggestion'), null);
