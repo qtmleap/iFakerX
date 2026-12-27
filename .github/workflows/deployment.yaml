@@ -130,7 +130,7 @@ jobs:
     name: TestFlight
     needs: preflight
     # The host app uses iOS 26.2 APIs.
-    runs-on: macos-26
+    runs-on: macos-15
     environment: testflight
     timeout-minutes: 60
     env:
@@ -170,12 +170,17 @@ jobs:
       # Xcode 27+ packages a project.xcproj layout that the release scripts cannot patch yet.
       - name: Select latest Xcode 26
         run: |
-          XCODE_APP=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | grep -v -i beta | sort -V | tail -n 1)
+          XCODE_APP=""
+          for candidate in /Applications/Xcode_26*.app; do
+            case "$candidate" in *[Bb]eta*) continue ;; esac
+            if [ -d "$candidate" ]; then XCODE_APP=$(printf '%s\n%s\n' "$XCODE_APP" "$candidate" | sort -V | tail -n 1); fi
+          done
           if [ -z "$XCODE_APP" ]; then
             echo "::error::Release packaging requires Xcode 26.x, but this runner has no non-beta /Applications/Xcode_26*.app"
             exit 1
           fi
-          sudo xcode-select -s "$XCODE_APP/Contents/Developer"
+          export DEVELOPER_DIR="$XCODE_APP/Contents/Developer"
+          echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
           xcodebuild -version
 
       - name: Setup Node
@@ -249,6 +254,8 @@ jobs:
           STORE_EXTENSION=$(install_profile "$EXTENSION_PROFILE_BASE64")
 
           write_signing() {
+            # The single quotes are intended: ${bundleId} belongs to the JavaScript template literal.
+            # shellcheck disable=SC2016
             node -e '
               const fs = require("fs");
               const { teamId, bundleId } = require("./release/config.json");
