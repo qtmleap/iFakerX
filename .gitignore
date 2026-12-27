@@ -12,10 +12,7 @@ fastlane/api_key*.json
 fastlane/report.xml
 fastlane/README.md
 fastlane/Preview.html
-/.yomiyasu/
-/app-review-monitor-state.json
-/relative.jsonl
-/docs/superpowers/
+package-lock.json
 *.p12
 *.pfx
 *.pem
