@@ -87,7 +87,7 @@ jobs:
   test:
     name: Test
     # The host app uses iOS 26.2 APIs and the native tests need Xcode, so this cannot run on Linux or older Xcode.
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 45
     env:
       # A cold Swift module cache on a shared runner is far slower than a developer Mac.
@@ -97,6 +97,22 @@ jobs:
         uses: actions/checkout@v7
         with:
           persist-credentials: false
+
+      # The default Xcode of macos-15 is 16.4, and Xcode 27+ packages a project.xcproj layout that the release scripts cannot patch yet.
+      - name: Select latest Xcode 26
+        run: |
+          XCODE_APP=""
+          for candidate in /Applications/Xcode_26*.app; do
+            case "$candidate" in *[Bb]eta*) continue ;; esac
+            if [ -d "$candidate" ]; then XCODE_APP=$(printf '%s\n%s\n' "$XCODE_APP" "$candidate" | sort -V | tail -n 1); fi
+          done
+          if [ -z "$XCODE_APP" ]; then
+            echo "::error::The native tests require Xcode 26.x"
+            exit 1
+          fi
+          export DEVELOPER_DIR="$XCODE_APP/Contents/Developer"
+          echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
+          xcodebuild -version
 
       - name: Setup Node
         uses: actions/setup-node@v7
@@ -157,8 +173,8 @@ jobs:
 
   hme:
     name: HME Test
-    # The native HME tests compile macOS binaries with the default Xcode, as the Test job does. Jobs for macos-15 have been cancelled without ever getting a runner.
-    runs-on: macos-26
+    # The native HME tests compile macOS binaries with Xcode 26, as the Test job does.
+    runs-on: macos-15
     timeout-minutes: 30
     env:
       IFAKERX_SWIFTC_TIMEOUT_MS: "300000"
@@ -167,6 +183,22 @@ jobs:
         uses: actions/checkout@v7
         with:
           persist-credentials: false
+
+      # The default Xcode of macos-15 is 16.4, and Xcode 27+ packages a project.xcproj layout that the release scripts cannot patch yet.
+      - name: Select latest Xcode 26
+        run: |
+          XCODE_APP=""
+          for candidate in /Applications/Xcode_26*.app; do
+            case "$candidate" in *[Bb]eta*) continue ;; esac
+            if [ -d "$candidate" ]; then XCODE_APP=$(printf '%s\n%s\n' "$XCODE_APP" "$candidate" | sort -V | tail -n 1); fi
+          done
+          if [ -z "$XCODE_APP" ]; then
+            echo "::error::The native tests require Xcode 26.x"
+            exit 1
+          fi
+          export DEVELOPER_DIR="$XCODE_APP/Contents/Developer"
+          echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
+          xcodebuild -version
 
       - name: Setup Node
         uses: actions/setup-node@v7
@@ -241,7 +273,7 @@ jobs:
   ui:
     name: Native UI Test
     if: github.event_name == 'workflow_dispatch' && inputs.run_ui_tests
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 120
     env:
       IFAKERX_NATIVE_ARTIFACT_FLAVOR: public-hme
@@ -284,7 +316,7 @@ jobs:
       # scripts/test-native-host-ui.sh creates its devices with this runtime.
       - name: Install the iOS 26.5 Simulator runtime
         run: |
-          if ! xcrun simctl list runtimes | grep -q 'SimRuntime.iOS-26-5'; then
+          if ! grep -q 'SimRuntime.iOS-26-5' <<<"$(xcrun simctl list runtimes)"; then
             xcodebuild -downloadPlatform iOS -buildVersion 26.5
           fi
 

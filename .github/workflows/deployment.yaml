@@ -130,7 +130,7 @@ jobs:
     name: TestFlight
     needs: preflight
     # The host app uses iOS 26.2 APIs.
-    runs-on: macos-26
+    runs-on: macos-15
     environment: testflight
     timeout-minutes: 60
     env:
