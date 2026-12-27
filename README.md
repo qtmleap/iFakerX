@@ -118,7 +118,7 @@ Node tests cover the extension, fixture, corpus and LAN boundary; Python tests c
 
 ## Beta preparation
 
-See `release/config.json` and `scripts/release/` for the permission-scoped HTTPS Release packaging path (version 1.1.0, build 13; minimum iOS/iPadOS16.4). It excludes the LAN debug profile and development tooling and does not upload or invite testers. App Store Connect identity/metadata, final native verification and publisher declarations remain separate gates.
+See `release/config.json` and `scripts/release/` for the permission-scoped HTTPS Release packaging path (version 1.1.1, build 14; minimum iOS/iPadOS16.4). It excludes the LAN debug profile and development tooling and does not upload or invite testers. App Store Connect identity/metadata, final native verification and publisher declarations remain separate gates.
 
 ## Development keyboard
 
