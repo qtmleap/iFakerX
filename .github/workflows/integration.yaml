@@ -277,7 +277,8 @@ jobs:
             echo "::error::The UI test project requires Xcode 26.x"
             exit 1
           fi
-          sudo xcode-select -s "$XCODE_APP/Contents/Developer"
+          export DEVELOPER_DIR="$XCODE_APP/Contents/Developer"
+          echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
           xcodebuild -version
 
       # scripts/test-native-host-ui.sh creates its devices with this runtime.
