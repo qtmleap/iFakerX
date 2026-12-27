@@ -18,11 +18,11 @@ enum HostGuideAction {
 
     var title: String {
         switch self {
-        case .next: return HostStrings.text("guide-continue")
-        case .finish: return HostStrings.text("get-started")
-        case .openSettings: return HostStrings.text("open-safari-settings")
-        case .viewSteps: return HostStrings.text("view-settings-guide")
-        case .confirmManually: return HostStrings.text("guide-done")
+            case .next: HostStrings.text("guide-continue")
+            case .finish: HostStrings.text("get-started")
+            case .openSettings: HostStrings.text("open-safari-settings")
+            case .viewSteps: HostStrings.text("view-settings-guide")
+            case .confirmManually: HostStrings.text("guide-done")
         }
     }
 }
@@ -54,9 +54,9 @@ enum HostAppearance: String, CaseIterable {
     case system = "システム", light = "ライト", dark = "ダーク"
     var title: String {
         switch self {
-        case .system: return HostStrings.text("appearance-system")
-        case .light: return HostStrings.text("appearance-light")
-        case .dark: return HostStrings.text("appearance-dark")
+            case .system: HostStrings.text("appearance-system")
+            case .light: HostStrings.text("appearance-light")
+            case .dark: HostStrings.text("appearance-dark")
         }
     }
 }
@@ -66,28 +66,28 @@ enum HostExtensionStatus {
 
     var homeTitle: String {
         switch self {
-        case .checking: return HostStrings.text("extension-checking")
-        case .enabled: return HostStrings.text("home-on")
-        case .disabled: return HostStrings.text("extension-disabled")
-        case .unknown, .failed: return HostStrings.text("home-check-settings")
+            case .checking: HostStrings.text("extension-checking")
+            case .enabled: HostStrings.text("home-on")
+            case .disabled: HostStrings.text("extension-disabled")
+            case .unknown, .failed: HostStrings.text("home-check-settings")
         }
     }
 
     var homeSubtitle: String {
         switch self {
-        case .checking: return HostStrings.text("home-subtitle-checking")
-        case .enabled: return HostStrings.text("home-subtitle-enabled")
-        case .disabled: return HostStrings.text("home-subtitle-disabled")
-        case .unknown, .failed: return HostStrings.text("home-subtitle-unknown")
+            case .checking: HostStrings.text("home-subtitle-checking")
+            case .enabled: HostStrings.text("home-subtitle-enabled")
+            case .disabled: HostStrings.text("home-subtitle-disabled")
+            case .unknown, .failed: HostStrings.text("home-subtitle-unknown")
         }
     }
 
     var homeSymbol: String {
         switch self {
-        case .checking: return "ellipsis.circle"
-        case .enabled: return "checkmark.circle.fill"
-        case .disabled: return "power.circle"
-        case .unknown, .failed: return "questionmark.circle"
+            case .checking: "ellipsis.circle"
+            case .enabled: "checkmark.circle.fill"
+            case .disabled: "power.circle"
+            case .unknown, .failed: "questionmark.circle"
         }
     }
 
@@ -95,11 +95,11 @@ enum HostExtensionStatus {
 
     var title: String {
         switch self {
-        case .checking: return HostStrings.text("extension-checking")
-        case .enabled: return HostStrings.text("extension-enabled")
-        case .disabled: return HostStrings.text("extension-disabled")
-        case .unknown: return HostStrings.text("extension-unknown")
-        case .failed: return HostStrings.text("extension-failed")
+            case .checking: HostStrings.text("extension-checking")
+            case .enabled: HostStrings.text("extension-enabled")
+            case .disabled: HostStrings.text("extension-disabled")
+            case .unknown: HostStrings.text("extension-unknown")
+            case .failed: HostStrings.text("extension-failed")
         }
     }
 }
@@ -114,7 +114,7 @@ enum HostSettingsState: Equatable {
 
     /// Conflicts, busy stores and ambiguous preparation/IO errors do not prove that stored runtime settings are unusable.
     private static let nonStopped: Set<String> = [
-        "native-busy", "stale-settings", "native-already-active", "migration-stale", "migration-missing", "native-unavailable"
+        "native-busy", "stale-settings", "native-already-active", "migration-stale", "migration-missing", "native-unavailable",
     ]
 
     init(isLoaded: Bool, errorCode: String?) {
@@ -129,34 +129,34 @@ enum HostHomeState: Equatable {
 
     init(extensionStatus: HostExtensionStatus, settingsState: HostSettingsState) {
         switch settingsState {
-        case _ where extensionStatus == .checking: self = .safari(.checking)
-        case .ready: self = .safari(extensionStatus)
-        case .reloadNeeded: self = .settingsReloadNeeded
-        case .unavailable: self = .settingsAttention
+            case _ where extensionStatus == .checking: self = .safari(.checking)
+            case .ready: self = .safari(extensionStatus)
+            case .reloadNeeded: self = .settingsReloadNeeded
+            case .unavailable: self = .settingsAttention
         }
     }
 
     var title: String {
         switch self {
-        case .safari(let status): return status.homeTitle
-        case .settingsReloadNeeded: return HostStrings.text("home-settings-reload")
-        case .settingsAttention: return HostStrings.text("home-settings-attention")
+            case let .safari(status): status.homeTitle
+            case .settingsReloadNeeded: HostStrings.text("home-settings-reload")
+            case .settingsAttention: HostStrings.text("home-settings-attention")
         }
     }
 
     var symbol: String {
         switch self {
-        case .safari(let status): return status.homeSymbol
-        case .settingsReloadNeeded: return "arrow.clockwise.circle"
-        case .settingsAttention: return "exclamationmark.triangle.fill"
+            case let .safari(status): status.homeSymbol
+            case .settingsReloadNeeded: "arrow.clockwise.circle"
+            case .settingsAttention: "exclamationmark.triangle.fill"
         }
     }
 
     var subtitle: String {
         switch self {
-        case .safari(let status): return status.homeSubtitle
-        case .settingsReloadNeeded: return HostStrings.text("home-subtitle-reload")
-        case .settingsAttention: return HostStrings.text("home-subtitle-attention")
+            case let .safari(status): status.homeSubtitle
+            case .settingsReloadNeeded: HostStrings.text("home-subtitle-reload")
+            case .settingsAttention: HostStrings.text("home-subtitle-attention")
         }
     }
 

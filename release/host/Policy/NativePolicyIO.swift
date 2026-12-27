@@ -59,8 +59,7 @@ struct NativePolicySystemIO: NativePolicyFileIO {
             offset += written
         }
         guard fsync(descriptor) == 0 else { close(descriptor); throw NativePolicyIOFailure() }
-        guard close(descriptor) == 0 else { throw NativePolicyIOFailure() }
-        guard rename(temporary.path, url.path) == 0 else { throw NativePolicyIOFailure() }
+        guard close(descriptor) == 0, rename(temporary.path, url.path) == 0 else { throw NativePolicyIOFailure() }
         succeeded = true
         try synchronizeDirectory(url.deletingLastPathComponent())
     }

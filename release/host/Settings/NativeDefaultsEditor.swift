@@ -9,7 +9,7 @@ struct NativePasswordPolicySection: View {
     var protectLastClass = false
 
     private func isLastClass(_ keyPath: KeyPath<NativePasswordPolicy, Bool>) -> Bool {
-        protectLastClass && policy[keyPath: keyPath] && [policy.digits, policy.lowercase, policy.uppercase, policy.symbols].filter { $0 }.count == 1
+        protectLastClass && policy[keyPath: keyPath] && [policy.digits, policy.lowercase, policy.uppercase, policy.symbols].filter(\.self).count == 1
     }
 
     var body: some View {

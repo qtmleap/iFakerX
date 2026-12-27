@@ -77,13 +77,13 @@ private func runWeightingChecks() {
     }
     try! manager.createDirectory(at: directory.appendingPathComponent("data"), withIntermediateDirectories: false)
     let given = ["m1", "m2", "m3", "f1", "f2", "n1"]
-    write(["family": [["姓"]], "male": given[0..<3].map { [$0] }, "female": given[3..<5].map { [$0] },
+    write(["family": [["姓"]], "male": given[0 ..< 3].map { [$0] }, "female": given[3 ..< 5].map { [$0] },
            "neutral": [[given[5]]]], "names.json")
     let shards = [(path: "data/addresses-01.json", prefecture: "A県", rows: 1),
                   (path: "data/addresses-02.json", prefecture: "B県", rows: 3)]
     write(["files": shards.map { ["path": $0.path, "prefecture": $0.prefecture, "count": $0.rows] }], "index.json")
     for shard in shards {
-        write(["prefecture": shard.prefecture, "rows": (0..<shard.rows).map { ["100000\($0)", "市", "町\($0)"] }], shard.path)
+        write(["prefecture": shard.prefecture, "rows": (0 ..< shard.rows).map { ["100000\($0)", "市", "町\($0)"] }], shard.path)
     }
     let dataset = try! ProfileDataset(directory: directory)
 
@@ -97,10 +97,10 @@ private func runWeightingChecks() {
         return (profile, bounds)
     }
 
-    let towns = (0..<4).map { generate(address: $0, givenName: 0).profile?.townAddress ?? "" }
+    let towns = (0 ..< 4).map { generate(address: $0, givenName: 0).profile?.townAddress ?? "" }
     require(towns == ["A県市町0", "B県市町0", "B県市町1", "B県市町2"], "Prefectures are weighted by row count: \(towns)")
     require(generate(address: 0, givenName: 0).bounds == [4, 1, 6], "Draws span all rows, families and given names")
-    let names = (0..<6).map { generate(address: 0, givenName: $0).profile?.fullJapaneseName ?? "" }
+    let names = (0 ..< 6).map { generate(address: 0, givenName: $0).profile?.fullJapaneseName ?? "" }
     require(names == given.map { "姓 " + $0 }, "Each given name is exactly one draw: \(names)")
     for (address, givenName) in [(-1, 0), (4, 0), (0, -1), (0, 6)] {
         require(generate(address: address, givenName: givenName).profile == nil, "Draw \(address)/\(givenName) refused")

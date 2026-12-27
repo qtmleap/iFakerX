@@ -1,6 +1,6 @@
-import Foundation
 import CoreFoundation
 import Darwin
+import Foundation
 
 struct AliasSelection: Equatable {
     let preferencesRevision: String
@@ -72,10 +72,10 @@ struct ReadOnlyAliasStore {
 
     private func validAddress(_ value: String) -> Bool {
         let parts = value.split(separator: "@", omittingEmptySubsequences: false)
-        guard parts.count == 2, parts[1] == "icloud.com", (1...64).contains(parts[0].utf8.count),
+        guard parts.count == 2, parts[1] == "icloud.com", (1 ... 64).contains(parts[0].utf8.count),
               !parts[0].hasPrefix("."), !parts[0].hasSuffix("."), !parts[0].contains("..") else { return false }
         return parts[0].utf8.allSatisfy {
-            (97...122).contains($0) || (48...57).contains($0) || [46, 95, 45, 43].contains($0)
+            (97 ... 122).contains($0) || (48 ... 57).contains($0) || [46, 95, 45, 43].contains($0)
         }
     }
 
@@ -100,7 +100,8 @@ struct ReadOnlyAliasStore {
             guard Set(entry.keys) == ["id", "address"],
                   let identifier = entry["id"] as? String, isUUID(identifier), identifier == identifier.lowercased(),
                   let address = entry["address"] as? String, validAddress(address),
-                  identifiers.insert(identifier).inserted, addresses.insert(address).inserted else {
+                  identifiers.insert(identifier).inserted, addresses.insert(address).inserted
+            else {
                 throw ReadFailure.unavailable
             }
             if identifier == selectedID { selectedAddress = address }

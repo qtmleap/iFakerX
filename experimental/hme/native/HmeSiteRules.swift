@@ -57,7 +57,8 @@ extension NativeHmeStore {
 
     /// Returning the catalog unchanged from `change` writes nothing and keeps its revision.
     private func changeCatalog(expectedRevision: String, expectedPreferencesRevision: String? = nil,
-                               _ change: (HmeCatalog) throws -> HmeCatalog) throws -> HmeCatalog {
+                               _ change: (HmeCatalog) throws -> HmeCatalog) throws -> HmeCatalog
+    {
         guard hmeIsUUID(expectedRevision) else { throw HmeError("invalid-request") }
         return try locked("catalog") { directory in
             let current = try catalog(directory)
@@ -124,7 +125,7 @@ extension NativeHmeStore {
         return try locked("site-rules") { directory in
             let current = try siteRules(directory)
             guard current.revision == expectedRevision else { throw HmeError("settings-changed") }
-            let next = HmeSiteRules(revision: UUID().uuidString.lowercased(), excludedOrigins: try change(current.excludedOrigins))
+            let next = try HmeSiteRules(revision: UUID().uuidString.lowercased(), excludedOrigins: change(current.excludedOrigins))
             do { try save(next.dictionary, to: directory.appendingPathComponent(Self.siteRulesFile)) }
             catch { throw HmeError("site-rules-unavailable") }
             return next
@@ -133,12 +134,13 @@ extension NativeHmeStore {
 
     func readPreferencesWithRules() throws -> (HmePreferences, HmeSiteRules) {
         try locked("settings") { directory in
-            try locked("site-rules") { _ in (try preferences(directory), try siteRules(directory)) }
+            try locked("site-rules") { _ in try (preferences(directory), siteRules(directory)) }
         }
     }
 
     func readSelectionWithRules(catalogRevision: String? = nil, preferencesRevision: String? = nil,
-                                siteRulesRevision: String? = nil) throws -> (HmePreferences, HmeCatalog, HmeSiteRules) {
+                                siteRulesRevision: String? = nil) throws -> (HmePreferences, HmeCatalog, HmeSiteRules)
+    {
         try locked("catalog") { directory in
             try locked("settings") { _ in
                 try locked("site-rules") { _ in

@@ -6,12 +6,13 @@ import SwiftUI
 extension HostAppearance {
     var colorScheme: ColorScheme? {
         switch self {
-        case .system: return nil
-        case .light: return .light
-        case .dark: return .dark
+            case .system: nil
+            case .light: .light
+            case .dark: .dark
         }
     }
 }
+
 import SafariServices
 
 extension Binding {
@@ -95,10 +96,12 @@ struct HostSettingsHelp: View {
         if #available(iOS 26.2, *) { return HostStrings.text("open-safari-settings") }
         return HostStrings.text("view-settings-guide")
     }
+
     static var settingsPath: String {
         if #available(iOS 18, *) { return HostStrings.text("settings-path-new") }
         return HostStrings.text("settings-path-old")
     }
+
     var body: some View {
         NavigationStack {
             List {

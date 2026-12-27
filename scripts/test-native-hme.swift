@@ -1,15 +1,17 @@
-import Foundation
 import CryptoKit
+import Foundation
 
 func require(_ condition: @autoclosure () throws -> Bool, _ message: String) {
     do { if try condition() { return } } catch {}
     FileHandle.standardError.write(Data((message + "\n").utf8)); exit(1)
 }
+
 func rejects(_ expected: String, _ body: () throws -> Void) {
     do { try body(); require(false, "Expected " + expected) }
     catch let error as HmeError { require(error.code == expected, "Wrong bounded error " + error.code) }
     catch { require(false, "Unexpected error") }
 }
+
 let profile = "11111111-2222-4333-8444-555555555555"
 let profileKey = "profile-test-key"
 require(NativeSourceProfile.identifier(in: [:], key: profileKey) == "default", "Absent profile metadata identifies normal browsing")
@@ -20,11 +22,13 @@ require(NativeSourceProfile.identifier(in: [profileKey: profileUUID as NSUUID], 
 for invalid: Any in ["default", "DEFAULT", profile, NSNull(), 1] {
     require(NativeSourceProfile.identifier(in: [profileKey: invalid], key: profileKey) == nil, "Malformed present metadata must fail closed")
 }
+
 if CommandLine.arguments.count == 4 && CommandLine.arguments[1] == "--claim" {
     let childStore = NativeHmeStore(directory: URL(fileURLWithPath: CommandLine.arguments[2]))
     rejects("invalid-transition") { _ = try childStore.claim(operationId: CommandLine.arguments[3], stage: "generate", sourceProfile: profile) }
     exit(0)
 }
+
 let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
 try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
 defer { try? FileManager.default.removeItem(at: directory) }
@@ -73,6 +77,7 @@ MainActor.assumeIsolated {
     let unsupported = HmeSettingsModel(store: store, supported: false)
     require(!unsupported.canEdit && unsupported.errorCode == "unsupported", "Old OS remains unsupported without blocking core")
 }
+
 let currentSettings = try store.readPreferences()
 _ = try store.setEnabled(false, expectedRevision: currentSettings.revision)
 require(try store.readOperation(operationId: operation.id, sourceProfile: profile).digest == digest, "OFF must preserve journal")
@@ -82,7 +87,7 @@ let request: [String: Any] = ["channel": "ifakerx-hme", "protocol": 1, "requestI
 let response = bridge.response(to: request, sourceProfile: profile)
 require(response["ok"] as? Bool == true && (response["context"] as? [String: String])?["profileId"] == profile, "Bridge context comes from handler")
 require(Set(response.keys) == ["protocol", "requestId", "ok", "context", "preferences", "siteRules"], "Preferences response shape is exact")
-require(NSDictionary(dictionary: response["siteRules"] as! [String: Any]).isEqual(to: try store.readSiteRules().dictionary), "Bridge returns the stored site rules")
+require(try NSDictionary(dictionary: response["siteRules"] as! [String: Any]).isEqual(to: store.readSiteRules().dictionary), "Bridge returns the stored site rules")
 require(bridge.response(to: request, sourceProfile: nil)["reason"] as? String == "unsupported-profile", "Missing native profile must fail closed")
 require(bridge.response(to: request, sourceProfile: "default")["ok"] as? Bool == true, "Explicit default profile must be accepted")
 require(bridge.response(to: request, sourceProfile: "DEFAULT")["reason"] as? String == "unsupported-profile", "Default namespace is case sensitive")
@@ -91,8 +96,9 @@ require(bridge.response(to: malicious, sourceProfile: profile)["reason"] as? Str
 malicious = request; malicious["alias"] = "canary-secret@example.org"
 require(bridge.response(to: malicious, sourceProfile: profile)["reason"] as? String == "invalid-request", "Raw aliases must not enter native storage")
 for file in try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) {
-    require(!(String(data: try Data(contentsOf: file), encoding: .utf8) ?? "").contains("canary-secret"), "Secret canary must not persist")
+    require(try !(String(data: Data(contentsOf: file), encoding: .utf8) ?? "").contains("canary-secret"), "Secret canary must not persist")
 }
+
 try Data("{\"schemaVersion\":9}".utf8).write(to: directory.appendingPathComponent("hme-settings.v1.json"))
 rejects("settings-unavailable") { _ = try store.readPreferences() }
 require(try store.readOperation(operationId: operation.id, sourceProfile: profile).phase == "confirmed", "Preferences corruption must not erase journal")
@@ -109,6 +115,7 @@ struct FailedJournalIO: HmeFileIO {
         try HmeSystemIO().write(data, to: url)
     }
 }
+
 let failingStore = NativeHmeStore(directory: faultDirectory, io: FailedJournalIO())
 rejects("journal-unavailable") { _ = try failingStore.claim(operationId: beforeFault.id, stage: "generate", sourceProfile: profile) }
 require(try goodStore.readOperation(operationId: beforeFault.id, sourceProfile: profile).phase == "prepared", "Failed durable write must not yield a send permit")
@@ -116,7 +123,7 @@ let descriptor = open(faultDirectory.appendingPathComponent("hme-journal.lock").
 require(descriptor >= 0 && flock(descriptor, LOCK_EX | LOCK_NB) == 0, "Test must acquire separate journal lock")
 rejects("journal-unavailable") { _ = try goodStore.readOperation(operationId: beforeFault.id, sourceProfile: profile) }
 flock(descriptor, LOCK_UN); close(descriptor)
-for index in 1..<100 { _ = try goodStore.begin(origin: "https://site\(index).example.org", sourceProfile: profile) }
+for index in 1 ..< 100 { _ = try goodStore.begin(origin: "https://site\(index).example.org", sourceProfile: profile) }
 rejects("journal-full") { _ = try goodStore.begin(origin: "https://overflow.example.org", sourceProfile: profile) }
 try Data(repeating: 32, count: 131073).write(to: faultDirectory.appendingPathComponent("hme-journal.v1.json"))
 rejects("journal-unavailable") { _ = try goodStore.readOperation(operationId: beforeFault.id, sourceProfile: profile) }
@@ -130,6 +137,7 @@ require(try catalogStore.readCatalog().revision == emptyCatalog.revision, "Missi
 for bad in ["a@example.org", "a@icloud.com.evil.org", "a@privaterelay.appleid.com", "é@icloud.com", "a b@icloud.com", "@icloud.com", "a@@icloud.com", "", "a@icloud.com.", "a@me.com"] {
     rejects("invalid-address") { _ = try catalogStore.addAndSelect(bad) }
 }
+
 let first = try catalogStore.addAndSelect("  Alpha.Beta_1@iCloud.com ")
 require(first.entries.count == 1 && first.entries[0].address == "alpha.beta_1@icloud.com" && first.selectedId == first.entries[0].id, "Add-and-select normalizes and selects")
 require(first.revision != emptyCatalog.revision, "Mutation changes revision")
@@ -148,7 +156,7 @@ require(cleared.entries.isEmpty && cleared.selectedId == nil, "Last delete clear
 let fullDirectory = directory.appendingPathComponent("full")
 try FileManager.default.createDirectory(at: fullDirectory, withIntermediateDirectories: true)
 let fullStore = NativeHmeStore(directory: fullDirectory)
-for index in 0..<50 { _ = try fullStore.addAndSelect("user\(index)@icloud.com") }
+for index in 0 ..< 50 { _ = try fullStore.addAndSelect("user\(index)@icloud.com") }
 rejects("catalog-full") { _ = try fullStore.addAndSelect("overflow@icloud.com") }
 require(try fullStore.addAndSelect("user7@icloud.com").entries.count == 50, "Duplicate at capacity reuses")
 let catalogFile = fullDirectory.appendingPathComponent("hme-catalog.v1.json")
@@ -158,13 +166,14 @@ let corrupt: [String] = [
     "{\"schemaVersion\":1,\"revision\":\"bad\",\"entries\":[],\"selectedId\":null}",
     "{\"schemaVersion\":1,\"revision\":\"\(UUID().uuidString)\",\"entries\":[],\"selectedId\":\"\(UUID().uuidString)\"}",
     "{\"schemaVersion\":1,\"revision\":\"\(UUID().uuidString)\",\"entries\":[],\"selectedId\":null,\"extra\":1}",
-    "{\"schemaVersion\":1,\"revision\":\"\(UUID().uuidString)\",\"entries\":[{\"id\":\"\(UUID().uuidString)\",\"address\":\"x@example.org\"}],\"selectedId\":null}"
+    "{\"schemaVersion\":1,\"revision\":\"\(UUID().uuidString)\",\"entries\":[{\"id\":\"\(UUID().uuidString)\",\"address\":\"x@example.org\"}],\"selectedId\":null}",
 ]
 for text in corrupt {
     try Data(text.utf8).write(to: catalogFile)
     rejects("catalog-unavailable") { _ = try fullStore.readCatalog() }
     rejects("catalog-unavailable") { _ = try fullStore.addAndSelect("fresh@icloud.com") }
 }
+
 try goodCatalog.write(to: catalogFile)
 require(try fullStore.readCatalog().entries.count == 50, "Valid catalog reads back")
 rejects("catalog-unavailable") { _ = try NativeHmeStore(directory: nil).readCatalog() }
@@ -172,7 +181,8 @@ struct FailedCatalogIO: HmeFileIO {
     func read(_ url: URL) throws -> Data? { try HmeSystemIO().read(url) }
     func write(_ data: Data, to url: URL) throws { throw HmeError("journal-unavailable") }
 }
-rejects("catalog-unavailable") { _ = try NativeHmeStore(directory: fullDirectory, io: FailedCatalogIO()).remove(try fullStore.readCatalog().entries[0].id) }
+
+rejects("catalog-unavailable") { _ = try NativeHmeStore(directory: fullDirectory, io: FailedCatalogIO()).remove(fullStore.readCatalog().entries[0].id) }
 require(try fullStore.readCatalog().entries.count == 50, "Failed write leaves catalog intact")
 
 let selectedDirectory = directory.appendingPathComponent("selected")
@@ -181,9 +191,10 @@ let selectedStore = NativeHmeStore(directory: selectedDirectory)
 let selectedBridge = NativeHmeBridge(store: selectedStore)
 for operation in ["begin", "claim", "record-candidate", "mark-uncertain", "mark-confirmed", "read-operation"] {
     let deprecated: [String: Any] = ["channel": "ifakerx-hme", "protocol": 1, "requestId": UUID().uuidString, "operation": operation,
-        "origin": "https://deprecated.example.org"]
+                                     "origin": "https://deprecated.example.org"]
     require(selectedBridge.response(to: deprecated, sourceProfile: profile)["reason"] as? String == "invalid-request", "Active bridge rejects legacy operation " + operation)
 }
+
 let selectedRequest: [String: Any] = ["channel": "ifakerx-hme", "protocol": 1, "requestId": UUID().uuidString, "operation": "get-selected"]
 func selection(_ response: [String: Any]) -> [String: Any]? { response["selection"] as? [String: Any] }
 var selectedResponse = selectedBridge.response(to: selectedRequest, sourceProfile: profile)
@@ -218,6 +229,7 @@ for operation in ["begin", "claim", "record-candidate", "mark-uncertain", "mark-
     }
     require(selectedBridge.response(to: deprecated, sourceProfile: profile)["reason"] as? String == "invalid-request", "Enabled active bridge rejects legacy operation " + operation)
 }
+
 require(!FileManager.default.fileExists(atPath: selectedDirectory.appendingPathComponent("hme-journal.v1.json").path), "Rejected legacy IPC must not create a journal")
 final class ChangedPreferencesIO: HmeFileIO {
     var changed = false
@@ -231,8 +243,10 @@ final class ChangedPreferencesIO: HmeFileIO {
         }
         return data
     }
+
     func write(_ data: Data, to url: URL) throws { try HmeSystemIO().write(data, to: url) }
 }
+
 let racingBridge = NativeHmeBridge(store: NativeHmeStore(directory: selectedDirectory, io: ChangedPreferencesIO()))
 require(racingBridge.response(to: selectedRequest, sourceProfile: profile)["reason"] as? String == "settings-changed", "No alias release if preferences change during catalog read")
 _ = try selectedStore.remove(chosen.selectedId!)
@@ -243,6 +257,7 @@ for key in ["profileId", "alias", "origin", "operationId"] {
     var extra = selectedRequest; extra[key] = "x"
     require(selectedBridge.response(to: extra, sourceProfile: profile)["reason"] as? String == "invalid-request", "get-selected rejects extra field " + key)
 }
+
 try Data("{".utf8).write(to: selectedDirectory.appendingPathComponent("hme-catalog.v1.json"))
 require(selectedBridge.response(to: selectedRequest, sourceProfile: profile)["reason"] as? String == "catalog-unavailable", "Corrupt catalog fails closed")
 
@@ -253,6 +268,7 @@ let slotEmpty = try slotStore.readCatalog()
 for bad in ["a@example.org", "", "a@icloud.com.evil.org"] {
     rejects("invalid-address") { _ = try slotStore.replaceSelectedAddress(bad, expectedRevision: slotEmpty.revision) }
 }
+
 rejects("invalid-request") { _ = try slotStore.replaceSelectedAddress("slot@icloud.com", expectedRevision: "not-a-uuid") }
 rejects("settings-changed") { _ = try slotStore.replaceSelectedAddress("slot@icloud.com", expectedRevision: UUID().uuidString.lowercased()) }
 require(try slotStore.readCatalog() == slotEmpty, "Invalid or stale replacement preserves catalog")
@@ -277,12 +293,13 @@ struct FailedSlotIO: HmeFileIO {
     func read(_ url: URL) throws -> Data? { try HmeSystemIO().read(url) }
     func write(_ data: Data, to url: URL) throws { throw HmeError("journal-unavailable") }
 }
+
 rejects("catalog-unavailable") { _ = try NativeHmeStore(directory: legacyDirectory, io: FailedSlotIO()).replaceSelectedAddress("legacy.c@icloud.com", expectedRevision: legacyBoth.revision) }
 require(try legacyStore.readCatalog() == legacyBoth, "Failed replacement leaves legacy catalog unchanged")
 let condensed = try legacyStore.replaceSelectedAddress("legacy.a@icloud.com", expectedRevision: legacyBoth.revision)
 require(condensed.entries.count == 1 && condensed.entries[0].id == legacyFirst.entries[0].id && condensed.selectedId == condensed.entries[0].id, "Explicit Use condenses legacy catalog and reuses id")
 let slotBridge = NativeHmeBridge(store: slotStore)
-_ = try slotStore.setEnabled(true, expectedRevision: try slotStore.readPreferences().revision)
+_ = try slotStore.setEnabled(true, expectedRevision: slotStore.readPreferences().revision)
 let slotSelected = selection(slotBridge.response(to: selectedRequest, sourceProfile: profile))
 require(slotSelected?["alias"] as? String == "slot.three@icloud.com" && slotSelected?["revision"] as? String == slotThree.revision && Set(slotSelected!.keys) == ["revision", "preferences", "siteRules", "alias"], "Bridge returns only the replaced alias")
 
@@ -325,4 +342,5 @@ MainActor.assumeIsolated {
     let down = HmeSettingsModel(store: NativeHmeStore(directory: nil), supported: true)
     require(down.catalogErrorCode == "catalog-unavailable" && !down.addAndSelect("x@icloud.com"), "Unavailable catalog fails closed")
 }
+
 print("Native HME checks passed")

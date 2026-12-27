@@ -1,18 +1,18 @@
 import Foundation
 
-fileprivate func nativeIsJSSpace(_ scalar: Unicode.Scalar) -> Bool {
+private func nativeIsJSSpace(_ scalar: Unicode.Scalar) -> Bool {
     switch scalar.value {
-    case 0x09...0x0D, 0x20, 0xA0, 0x1680, 0x2000...0x200A, 0x2028, 0x2029, 0x202F, 0x205F, 0x3000, 0xFEFF: return true
-    default: return false
+        case 0x09 ... 0x0D, 0x20, 0xA0, 0x1680, 0x2000 ... 0x200A, 0x2028, 0x2029, 0x202F, 0x205F, 0x3000, 0xFEFF: true
+        default: false
     }
 }
 
 enum NativeOrigin {
     private static let localSuffixes: Set<String> = ["localhost", "local", "internal", "home", "lan"]
     /// Code points the URL standard (UTS #46) removes from a host.
-    private static let ignorable: Set<UInt32> = Set<UInt32>([0xAD, 0x34F, 0x115F, 0x1160, 0x17B4, 0x17B5, 0x200B, 0x3164, 0xFEFF, 0xFFA0])
-        .union(0x180B...0x180F).union(0x2060...0x2064).union(0x206A...0x206F).union(0xFE00...0xFE0F)
-        .union(0x1BCA0...0x1BCA3).union(0x1D173...0x1D17A).union(0xE0100...0xE01EF)
+    private static let ignorable: Set<UInt32> = .init([0xAD, 0x34F, 0x115F, 0x1160, 0x17B4, 0x17B5, 0x200B, 0x3164, 0xFEFF, 0xFFA0])
+        .union(0x180B ... 0x180F).union(0x2060 ... 0x2064).union(0x206A ... 0x206F).union(0xFE00 ... 0xFE0F)
+        .union(0x1BCA0 ... 0x1BCA3).union(0x1D173 ... 0x1D17A).union(0xE0100 ... 0xE01EF)
 
     static func normalize(_ input: String) throws -> String {
         let failure = NativePolicyError("native-invalid-settings")
@@ -34,7 +34,7 @@ enum NativeOrigin {
         let hostScalars: [Unicode.Scalar]
         var portText: [Unicode.Scalar] = []
         if let colon = authority.firstIndex(of: ":") {
-            hostScalars = Array(authority[authority.startIndex..<colon])
+            hostScalars = Array(authority[authority.startIndex ..< colon])
             portText = Array(authority[authority.index(after: colon)...])
         } else {
             hostScalars = Array(authority)
@@ -57,10 +57,10 @@ enum NativeOrigin {
         var index = 0
         func hex(_ byte: UInt8) -> UInt8? {
             switch byte {
-            case 48...57: return byte - 48
-            case 65...70: return byte - 55
-            case 97...102: return byte - 87
-            default: return nil
+                case 48 ... 57: byte - 48
+                case 65 ... 70: byte - 55
+                case 97 ... 102: byte - 87
+                default: nil
             }
         }
         while index < bytes.count {
@@ -100,13 +100,12 @@ enum NativeOrigin {
                 guard let original = decodedLabel(label), isMappedLabel(original) else { throw failure }
                 shown.append(original)
             } else {
-                guard !isEncoded(scalars), isMappedLabel(scalars), let encoded = punycode(scalars.map { $0.value }) else { throw failure }
+                guard !isEncoded(scalars), isMappedLabel(scalars), let encoded = punycode(scalars.map(\.value)) else { throw failure }
                 labels.append("xn--" + encoded)
                 shown.append(scalars)
             }
         }
-        guard !inspectsLabels || followsBidiRule(shown) else { throw failure }
-        guard labels.count >= 2 else { throw failure }
+        guard !inspectsLabels || followsBidiRule(shown), labels.count >= 2 else { throw failure }
         for label in labels {
             let bytes = Array(label.utf8)
             guard !bytes.isEmpty,
@@ -123,22 +122,22 @@ enum NativeOrigin {
     /// Refuses a label that a browser would reject or map differently, so a stored origin always matches its page.
     private static func isMappedLabel(_ label: [Unicode.Scalar]) -> Bool {
         switch label.first?.properties.generalCategory {
-        case nil, .nonspacingMark, .spacingMark, .enclosingMark: return false // a label never starts with a combining mark
-        default: break
+            case nil, .nonspacingMark, .spacingMark, .enclosingMark: return false // a label never starts with a combining mark
+            default: break
         }
         return label.indices.allSatisfy { index in
             let scalar = label[index]
             switch scalar.value {
-            case 0xDF, 0x3C2: return true // sharp s and final sigma stay distinct in host names
-            case 0x200C, 0x200D:
-                guard index > 0 else { return false }
-                if label[index - 1].properties.canonicalCombiningClass == .virama { return true }
-                return scalar.value == 0x200C && separatesJoinedLetters(label, at: index)
-            default: break
+                case 0xDF, 0x3C2: return true // sharp s and final sigma stay distinct in host names
+                case 0x200C, 0x200D:
+                    guard index > 0 else { return false }
+                    if label[index - 1].properties.canonicalCombiningClass == .virama { return true }
+                    return scalar.value == 0x200C && separatesJoinedLetters(label, at: index)
+                default: break
             }
             switch scalar.properties.generalCategory {
-            case .control, .format, .privateUse, .surrogate, .unassigned, .lineSeparator, .paragraphSeparator, .spaceSeparator: return false
-            default: return !scalar.properties.changesWhenNFKCCaseFolded
+                case .control, .format, .privateUse, .surrogate, .unassigned, .lineSeparator, .paragraphSeparator, .spaceSeparator: return false
+                default: return !scalar.properties.changesWhenNFKCCaseFolded
             }
         }
     }
@@ -214,9 +213,9 @@ enum NativeOrigin {
                 guard let byte = rest.popFirst() else { return nil }
                 let digit: UInt64
                 switch byte {
-                case 97...122: digit = UInt64(byte) - 97
-                case 48...57: digit = UInt64(byte) - 22
-                default: return nil
+                    case 97 ... 122: digit = UInt64(byte) - 97
+                    case 48 ... 57: digit = UInt64(byte) - 22
+                    default: return nil
                 }
                 position += digit * weight
                 guard position < limit else { return nil }

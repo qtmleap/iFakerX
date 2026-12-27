@@ -167,9 +167,9 @@ struct GuideSafariSetupIllustration: View {
 
     private var statusTint: Color {
         switch status {
-        case .enabled: return .green
-        case .disabled, .failed: return .orange
-        case .checking, .unknown: return .secondary
+            case .enabled: .green
+            case .disabled, .failed: .orange
+            case .checking, .unknown: .secondary
         }
     }
 }

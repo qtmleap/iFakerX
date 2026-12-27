@@ -1,5 +1,5 @@
-import Foundation
 import CoreGraphics
+import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
@@ -47,6 +47,7 @@ for size in [48, 96, 128, 1024] {
     requireCondition(clearPixel == [0, 0, 0, 255], "Transparency was not flattened onto black: \(clearPixel)")
     requireCondition(colorPixel == [34, 85, 170, 255], "Supplied artwork was not preserved: \(colorPixel)")
 }
+
 for size in [48, 96, 128, 1024] {
     let imageURL = output.appendingPathComponent("extension-icon-\(size).png")
     requireCondition(FileManager.default.fileExists(atPath: imageURL.path), "Missing transparent extension icon")
@@ -64,4 +65,5 @@ for size in [48, 96, 128, 1024] {
     requireCondition(clearPixel == [0, 0, 0, 0], "Extension transparency was flattened: \(clearPixel)")
     requireCondition(colorPixel == [34, 85, 170, 255], "Extension artwork changed: \(colorPixel)")
 }
+
 print("All sizes preserve artwork, opaque app icons and transparent extension icons")

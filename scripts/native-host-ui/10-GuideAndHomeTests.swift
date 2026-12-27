@@ -1,5 +1,5 @@
-import XCTest
 import UIKit
+import XCTest
 
 extension NativeHostFlowTests {
     func testGuideReopensFromHomeAndSettings() {
@@ -130,7 +130,7 @@ extension NativeHostFlowTests {
     /// Home is a list, so lower rows may need scrolling on a small screen or with large text.
     @discardableResult
     func revealOnHome(_ element: XCUIElement) -> XCUIElement {
-        for _ in 0..<12 {
+        for _ in 0 ..< 12 {
             if element.exists && element.isHittable { break }
             app.swipeUp()
         }

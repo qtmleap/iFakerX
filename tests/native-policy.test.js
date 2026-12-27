@@ -189,7 +189,7 @@ test('NativePolicy.swift models the optional strict passwordPolicy contract (sta
   const source = readHostGroup('policy');
   assert.match(source, /struct NativePasswordPolicy: Codable, Equatable/);
   assert.match(source, /required: \["length", "digits", "lowercase", "uppercase", "symbols"\]/, 'exact fields, no extras');
-  assert.match(source, /lengthRange = 8\.\.\.128/);
+  assert.match(source, /lengthRange = 8 \.\.\. 128/);
   assert.match(source, /var passwordPolicy: NativePasswordPolicy\?/, 'optional so legacy hashes stay unchanged');
   assert.equal(source.match(/optional: \["passwordPolicy"\]/g).length, 2, 'site override and default behavior');
   assert.match(source, /container\.contains\(NativePolicyKey\("passwordPolicy"\)\)/, 'explicit null fails closed');

@@ -93,8 +93,8 @@ struct HostGuideView: View {
 
     @ViewBuilder private func illustration(_ step: HostGuideStep) -> some View {
         switch step {
-        case .welcome: GuideAutofillIllustration()
-        case .setup: GuideSafariSetupIllustration(status: safari.status) { safari.refresh() }
+            case .welcome: GuideAutofillIllustration()
+            case .setup: GuideSafariSetupIllustration(status: safari.status) { safari.refresh() }
         }
     }
 
@@ -169,8 +169,8 @@ struct HostGuideView: View {
 
     private func perform(_ action: HostGuideAction) {
         switch action {
-        case .openSettings, .viewSteps: safari.openSettings()
-        case .next, .finish, .confirmManually: navigation.advance()
+            case .openSettings, .viewSteps: safari.openSettings()
+            case .next, .finish, .confirmManually: navigation.advance()
         }
     }
 }

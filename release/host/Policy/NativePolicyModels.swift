@@ -1,12 +1,12 @@
 import Foundation
 
-fileprivate let nativeMaxEntries = 100
-fileprivate let nativeTriggers: Set<String> = ["manual", "focus", "load"]
-fileprivate let nativeModes: Set<String> = ["confirm", "auto"]
-fileprivate let nativeNameStyles: Set<String> = ["any", "male", "female", "neutral"]
+private let nativeMaxEntries = 100
+private let nativeTriggers: Set<String> = ["manual", "focus", "load"]
+private let nativeModes: Set<String> = ["confirm", "auto"]
+private let nativeNameStyles: Set<String> = ["any", "male", "female", "neutral"]
 
 struct NativePasswordPolicy: Codable, Equatable {
-    static let lengthRange = 8...128
+    static let lengthRange = 8 ... 128
     static let builtIn = NativePasswordPolicy()
 
     var length: Int
@@ -42,7 +42,7 @@ struct NativePasswordPolicy: Codable, Equatable {
     }
 }
 
-fileprivate func nativeOptionalPasswordPolicy(_ container: KeyedDecodingContainer<NativePolicyKey>) throws -> NativePasswordPolicy? {
+private func nativeOptionalPasswordPolicy(_ container: KeyedDecodingContainer<NativePolicyKey>) throws -> NativePasswordPolicy? {
     container.contains(NativePolicyKey("passwordPolicy"))
         ? try container.decode(NativePasswordPolicy.self, forKey: NativePolicyKey("passwordPolicy")) : nil
 }
@@ -58,7 +58,8 @@ struct NativeSiteOverride: Codable, Equatable {
     var passwordPolicy: NativePasswordPolicy?
 
     init(origin: String, trigger: String = "load", mode: String = "confirm", autoApproved: Bool = false,
-         fillPassword: Bool = false, fillTel: Bool = false, nameStyle: String = "any", passwordPolicy: NativePasswordPolicy? = nil) {
+         fillPassword: Bool = false, fillTel: Bool = false, nameStyle: String = "any", passwordPolicy: NativePasswordPolicy? = nil)
+    {
         self.origin = origin
         self.trigger = trigger
         self.mode = mode
@@ -87,9 +88,9 @@ struct NativeSiteOverride: Codable, Equatable {
         guard nativeTriggers.contains(trigger), nativeModes.contains(mode), nativeNameStyles.contains(nameStyle) else { throw failure }
         let effectiveMode = trigger == "manual" ? "confirm" : mode
         if effectiveMode == "auto" && !autoApproved { throw failure }
-        return NativeSiteOverride(origin: try NativeOrigin.normalize(origin), trigger: trigger, mode: effectiveMode,
-                                  autoApproved: effectiveMode == "auto", fillPassword: fillPassword, fillTel: fillTel, nameStyle: nameStyle,
-                                  passwordPolicy: try passwordPolicy?.validated())
+        return try NativeSiteOverride(origin: NativeOrigin.normalize(origin), trigger: trigger, mode: effectiveMode,
+                                      autoApproved: effectiveMode == "auto", fillPassword: fillPassword, fillTel: fillTel, nameStyle: nameStyle,
+                                      passwordPolicy: passwordPolicy?.validated())
     }
 }
 
@@ -105,7 +106,8 @@ struct NativeBehavior: Codable, Equatable {
     static let builtIn = NativeBehavior()
 
     init(trigger: String = "load", mode: String = "confirm", autoApproved: Bool = false,
-         fillPassword: Bool = false, fillTel: Bool = false, nameStyle: String = "any", passwordPolicy: NativePasswordPolicy? = nil) {
+         fillPassword: Bool = false, fillTel: Bool = false, nameStyle: String = "any", passwordPolicy: NativePasswordPolicy? = nil)
+    {
         self.trigger = trigger
         self.mode = mode
         self.autoApproved = autoApproved
@@ -131,9 +133,9 @@ struct NativeBehavior: Codable, Equatable {
         let failure = NativePolicyError("native-invalid-settings")
         guard trigger == "load" || trigger == "focus", nativeModes.contains(mode), nativeNameStyles.contains(nameStyle) else { throw failure }
         if mode == "auto" && !autoApproved { throw failure }
-        return NativeBehavior(trigger: trigger, mode: mode, autoApproved: mode == "auto",
-                              fillPassword: fillPassword, fillTel: fillTel, nameStyle: nameStyle,
-                              passwordPolicy: try passwordPolicy?.validated())
+        return try NativeBehavior(trigger: trigger, mode: mode, autoApproved: mode == "auto",
+                                  fillPassword: fillPassword, fillTel: fillTel, nameStyle: nameStyle,
+                                  passwordPolicy: passwordPolicy?.validated())
     }
 
     func unarmed() -> NativeBehavior {
@@ -152,7 +154,8 @@ struct NativePolicy: Codable, Equatable {
     static let defaults = NativePolicy()
 
     init(version: Int = 3, scopeConfirmed: Bool = true, excludedOrigins: [String] = [], siteOverrides: [NativeSiteOverride] = [],
-         defaultBehavior: NativeBehavior? = nil) {
+         defaultBehavior: NativeBehavior? = nil)
+    {
         self.version = version
         self.scopeConfirmed = scopeConfirmed
         self.excludedOrigins = excludedOrigins
@@ -182,7 +185,7 @@ struct NativePolicy: Codable, Equatable {
         let origins = try excludedOrigins.map { try NativeOrigin.normalize($0) }
         guard Set(origins).count == origins.count else { throw failure }
         let overrides = try siteOverrides.map { try $0.validated() }
-        guard Set(overrides.map { $0.origin }).count == overrides.count else { throw failure }
+        guard Set(overrides.map(\.origin)).count == overrides.count else { throw failure }
         let behavior = try defaultBehavior.map { try $0.validated() }
         return NativePolicy(version: 3, scopeConfirmed: scopeConfirmed, excludedOrigins: origins, siteOverrides: overrides,
                             defaultBehavior: behavior)

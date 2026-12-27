@@ -1,6 +1,6 @@
-import Foundation
-import CryptoKit
 import CoreFoundation
+import CryptoKit
+import Foundation
 #if canImport(Darwin)
 import Darwin
 #endif
@@ -43,6 +43,7 @@ struct HmeOperation: Equatable {
         if let digest { value["digest"] = digest }
         return value
     }
+
     var response: [String: Any] { dictionary.filter { $0.key != "profile" } }
 }
 
@@ -55,8 +56,8 @@ struct HmeSystemIO: HmeFileIO {
     /// Addresses and the journal are sealed while the device is locked. Only the switches and site rules stay readable after the first unlock.
     static func protection(for filename: String) -> FileProtectionType {
         switch filename {
-        case "hme-settings.v1.json", "hme-site-rules.v1.json": return FileProtectionType.completeUntilFirstUserAuthentication
-        default: return FileProtectionType.complete
+            case "hme-settings.v1.json", "hme-site-rules.v1.json": FileProtectionType.completeUntilFirstUserAuthentication
+            default: FileProtectionType.complete
         }
     }
 
@@ -116,14 +117,16 @@ func hmeIsProfile(_ value: String) -> Bool { value == "default" || hmeIsUUID(val
 func hmeNormalizeAddress(_ value: String) -> String? {
     let text = value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     let parts = text.split(separator: "@", omittingEmptySubsequences: false)
-    guard parts.count == 2, parts[1] == "icloud.com", (1...64).contains(parts[0].utf8.count),
+    guard parts.count == 2, parts[1] == "icloud.com", (1 ... 64).contains(parts[0].utf8.count),
           !parts[0].hasPrefix("."), !parts[0].hasSuffix("."), !parts[0].contains(".."),
-          parts[0].utf8.allSatisfy({ (97...122).contains($0) || (48...57).contains($0) || [46, 95, 45, 43].contains($0) }) else { return nil }
+          parts[0].utf8.allSatisfy({ (97 ... 122).contains($0) || (48 ... 57).contains($0) || [46, 95, 45, 43].contains($0) }) else { return nil }
     return text
 }
+
 func hmeIsHash(_ value: String) -> Bool {
-    value.utf8.count == 64 && value.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
+    value.utf8.count == 64 && value.utf8.allSatisfy { (48 ... 57).contains($0) || (97 ... 102).contains($0) }
 }
+
 func hmeSHA256(_ value: String) -> String { SHA256.hash(data: Data(value.utf8)).map { String(format: "%02x", $0) }.joined() }
 func hmeIsOne(_ value: Any?) -> Bool {
     guard let number = value as? NSNumber else { return false }
@@ -144,7 +147,7 @@ final class NativeHmeStore {
         return NativeHmeStore(directory: directory)
     }
 
-    // Shared with the NativeHmeStore extension in HmeSiteRules.swift. Lock order is always catalog, settings, site-rules.
+    /// Shared with the NativeHmeStore extension in HmeSiteRules.swift. Lock order is always catalog, settings, site-rules.
     func locked<T>(_ name: String, _ action: (URL) throws -> T) throws -> T {
         let unavailable = HmeError(["settings", "catalog", "site-rules"].contains(name) ? name + "-unavailable" : "journal-unavailable")
         guard let directory else { throw unavailable }
@@ -249,7 +252,7 @@ final class NativeHmeStore {
 
     private func mutateCatalog(_ change: (HmeCatalog) throws -> HmeCatalog) throws -> HmeCatalog {
         try locked("catalog") { directory in
-            let next = try change(try catalog(directory))
+            let next = try change(catalog(directory))
             try saveCatalog(next, directory)
             return next
         }
@@ -296,7 +299,7 @@ final class NativeHmeStore {
               let entries = value["operations"] as? [[String: Any]], entries.count <= 100 else { throw HmeError("journal-unavailable") }
         var ids = Set<String>(), scopes = Set<String>()
         return try entries.map { entry in
-            let required: Set<String> = ["id", "origin", "profile", "label", "salt", "phase"]
+            let required: Set = ["id", "origin", "profile", "label", "salt", "phase"]
             guard Set(entry.keys).isSuperset(of: required), Set(entry.keys).isSubset(of: required.union(["digest"])),
                   let id = entry["id"] as? String, hmeIsUUID(id), id == id.lowercased(),
                   let origin = entry["origin"] as? String, (try? NativeOrigin.normalize(origin)) == origin,
@@ -370,7 +373,7 @@ final class NativeHmeStore {
     func markUncertain(operationId: String, stage: String, sourceProfile: String) throws -> HmeOperation {
         try update(operationId, sourceProfile) { value in
             guard (stage == "generate" && ["generate-dispatched", "generated"].contains(value.phase)) ||
-                  (stage == "reserve" && value.phase == "reserve-dispatched") else { throw HmeError("invalid-transition") }
+                (stage == "reserve" && value.phase == "reserve-dispatched") else { throw HmeError("invalid-transition") }
             value.phase = "needs-manual-review"
         }
     }

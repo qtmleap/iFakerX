@@ -41,10 +41,12 @@ final class HmeSettingsModel: ObservableObject {
         guard let catalogErrorCode else { return nil }
         return ["invalid-address": "hme-invalid-address", "catalog-full": "hme-alias-limit", "settings-changed": "hme-catalog-changed"][catalogErrorCode] ?? "hme-catalog-error"
     }
+
     var setupRevision: HmeSetupRevision? {
         guard canAddAddress, let catalogRevision, let revision else { return nil }
         return HmeSetupRevision(catalog: catalogRevision, preferences: revision)
     }
+
     private var revision: String?
     private var catalogRevision: String?
     private var siteRulesRevision: String?
@@ -149,7 +151,7 @@ final class HmeSettingsModel: ObservableObject {
         guard supported, let siteRulesRevision else { return false }
         siteRulesInputErrorCode = nil
         do {
-            adopt(try action(siteRulesRevision))
+            try adopt(action(siteRulesRevision))
             return true
         } catch {
             let code = (error as? HmeError)?.code ?? "site-rules-unavailable"
@@ -164,7 +166,7 @@ final class HmeSettingsModel: ObservableObject {
     }
 
     private func reloadSiteRules() {
-        do { adopt(try store.readSiteRules()) } catch {
+        do { try adopt(store.readSiteRules()) } catch {
             clearSiteRules()
             siteRulesErrorCode = "site-rules-unavailable"
         }

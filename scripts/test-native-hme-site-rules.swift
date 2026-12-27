@@ -4,6 +4,7 @@ func require(_ condition: @autoclosure () throws -> Bool, _ message: String) {
     do { if try condition() { return } } catch {}
     FileHandle.standardError.write(Data((message + "\n").utf8)); exit(1)
 }
+
 func rejects(_ expected: String, _ message: String, _ body: () throws -> Void) {
     do { try body() } catch let error as HmeError {
         return require(error.code == expected, message + ": wrong error " + error.code)
@@ -11,7 +12,7 @@ func rejects(_ expected: String, _ message: String, _ body: () throws -> Void) {
     require(false, message + ": expected " + expected)
 }
 
-// The Node harness owns this directory, so fixtures are removed even after exit(1), a crash or a timeout.
+/// The Node harness owns this directory, so fixtures are removed even after exit(1), a crash or a timeout.
 let fixtureBase = ProcessInfo.processInfo.environment["IFAKERX_TEST_FIXTURE_ROOT"]
     .map { URL(fileURLWithPath: $0, isDirectory: true) } ?? FileManager.default.temporaryDirectory
 let root = fixtureBase.appendingPathComponent(UUID().uuidString)
@@ -21,6 +22,7 @@ func makeStore(_ name: String, io: HmeFileIO = HmeSystemIO()) throws -> (URL, Na
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     return (directory, NativeHmeStore(directory: directory, io: io))
 }
+
 func stale() -> String { UUID().uuidString.lowercased() }
 struct FailedWriteIO: HmeFileIO {
     func read(_ url: URL) throws -> Data? { try HmeSystemIO().read(url) }
@@ -69,12 +71,12 @@ func exerciseAliases() throws {
 func exerciseAliasLimit() throws {
     let (_, store) = try makeStore("limit")
     var catalog = try store.readCatalog()
-    for index in 0..<NativeHmeStore.maxManagedAliases { catalog = try store.appendAndSelect("user\(index)@icloud.com", expectedRevision: catalog.revision) }
+    for index in 0 ..< NativeHmeStore.maxManagedAliases { catalog = try store.appendAndSelect("user\(index)@icloud.com", expectedRevision: catalog.revision) }
     rejects("catalog-full", "Seventeenth address") { _ = try store.appendAndSelect("extra@icloud.com", expectedRevision: catalog.revision) }
     require(try store.readCatalog() == catalog && catalog.entries.count == 16, "A full catalog is unchanged")
     require(try store.appendAndSelect("user3@icloud.com", expectedRevision: catalog.revision).selectedAddress == "user3@icloud.com", "Saved addresses stay selectable at the limit")
     // Earlier versions could store up to 50.
-    for index in 16..<50 { catalog = try store.addAndSelect("user\(index)@icloud.com") }
+    for index in 16 ..< 50 { catalog = try store.addAndSelect("user\(index)@icloud.com") }
     rejects("catalog-full", "Legacy catalog over the limit") { _ = try store.appendAndSelect("extra@icloud.com", expectedRevision: catalog.revision) }
     let selected = try store.select(catalog.entries[40].id, expectedRevision: catalog.revision)
     require(try store.remove(catalog.entries[0].id, expectedRevision: selected.revision).entries.count == 49, "A legacy catalog can still be reduced")
@@ -102,7 +104,7 @@ func exerciseRules() throws {
     require(try store.readSiteRules() == two, "Refused rule changes keep the document")
     var rules = try store.removeExcludedOrigin("https://shop.example.org", expectedRevision: two.revision)
     require(rules.excludedOrigins == ["https://bank.example.org:8443"], "Remove deletes one origin")
-    for index in 1..<NativeHmeStore.maxExcludedOrigins { rules = try store.addExcludedOrigin("https://site\(index).example.org", expectedRevision: rules.revision) }
+    for index in 1 ..< NativeHmeStore.maxExcludedOrigins { rules = try store.addExcludedOrigin("https://site\(index).example.org", expectedRevision: rules.revision) }
     rejects("site-limit", "Origin 101") { _ = try store.addExcludedOrigin("https://overflow.example.org", expectedRevision: rules.revision) }
     require(try store.readSiteRules() == rules && rules.excludedOrigins.count == 100, "A full list is unchanged")
 }
@@ -117,11 +119,11 @@ func exerciseDamagedRules() throws {
     func document(_ origins: String, schema: String = "1", revision text: String? = nil, extra: String = "") -> String {
         "{\"schemaVersion\":\(schema),\"revision\":\"\(text ?? revision)\",\"excludedOrigins\":\(origins)\(extra)}"
     }
-    let many = "[" + (100..<201).map { "\"https://s\($0).example.org\"" }.joined(separator: ",") + "]"
+    let many = "[" + (100 ..< 201).map { "\"https://s\($0).example.org\"" }.joined(separator: ",") + "]"
     let damaged = ["", "{", "[]", document("[]", schema: "2"), document("[]", schema: "true"), document("[]", revision: "bad"), document("[]", revision: revision.uppercased()),
-        document("[]", extra: ",\"extra\":1"), document("null"), document("[1]"), document("{}"), document(many), document("[\"http://a.example.org\"]"),
-        document("[\"https://A.example.org\"]"), document("[\"https://a.example.org/\"]"), document("[\"https://a.example.org:443\"]"),
-        document("[\"https://a.example.org\",\"https://a.example.org\"]"), document("[\"https://b.example.org\",\"https://a.example.org\"]")]
+                   document("[]", extra: ",\"extra\":1"), document("null"), document("[1]"), document("{}"), document(many), document("[\"http://a.example.org\"]"),
+                   document("[\"https://A.example.org\"]"), document("[\"https://a.example.org/\"]"), document("[\"https://a.example.org:443\"]"),
+                   document("[\"https://a.example.org\",\"https://a.example.org\"]"), document("[\"https://b.example.org\",\"https://a.example.org\"]")]
     for text in damaged {
         try Data(text.utf8).write(to: file)
         rejects("site-rules-unavailable", "Read " + text) { _ = try store.readSiteRules() }
@@ -165,7 +167,7 @@ func exerciseModel() throws {
     require(try store.readCatalog() == external && model.entries == external.entries, "A stale removal deletes nothing and refreshes the list")
     model.remove(model.entries[1].id)
     require(model.entries.map(\.address) == ["a@icloud.com", "c@icloud.com"] && model.catalogErrorCode == nil, "The refreshed list can be edited")
-    for index in 2..<16 { require(model.canAddMoreAddresses && model.addAndSelect("user\(index)@icloud.com"), "Adding below the limit") }
+    for index in 2 ..< 16 { require(model.canAddMoreAddresses && model.addAndSelect("user\(index)@icloud.com"), "Adding below the limit") }
     require(model.canAddAddress && model.isFull && !model.canAddMoreAddresses, "The limit only blocks adding")
     require(!model.addAndSelect("extra@icloud.com") && model.catalogMessageKey == "hme-alias-limit" && model.entries.count == 16, "The limit is reported")
 

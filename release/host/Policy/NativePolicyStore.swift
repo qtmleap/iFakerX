@@ -17,7 +17,8 @@ final class NativePolicyStore {
     static func appGroup() -> NativePolicyStore {
         let identifier = "__APP_GROUP_IDENTIFIER__"
         guard identifier.hasPrefix("group."),
-              let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: identifier) else {
+              let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: identifier)
+        else {
             return NativePolicyStore(directory: nil)
         }
         return NativePolicyStore(directory: container)
@@ -30,7 +31,7 @@ final class NativePolicyStore {
     }
 
     private func url(_ name: String) throws -> URL {
-        guard let directory = directory else { throw NativePolicyError("native-unavailable") }
+        guard let directory else { throw NativePolicyError("native-unavailable") }
         return directory.appendingPathComponent(name)
     }
 
@@ -64,7 +65,7 @@ final class NativePolicyStore {
         return value
     }
 
-    private func writeDocument<T: Encodable>(_ value: T, name: String) throws {
+    private func writeDocument(_ value: some Encodable, name: String) throws {
         let target = try url(name)
         let data = try nativeEncode(value)
         guard data.count <= nativeMaxDocumentBytes else { throw NativePolicyError("native-invalid-settings") }
@@ -85,14 +86,14 @@ final class NativePolicyStore {
 
     private func checkRevision(_ state: ActiveState, expected: String?) throws -> NativePolicySnapshot? {
         switch state {
-        case .absent:
-            guard expected == nil else { throw NativePolicyError("stale-settings") }
-            return nil
-        case .valid(let snapshot):
-            guard let expected = expected, expected == snapshot.revision else { throw NativePolicyError("stale-settings") }
-            return snapshot
-        case .invalid:
-            throw NativePolicyError("stale-settings")
+            case .absent:
+                guard expected == nil else { throw NativePolicyError("stale-settings") }
+                return nil
+            case let .valid(snapshot):
+                guard let expected, expected == snapshot.revision else { throw NativePolicyError("stale-settings") }
+                return snapshot
+            case .invalid:
+                throw NativePolicyError("stale-settings")
         }
     }
 
@@ -104,9 +105,9 @@ final class NativePolicyStore {
     func readSnapshot() throws -> NativePolicySnapshot {
         try locked(exclusive: false) {
             switch try loadActive() {
-            case .absent: throw NativePolicyError("native-settings-absent")
-            case .invalid: throw NativePolicyError("native-invalid-settings")
-            case .valid(let snapshot): return snapshot
+                case .absent: throw NativePolicyError("native-settings-absent")
+                case .invalid: throw NativePolicyError("native-invalid-settings")
+                case let .valid(snapshot): snapshot
             }
         }
     }
@@ -115,13 +116,13 @@ final class NativePolicyStore {
         try locked(exclusive: false) {
             let state = try loadActive()
             switch state {
-            case .absent: throw NativePolicyError("native-settings-absent")
-            case .invalid: throw NativePolicyError("native-invalid-settings")
-            case .valid(let snapshot):
-                if !snapshot.policy.scopeConfirmed, try unadoptedPending(state) != nil {
-                    throw NativePolicyError("migration-pending")
-                }
-                return snapshot
+                case .absent: throw NativePolicyError("native-settings-absent")
+                case .invalid: throw NativePolicyError("native-invalid-settings")
+                case let .valid(snapshot):
+                    if !snapshot.policy.scopeConfirmed, try unadoptedPending(state) != nil {
+                        throw NativePolicyError("migration-pending")
+                    }
+                    return snapshot
             }
         }
     }
@@ -130,8 +131,8 @@ final class NativePolicyStore {
         var validated = try policy.validated().unconfirmedSanitized()
         validated.scopeConfirmed = true
         return try locked(exclusive: true) {
-            let current = try checkRevision(try loadActive(), expected: expectedRevision)
-            if let current = current, !current.policy.scopeConfirmed { throw NativePolicyError("stale-settings") }
+            let current = try checkRevision(loadActive(), expected: expectedRevision)
+            if let current, !current.policy.scopeConfirmed { throw NativePolicyError("stale-settings") }
             let snapshot = NativePolicySnapshot(revision: UUID().uuidString, policy: validated,
                                                 migrationReceipt: current?.migrationReceipt ?? NativeMigrationReceipt.fresh)
             try markInitialized()
@@ -155,41 +156,42 @@ final class NativePolicyStore {
         try locked(exclusive: true) {
             let state = try loadActive()
             switch state {
-            case .invalid:
-                throw NativePolicyError("native-invalid-settings")
-            case .valid(let snapshot):
-                if snapshot.policy.scopeConfirmed {
+                case .invalid:
+                    throw NativePolicyError("native-invalid-settings")
+                case let .valid(snapshot):
+                    if snapshot.policy.scopeConfirmed {
+                        try markInitialized()
+                        return snapshot
+                    }
+                    if try unadoptedPending(state) != nil { throw NativePolicyError("migration-pending") }
+                    let upgraded = try NativePolicySnapshot(revision: UUID().uuidString, policy: snapshot.policy.importSanitized(),
+                                                            migrationReceipt: snapshot.migrationReceipt ?? NativeMigrationReceipt.fresh)
                     try markInitialized()
-                    return snapshot
-                }
-                if try unadoptedPending(state) != nil { throw NativePolicyError("migration-pending") }
-                let upgraded = NativePolicySnapshot(revision: UUID().uuidString, policy: try snapshot.policy.importSanitized(),
-                                                    migrationReceipt: snapshot.migrationReceipt ?? NativeMigrationReceipt.fresh)
-                try markInitialized()
-                try writeDocument(upgraded, name: "settings.v1.json")
-                return upgraded
-            case .absent:
-                if try unadoptedPending(state) != nil { throw NativePolicyError("migration-pending") }
-                if try isInitialized() { throw NativePolicyError("native-settings-absent") }
-                try markInitialized()
-                let fresh = NativePolicySnapshot(revision: UUID().uuidString, policy: .defaults, migrationReceipt: .fresh)
-                try writeDocument(fresh, name: "settings.v1.json")
-                return fresh
+                    try writeDocument(upgraded, name: "settings.v1.json")
+                    return upgraded
+                case .absent:
+                    if try unadoptedPending(state) != nil { throw NativePolicyError("migration-pending") }
+                    if try isInitialized() { throw NativePolicyError("native-settings-absent") }
+                    try markInitialized()
+                    let fresh = NativePolicySnapshot(revision: UUID().uuidString, policy: .defaults, migrationReceipt: .fresh)
+                    try writeDocument(fresh, name: "settings.v1.json")
+                    return fresh
             }
         }
     }
 
     private func unadoptedPending(_ state: ActiveState) throws -> NativeMigrationCandidate? {
         guard let candidate = try loadPending() else { return nil }
-        if case .valid(let snapshot) = state,
-           let receipt = snapshot.migrationReceipt, receipt.kind == "imported", receipt.candidateId == candidate.candidateId {
+        if case let .valid(snapshot) = state,
+           let receipt = snapshot.migrationReceipt, receipt.kind == "imported", receipt.candidateId == candidate.candidateId
+        {
             return nil
         }
         return candidate
     }
 
     func readPending() throws -> NativeMigrationCandidate? {
-        try locked(exclusive: false) { try unadoptedPending(try loadActive()) }
+        try locked(exclusive: false) { try unadoptedPending(loadActive()) }
     }
 
     func stageImport(_ policy: NativePolicy, sourceProfile: String) throws -> NativeMigrationCandidate {
@@ -197,18 +199,18 @@ final class NativePolicyStore {
         let validated = try policy.validated()
         return try locked(exclusive: true) {
             switch try loadActive() {
-            case .invalid: throw NativePolicyError("native-invalid-settings")
-            case .valid(let snapshot):
-                if snapshot.policy.scopeConfirmed || snapshot.migrationReceipt != nil { throw NativePolicyError("native-already-active") }
-            case .absent: break
+                case .invalid: throw NativePolicyError("native-invalid-settings")
+                case let .valid(snapshot):
+                    if snapshot.policy.scopeConfirmed || snapshot.migrationReceipt != nil { throw NativePolicyError("native-already-active") }
+                case .absent: break
             }
             if let existing = try loadPending() {
                 guard existing.sourceProfile == sourceProfile, existing.policy == validated else { throw NativePolicyError("migration-pending") }
                 return existing
             }
-            let candidate = NativeMigrationCandidate(candidateId: UUID().uuidString, sourceProfile: sourceProfile,
-                                                     hash: try NativeMigrationCandidate.digest(sourceProfile: sourceProfile, policy: validated),
-                                                     policy: validated)
+            let candidate = try NativeMigrationCandidate(candidateId: UUID().uuidString, sourceProfile: sourceProfile,
+                                                         hash: NativeMigrationCandidate.digest(sourceProfile: sourceProfile, policy: validated),
+                                                         policy: validated)
             try writeDocument(candidate, name: "pending-migration.json")
             return candidate
         }
@@ -220,13 +222,13 @@ final class NativePolicyStore {
             guard candidate.candidateId == candidateId, candidate.hash == hash, candidate.sourceProfile == sourceProfile else {
                 throw NativePolicyError("migration-stale")
             }
-            let current = try checkRevision(try loadActive(), expected: expectedRevision)
-            if let current = current, current.policy.scopeConfirmed || current.migrationReceipt != nil {
+            let current = try checkRevision(loadActive(), expected: expectedRevision)
+            if let current, current.policy.scopeConfirmed || current.migrationReceipt != nil {
                 throw NativePolicyError("native-already-active")
             }
             let receipt = NativeMigrationReceipt(kind: "imported", candidateId: candidate.candidateId,
                                                  sourceProfile: candidate.sourceProfile, hash: candidate.hash)
-            let snapshot = NativePolicySnapshot(revision: UUID().uuidString, policy: try candidate.policy.importSanitized(), migrationReceipt: receipt)
+            let snapshot = try NativePolicySnapshot(revision: UUID().uuidString, policy: candidate.policy.importSanitized(), migrationReceipt: receipt)
             try markInitialized()
             try writeDocument(snapshot, name: "settings.v1.json")
             _ = try? removePending()

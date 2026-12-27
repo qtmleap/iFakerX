@@ -3,31 +3,30 @@ import Foundation
 struct NativePolicyBridge {
     let store: NativePolicyStore
 
-    init(store: NativePolicyStore) { self.store = store }
-
     func response(to request: [String: Any], sourceProfile: String?) -> [String: Any] {
         guard let identifiers = Self.identifiers(request) else { return ["error": "native-invalid-request"] }
         let keys = Set(request.keys)
         guard let operation = request["operation"] as? String else { return Self.failure(identifiers, "native-invalid-request") }
         do {
             switch operation {
-            case "get-settings":
-                guard keys == ["protocol", "requestId", "operation"] else { throw NativePolicyError("native-invalid-request") }
-                let snapshot = try store.readRuntimeSnapshot()
-                let object = try JSONSerialization.jsonObject(with: nativeEncode(snapshot))
-                return identifiers.merging(["snapshot": object]) { $1 }
-            case "stage-import":
-                guard keys == ["protocol", "requestId", "operation", "policy"], let raw = request["policy"],
-                      JSONSerialization.isValidJSONObject(raw),
-                      let data = try? JSONSerialization.data(withJSONObject: raw),
-                      let policy = try? JSONDecoder().decode(NativePolicy.self, from: data) else {
-                    throw NativePolicyError("native-invalid-request")
-                }
-                guard let profile = sourceProfile else { throw NativePolicyError("native-profile-unavailable") }
-                let candidate = try store.stageImport(policy, sourceProfile: profile)
-                return identifiers.merging(["candidateId": candidate.candidateId, "candidateHash": candidate.hash]) { $1 }
-            default:
-                throw NativePolicyError("native-unsupported")
+                case "get-settings":
+                    guard keys == ["protocol", "requestId", "operation"] else { throw NativePolicyError("native-invalid-request") }
+                    let snapshot = try store.readRuntimeSnapshot()
+                    let object = try JSONSerialization.jsonObject(with: nativeEncode(snapshot))
+                    return identifiers.merging(["snapshot": object]) { $1 }
+                case "stage-import":
+                    guard keys == ["protocol", "requestId", "operation", "policy"], let raw = request["policy"],
+                          JSONSerialization.isValidJSONObject(raw),
+                          let data = try? JSONSerialization.data(withJSONObject: raw),
+                          let policy = try? JSONDecoder().decode(NativePolicy.self, from: data)
+                    else {
+                        throw NativePolicyError("native-invalid-request")
+                    }
+                    guard let profile = sourceProfile else { throw NativePolicyError("native-profile-unavailable") }
+                    let candidate = try store.stageImport(policy, sourceProfile: profile)
+                    return identifiers.merging(["candidateId": candidate.candidateId, "candidateHash": candidate.hash]) { $1 }
+                default:
+                    throw NativePolicyError("native-unsupported")
             }
         } catch let error as NativePolicyError {
             return Self.failure(identifiers, error.code)
@@ -48,9 +47,9 @@ struct NativePolicyBridge {
 
     private static func isBoolean(_ number: NSNumber) -> Bool {
         #if canImport(Darwin)
-        return CFGetTypeID(number) == CFBooleanGetTypeID()
+        CFGetTypeID(number) == CFBooleanGetTypeID()
         #else
-        return number.objCType.pointee == 0x63
+        number.objCType.pointee == 0x63
         #endif
     }
 }

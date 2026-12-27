@@ -12,6 +12,7 @@ struct SlowReadIO: HmeFileIO {
         usleep(20000)
         return data
     }
+
     func write(_ data: Data, to url: URL) throws { try HmeSystemIO().write(data, to: url) }
 }
 
@@ -31,19 +32,19 @@ if CommandLine.arguments.count == 8 && CommandLine.arguments[1] == "--child" {
     while true {
         do {
             switch args[0] {
-            case "replace":
-                let catalog = try store.replaceSelectedAddress(args[5], expectedRevision: args[4])
-                result = "ok \(catalog.revision) \(catalog.selectedAddress ?? "-")"
-            case "append":
-                let catalog = try store.appendAndSelect(args[5], expectedRevision: args[4])
-                result = "ok \(catalog.revision) \(catalog.selectedAddress ?? "-")"
-            case "exclude":
-                let rules = try store.addExcludedOrigin(args[5], expectedRevision: args[4])
-                result = "ok \(rules.revision) \(rules.excludedOrigins.joined(separator: ","))"
-            case "enable":
-                let preferences = try store.setEnabled(args[5] == "true", expectedRevision: args[4])
-                result = "ok \(preferences.revision) \(preferences.enabled)"
-            default: break
+                case "replace":
+                    let catalog = try store.replaceSelectedAddress(args[5], expectedRevision: args[4])
+                    result = "ok \(catalog.revision) \(catalog.selectedAddress ?? "-")"
+                case "append":
+                    let catalog = try store.appendAndSelect(args[5], expectedRevision: args[4])
+                    result = "ok \(catalog.revision) \(catalog.selectedAddress ?? "-")"
+                case "exclude":
+                    let rules = try store.addExcludedOrigin(args[5], expectedRevision: args[4])
+                    result = "ok \(rules.revision) \(rules.excludedOrigins.joined(separator: ","))"
+                case "enable":
+                    let preferences = try store.setEnabled(args[5] == "true", expectedRevision: args[4])
+                    result = "ok \(preferences.revision) \(preferences.enabled)"
+                default: break
             }
         } catch let error as HmeError {
             result = error.code
@@ -58,7 +59,7 @@ if CommandLine.arguments.count == 8 && CommandLine.arguments[1] == "--child" {
 }
 
 let manager = FileManager.default
-// The Node harness owns this directory, so fixtures are removed even after exit(1), a crash or a timeout.
+/// The Node harness owns this directory, so fixtures are removed even after exit(1), a crash or a timeout.
 let fixtureBase = ProcessInfo.processInfo.environment["IFAKERX_TEST_FIXTURE_ROOT"]
     .map { URL(fileURLWithPath: $0, isDirectory: true) } ?? manager.temporaryDirectory
 let root = fixtureBase.appendingPathComponent("ifakerx-hme-cas-race-" + UUID().uuidString)
@@ -109,6 +110,7 @@ func winner(of results: [String], _ operation: String) -> (index: Int, revision:
 func document(_ directory: URL, _ name: String) throws -> [String: Any]? {
     try JSONSerialization.jsonObject(with: Data(contentsOf: directory.appendingPathComponent(name))) as? [String: Any]
 }
+
 func requireClean(_ directory: URL, _ expected: [String]) throws {
     let names = try manager.contentsOfDirectory(atPath: directory.path).sorted()
     require(!names.contains { $0.hasPrefix(".hme-") || $0.hasPrefix(".tmp-") }, "Temporary files remain: \(names)")
@@ -121,11 +123,11 @@ let storeFiles = ["hme-catalog.lock", "hme-catalog.v1.json", "hme-settings.lock"
 do {
     let directory = try makeDirectory("replace")
     let store = NativeHmeStore(directory: directory)
-    _ = try store.setEnabled(true, expectedRevision: try store.readPreferences().revision)
+    _ = try store.setEnabled(true, expectedRevision: store.readPreferences().revision)
     let seeded = try store.addAndSelect("seed@icloud.com")
     let preferences = try store.readPreferences()
-    let addresses = (1...racers).map { "racer-\($0)@icloud.com" }
-    let won = winner(of: try race("replace", in: directory, revision: seeded.revision, values: addresses), "replace")
+    let addresses = (1 ... racers).map { "racer-\($0)@icloud.com" }
+    let won = try winner(of: race("replace", in: directory, revision: seeded.revision, values: addresses), "replace")
     require(won.value == addresses[won.index], "The winner must have stored its own address")
     let catalog = try store.readCatalog()
     require(catalog.revision == won.revision && catalog.revision != seeded.revision, "Catalog must hold the winner's revision")
@@ -140,10 +142,10 @@ do {
 do {
     let directory = try makeDirectory("enable")
     let store = NativeHmeStore(directory: directory)
-    let seeded = try store.setEnabled(true, expectedRevision: try store.readPreferences().revision)
+    let seeded = try store.setEnabled(true, expectedRevision: store.readPreferences().revision)
     let catalog = try store.addAndSelect("seed@icloud.com")
-    let values = (0..<racers).map { $0 % 2 == 0 ? "false" : "true" }
-    let won = winner(of: try race("enable", in: directory, revision: seeded.revision, values: values), "enable")
+    let values = (0 ..< racers).map { $0 % 2 == 0 ? "false" : "true" }
+    let won = try winner(of: race("enable", in: directory, revision: seeded.revision, values: values), "enable")
     require(won.value == values[won.index], "The winner must have stored its own value")
     let preferences = try store.readPreferences()
     require(preferences.revision == won.revision && preferences.revision != seeded.revision, "Preferences must hold the winner's revision")
@@ -158,8 +160,8 @@ do {
     let store = NativeHmeStore(directory: directory)
     _ = try store.readPreferences()
     let seeded = try store.addAndSelect("seed@icloud.com")
-    let addresses = (1...racers).map { "racer-\($0)@icloud.com" }
-    let won = winner(of: try race("append", in: directory, revision: seeded.revision, values: addresses), "append")
+    let addresses = (1 ... racers).map { "racer-\($0)@icloud.com" }
+    let won = try winner(of: race("append", in: directory, revision: seeded.revision, values: addresses), "append")
     let catalog = try store.readCatalog()
     require(catalog.revision == won.revision && catalog.entries.map(\.address) == ["seed@icloud.com", addresses[won.index]], "Only the winner is appended beside the seed")
     require(catalog.selectedAddress == addresses[won.index], "The winner is selected")
@@ -170,8 +172,8 @@ do {
     let directory = try makeDirectory("exclude")
     let store = NativeHmeStore(directory: directory)
     let seeded = try store.readSiteRules()
-    let origins = (1...racers).map { "https://racer-\($0).example.org" }
-    let won = winner(of: try race("exclude", in: directory, revision: seeded.revision, values: origins), "exclude")
+    let origins = (1 ... racers).map { "https://racer-\($0).example.org" }
+    let won = try winner(of: race("exclude", in: directory, revision: seeded.revision, values: origins), "exclude")
     let rules = try store.readSiteRules()
     require(won.value == origins[won.index] && rules.revision == won.revision && rules.excludedOrigins == [won.value], "Site rules must hold only the winner's site")
     try requireClean(directory, ["hme-site-rules.lock", "hme-site-rules.v1.json"])

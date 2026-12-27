@@ -134,6 +134,15 @@ jobs:
           done
           node --test --test-timeout=600000 "${files[@]}"
 
+      # Runs after the tests so that a format failure does not hide their results.
+      - name: SwiftFormat lint
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+        run: |
+          command -v swiftformat >/dev/null 2>&1 || brew install swiftformat
+          swiftformat --lint .
+
   hme:
     name: HME Test
     # The native HME tests compile macOS binaries with the default Xcode, as the Test job does. Jobs for macos-15 have been cancelled without ever getting a runner.

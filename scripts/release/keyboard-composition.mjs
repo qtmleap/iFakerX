@@ -14,8 +14,8 @@ export async function composeKeyboardHostSource({ source, repositoryRoot }) {
   let result = replaceOnce(source, '        Section { HmeSettingsLink(model: hmeModel, split: split) }',
     '        Section { HmeSettingsLink(model: hmeModel, split: split) }\n        Section { HostKeyboardSettingsLink(split: split) }');
   result = replaceOnce(result, '    case hme\n', '    case hme\n    case keyboard\n');
-  result = replaceOnce(result, '        case .hme:\n            HmeSettingsView(model: hmeModel)',
-    '        case .hme:\n            HmeSettingsView(model: hmeModel)\n        case .keyboard:\n            HostKeyboardSettingsView()');
+  result = replaceOnce(result, '            case .hme:\n                HmeSettingsView(model: hmeModel)',
+    '            case .hme:\n                HmeSettingsView(model: hmeModel)\n            case .keyboard:\n                HostKeyboardSettingsView()');
   return result + '\n#if DEBUG && IFAKERX_HME_EXPERIMENT\n' +
     await fs.readFile(path.join(repositoryRoot, 'release/keyboard/HostKeyboardSettingsView.swift'), 'utf8') + '\n#endif\n';
 }

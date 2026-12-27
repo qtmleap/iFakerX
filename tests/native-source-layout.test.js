@@ -41,8 +41,8 @@ test('cross-file helpers are internal while single-file helpers stay file-scoped
   // Only the shared policy helpers are widened to internal; the origin and password-policy helpers stay file-scoped.
   const core = read('Policy/NativePolicyCore.swift');
   for (const symbol of ['NativePolicyKey', 'nativeStrictContainer', 'nativeWholeNumber', 'nativeIsUUID', 'nativeIsHash', 'nativeIsProfile', 'nativeEncode', 'nativeMaxDocumentBytes']) assert.match(core, new RegExp(`^(?:struct|func|let) ${symbol}\\b`, 'm'));
-  assert.match(read('Policy/NativeOrigin.swift'), /^fileprivate func nativeIsJSSpace/m);
-  assert.match(read('Policy/NativePolicyModels.swift'), /^fileprivate let nativeTriggers/m);
+  assert.match(read('Policy/NativeOrigin.swift'), /^private func nativeIsJSSpace/m);
+  assert.match(read('Policy/NativePolicyModels.swift'), /^private let nativeTriggers/m);
 });
 
 test('maintained native test and release sources stay below the size limit', () => {

@@ -1,5 +1,5 @@
-import XCTest
 import UIKit
+import XCTest
 
 extension NativeHostFlowTests {
     func testWhitelistIsEditableBeforeSafariActivation() {
@@ -36,7 +36,7 @@ extension NativeHostFlowTests {
         for language in ["en", "ja"] {
             launch(language, guide: true)
             XCTAssertTrue(app.buttons["guide-next"].waitForExistence(timeout: 20))
-            for page in 1...2 {
+            for page in 1 ... 2 {
                 waitForGuidePage(page)
                 XCTAssertTrue(app.buttons["guide-later"].isHittable)
                 assertGuideFits()
@@ -58,7 +58,7 @@ extension NativeHostFlowTests {
             launch(language, guide: true)
             XCTAssertTrue(app.buttons["guide-next"].waitForExistence(timeout: 20))
             XCTAssertFalse(app.buttons["guide-close"].exists)
-            for page in 1...2 {
+            for page in 1 ... 2 {
                 waitForGuidePage(page)
                 assertPadGuideGrouping()
                 capture("centered-\(language)-\(page)-portrait")
@@ -100,7 +100,7 @@ extension NativeHostFlowTests {
             launch(language, guide: true, largeText: true)
             XCTAssertTrue(app.buttons["guide-next"].waitForExistence(timeout: 20))
             XCTAssertGreaterThan(guideText("guide-title").frame.height, 70, "The accessibility category must affect rendered text")
-            for page in 1...2 {
+            for page in 1 ... 2 {
                 waitForGuidePage(page)
                 assertAccessibleGuide()
                 XCTAssertTrue(app.buttons["guide-later"].isHittable)

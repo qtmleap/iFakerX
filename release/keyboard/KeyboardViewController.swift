@@ -38,7 +38,7 @@ final class KeyboardViewController: UIInputViewController {
             stack.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor, constant: -12),
             stack.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor),
             stack.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor),
-            stack.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -24)
+            stack.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -24),
         ])
         let height = view.heightAnchor.constraint(equalToConstant: 320)
         height.priority = .defaultHigh
@@ -50,7 +50,7 @@ final class KeyboardViewController: UIInputViewController {
         let fullButtons: [(UIButton, Selector, String)] = [
             (nameButton, #selector(insertName), "ifakerxKeyboardInsertName"),
             (addressButton, #selector(insertAddress), "ifakerxKeyboardInsertAddress"),
-            (emailButton, #selector(insertEmail), "ifakerxKeyboardInsertEmail")
+            (emailButton, #selector(insertEmail), "ifakerxKeyboardInsertEmail"),
         ]
         for (button, selector, identifier) in fullButtons {
             prepare(button, action: selector, identifier: identifier, minimumHeight: 50)
@@ -62,7 +62,7 @@ final class KeyboardViewController: UIInputViewController {
             [(postalButton, #selector(insertPostal), "ifakerxKeyboardInsertPostal"),
              (prefectureButton, #selector(insertPrefecture), "ifakerxKeyboardInsertPrefecture")],
             [(cityButton, #selector(insertCity), "ifakerxKeyboardInsertCity"),
-             (townButton, #selector(insertTown), "ifakerxKeyboardInsertTown")]
+             (townButton, #selector(insertTown), "ifakerxKeyboardInsertTown")],
         ]
         for fields in splitRows {
             let row = UIStackView()
@@ -109,7 +109,7 @@ final class KeyboardViewController: UIInputViewController {
             controls.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 12),
             controls.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -12),
             controls.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -8),
-            scroll.bottomAnchor.constraint(equalTo: controls.topAnchor, constant: -8)
+            scroll.bottomAnchor.constraint(equalTo: controls.topAnchor, constant: -8),
         ])
         reloadValues()
     }

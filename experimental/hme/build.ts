@@ -148,7 +148,7 @@ export async function composeHmeHostSource({ standardSource, target, repositoryR
     const section = '    @ViewBuilder private func settingsSections(split: Bool) -> some View {';
     result = replaceOnce(result, section, section + '\n#if DEBUG && IFAKERX_HME_EXPERIMENT\n        Section { HmeSettingsLink(model: hmeModel, split: split) }\n#endif');
     result = replaceOnce(result, '    case siteBehavior, about', '    case siteBehavior, about\n#if DEBUG && IFAKERX_HME_EXPERIMENT\n    case hme\n#endif');
-    result = replaceOnce(result, '        case .about:\n            HostAboutView()', '        case .about:\n            HostAboutView()\n#if DEBUG && IFAKERX_HME_EXPERIMENT\n        case .hme:\n            HmeSettingsView(model: hmeModel)\n#endif');
+    result = replaceOnce(result, '            case .about:\n                HostAboutView()', '            case .about:\n                HostAboutView()\n#if DEBUG && IFAKERX_HME_EXPERIMENT\n            case .hme:\n                HmeSettingsView(model: hmeModel)\n#endif');
   } else {
     const handler = '        let reply = NativePolicyBridge(store: NativePolicyStore.appGroup())\n            .response(to: message, sourceProfile: sourceProfile(of: item))';
     result = replaceOnce(result, handler, '#if DEBUG && IFAKERX_HME_EXPERIMENT\n        let reply: [String: Any]\n        if message["channel"] as? String == "ifakerx-hme" {\n            reply = NativeHmeBridge(store: .appGroup()).response(to: message, sourceProfile: sourceProfile(of: item))\n        } else {\n            reply = NativePolicyBridge(store: .appGroup()).response(to: message, sourceProfile: sourceProfile(of: item))\n        }\n#else\n' + handler + '\n#endif');
