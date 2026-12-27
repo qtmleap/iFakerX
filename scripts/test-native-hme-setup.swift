@@ -16,7 +16,7 @@ func fixture(_ name: String) throws -> (NativeHmeStore, HmeSettingsModel) {
     let directory = root.appendingPathComponent(name)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     let store = NativeHmeStore(directory: directory)
-    let model = HmeSettingsModel(store: store, supported: true)
+    let model = HmeSettingsModel(store: store, supported: true, worker: .immediate())
     model.setEnabled(true)
     require(model.canAddAddress && model.setupRevision != nil, "Fixture must allow a setup")
     return (store, model)

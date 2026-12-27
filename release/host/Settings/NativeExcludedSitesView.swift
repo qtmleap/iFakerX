@@ -48,6 +48,17 @@ struct NativeSearchEmptyState: View {
     }
 }
 
+/// An empty list gets no search field, which would otherwise take room in the detail bar on iPad.
+struct NativeSiteSearchable: ViewModifier {
+    @Binding var text: String
+    let hasSites: Bool
+
+    func body(content: Content) -> some View {
+        if hasSites || !text.isEmpty { content.searchable(text: $text) }
+        else { content }
+    }
+}
+
 struct NativeExcludedSitesView: View {
     @ObservedObject var model: NativeSettingsModel
     @State private var deletion: NativeSiteDeletion?
@@ -74,11 +85,12 @@ struct NativeExcludedSitesView: View {
                     }
                 } footer: {
                     Text(HostStrings.text("excluded-description")).accessibilityIdentifier("excluded-footer")
+                        .foregroundStyle(HostTheme.supportingText)
                 }
             }
         }
         .accessibilityIdentifier("excluded-list")
-        .searchable(text: $searchText)
+        .modifier(NativeSiteSearchable(text: $searchText, hasSites: model.snapshot?.policy.excludedOrigins.isEmpty == false))
         .textInputAutocapitalization(.never)
         .autocorrectionDisabled()
         .navigationTitle(HostStrings.text("excluded-sites"))
@@ -142,6 +154,7 @@ private struct NativeExcludedEditor: View {
     @ObservedObject var model: NativeSettingsModel
     @State private var expectedRevision: String?
     @State private var origin = ""
+    @State private var saving = false
 
     init(model: NativeSettingsModel, expectedRevision: String?) {
         self.model = model
@@ -156,11 +169,12 @@ private struct NativeExcludedEditor: View {
                         .textContentType(.URL).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                         .accessibilityIdentifier("excluded-origin")
                 } footer: {
-                    Text(HostStrings.text("origin-help")).font(.footnote).foregroundStyle(.secondary)
+                    Text(HostStrings.text("origin-help")).font(.footnote).foregroundStyle(HostTheme.supportingText)
                         .modifier(NativeInputFooter(model: model))
                 }
                 NativePolicyNotice(model: model)
             }
+            .disabled(saving)
             .onAppear { model.clearInputError() }
             .navigationTitle(HostStrings.text("add-excluded-site"))
             .navigationBarTitleDisplayMode(.inline)
@@ -170,16 +184,26 @@ private struct NativeExcludedEditor: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(HostStrings.text("save")) { save() }
-                        .disabled(origin.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .disabled(saving || origin.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         .accessibilityIdentifier("excluded-save")
                 }
             }
         }
         .tint(HostTheme.accent)
+        // A reload moves the draft to the latest settings, so that saving again can succeed.
+        .onChange(of: model.canEdit ? model.snapshot?.revision : nil) { revision in
+            if let revision { expectedRevision = revision }
+        }
     }
 
     private func save() {
-        if model.addExcluded(NativeOrigin.addingDefaultScheme(origin), expectedRevision: expectedRevision) { dismiss() }
+        guard !saving else { return }
+        saving = true
+        let candidate = NativeOrigin.addingDefaultScheme(origin)
+        Task {
+            defer { saving = false }
+            if await model.confirmed({ model.addExcluded(candidate, expectedRevision: expectedRevision) }) { dismiss() }
+        }
     }
 }
 #endif

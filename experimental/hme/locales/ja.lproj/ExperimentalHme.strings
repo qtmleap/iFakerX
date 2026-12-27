@@ -1,6 +1,6 @@
-"hme-title" = "iCloud+の匿名メールアドレスを利用";
-"hme-navigation" = "匿名メール";
-"hme-switch" = "匿名メールアドレスを利用する";
+"hme-title" = "iCloud+の「メールを非公開」を利用";
+"hme-navigation" = "メールを非公開";
+"hme-switch" = "「メールを非公開」を利用する";
 "hme-note" = "iCloud+が必要です。";
 "hme-unsupported" = "iOS 17以降が必要です。";
 "hme-settings-error" = "設定を読み込めません。";
@@ -29,9 +29,9 @@
 "hme-alias-note" = "チェックしたアドレスを、「除外サイト」以外の対応サイトで使用します。ここで削除しても、iCloud側では無効になりません。";
 "hme-alias-limit" = "保存できるアドレスは16件までです。追加するには1件削除してください。";
 "hme-catalog-changed" = "アドレスまたは設定が変更されました。確認してやり直してください。";
-"hme-excluded-title" = "匿名メールを使わないサイト";
+"hme-excluded-title" = "「メールを非公開」を使わないサイト";
 "hme-excluded-empty" = "サイト未登録";
-"hme-excluded-note" = "これらのサイトでは、匿名メールアドレス以外のダミーデータを入力します。";
+"hme-excluded-note" = "これらのサイトでは、「メールを非公開」のアドレス以外のダミーデータを入力します。";
 "hme-excluded-add" = "サイトを追加";
 "hme-excluded-delete" = "削除";
 "hme-excluded-delete-title" = "このサイトを削除しますか？";
@@ -42,4 +42,7 @@
 "hme-excluded-duplicate" = "このサイトは追加済みです。";
 "hme-excluded-limit" = "追加できるサイトは100件までです。";
 "hme-excluded-changed" = "サイトの一覧が変更されました。確認してやり直してください。";
-"hme-excluded-error" = "サイトの一覧を利用できません。匿名メールアドレスは入力しません。";
+"hme-excluded-error" = "サイトの一覧を利用できません。「メールを非公開」のアドレスは入力しません。";
+"hme-reset-failed-title" = "リセットを完了できませんでした";
+"hme-reset-failed-message" = "「メールを非公開」をリセットできませんでした。除外サイトとサイトごとの動作は変更していません。";
+"hme-reset-retry" = "もう一度試す";

@@ -7,6 +7,18 @@ on:
       - master
       - develop
   workflow_dispatch:
+    inputs:
+      run_ui_tests:
+        description: Also run the native UI tests in the Simulator (slow)
+        type: boolean
+        default: false
+      ui_test_device:
+        description: Device of the native UI tests
+        type: choice
+        options:
+          - iphone
+          - ipad
+        default: iphone
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.head_ref || github.ref }}
@@ -199,5 +211,107 @@ jobs:
       - name: Typecheck
         run: bun run typecheck
 
+      # The name data is checked against its tracked sources. The postal archive is not tracked, and Japan Post replaces it every
+      # month, so the bundled addresses can only be compared while the published archive is still the one they were made from.
+      # Their recorded hashes are checked by the Test job in any case.
+      - name: Check name and postal data
+        run: |
+          set -euo pipefail
+          ARCHIVE=data/source/utf_ken_all.zip
+          EXPECTED=$(node -p "require('./extension/data/index.json').archiveSha256")
+          mkdir -p data/source
+          if ! curl -fsSL --retry 3 --max-time 120 -o "$ARCHIVE" https://www.post.japanpost.jp/service/search/zipcode/download/utf/zip/utf_ken_all.zip; then
+            echo "::warning::The postal archive could not be downloaded; only the name data was checked"
+            bun run test:names
+            exit 0
+          fi
+          python3 scripts/prepare-postal-data.py >/dev/null
+          if [ "$(sha256sum "$ARCHIVE" | cut -d ' ' -f 1)" = "$EXPECTED" ]; then
+            bun run test:data
+          else
+            echo "::warning::Japan Post has published newer postal data than extension/data was made from; see docs/address-data.md"
+            python3 -m unittest discover -s scripts -p 'test_postal_data.py'
+            bun run test:names
+          fi
+
       - name: Release preflight
         run: node scripts/release/release.mjs preflight --root "$GITHUB_WORKSPACE"
+
+  # Never part of a pull request or push: a manual run asks for it.
+  ui:
+    name: Native UI Test
+    if: github.event_name == 'workflow_dispatch' && inputs.run_ui_tests
+    runs-on: macos-26
+    timeout-minutes: 120
+    env:
+      IFAKERX_NATIVE_ARTIFACT_FLAVOR: public-hme
+      IFAKERX_TEST_DEVICE: ${{ inputs.ui_test_device }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 26.15.1
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.5.0"
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      # As in the deployment workflow: the release scripts cannot patch the project layout of Xcode 27 yet.
+      - name: Select latest Xcode 26
+        run: |
+          XCODE_APP=""
+          for candidate in /Applications/Xcode_26*.app; do
+            case "$candidate" in *[Bb]eta*) continue ;; esac
+            if [ -d "$candidate" ]; then XCODE_APP=$(printf '%s\n%s\n' "$XCODE_APP" "$candidate" | sort -V | tail -n 1); fi
+          done
+          if [ -z "$XCODE_APP" ]; then
+            echo "::error::The UI test project requires Xcode 26.x"
+            exit 1
+          fi
+          sudo xcode-select -s "$XCODE_APP/Contents/Developer"
+          xcodebuild -version
+
+      # scripts/test-native-host-ui.sh creates its devices with this runtime.
+      - name: Install the iOS 26.5 Simulator runtime
+        run: |
+          if ! xcrun simctl list runtimes | grep -q 'SimRuntime.iOS-26-5'; then
+            xcodebuild -downloadPlatform iOS -buildVersion 26.5
+          fi
+
+      - name: Prepare the UI test project
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts
+          command -v fastlane >/dev/null || brew install fastlane
+          node scripts/release/release.mjs prepare --root "$GITHUB_WORKSPACE" --output artifacts/ui-prepared --flavor "$IFAKERX_NATIVE_ARTIFACT_FLAVOR" >/dev/null
+          node --input-type=module -e '
+            import { readFileSync } from "node:fs";
+            import { execFileSync } from "node:child_process";
+            import { resolveKeyboardRuby } from "./scripts/release/keyboard-development.mjs";
+            const { command, args } = resolveKeyboardRuby();
+            const { projectRelativeDir } = JSON.parse(readFileSync("artifacts/ui-prepared/report.json", "utf8"));
+            execFileSync(command, [...args, "scripts/native-host-ui-project.rb", "artifacts/ui-prepared/" + projectRelativeDir, "artifacts/ui-project",
+              "scripts/native-host-ui"], { stdio: "inherit" });
+          '
+
+      - name: Native UI tests
+        run: bash scripts/test-native-host-ui.sh artifacts/ui-project/iFakerXBeta.xcodeproj artifacts/ui-results
+
+      - name: Upload the UI test results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: native-ui-tests-${{ inputs.ui_test_device }}
+          path: |
+            artifacts/ui-results
+            !artifacts/ui-results/DerivedData
+          if-no-files-found: ignore

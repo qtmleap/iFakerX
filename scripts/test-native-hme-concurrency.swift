@@ -92,7 +92,7 @@ do {
 
 MainActor.assumeIsolated {
     probe.reset()
-    let model = HmeSettingsModel(store: store, supported: true)
+    let model = HmeSettingsModel(store: store, supported: true, worker: .immediate())
     require(model.selectedAddress == "held@icloud.com" && model.canAddAddress, "Model fixture starts loaded")
     for name in ["catalog", "settings"] {
         let held = HeldLock(name, in: directory)

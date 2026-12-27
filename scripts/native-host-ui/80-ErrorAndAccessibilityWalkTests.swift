@@ -180,7 +180,7 @@ extension NativeHostFlowTests {
     #if IFAKERX_HME_PUBLIC || (DEBUG && IFAKERX_HME_EXPERIMENT)
     private func walkLargeTextHme(_ language: String) {
         openLargeTextSettings("hme-settings-link", language)
-        let bar = app.navigationBars[language == "ja" ? "匿名メール" : "Hide My Email"]
+        let bar = app.navigationBars[language == "ja" ? "メールを非公開" : "Hide My Email"]
         revealAndSet("hme-enabled", on: true, under: bar)
         reveal(app.buttons["hme-setup-address"], under: bar)
         openHmeSetup()

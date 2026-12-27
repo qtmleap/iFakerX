@@ -194,11 +194,11 @@ final class NativeHmeStore {
 
     func readPreferences() throws -> HmePreferences { try locked("settings") { try preferences($0) } }
 
-    func setEnabled(_ enabled: Bool, expectedRevision: String) throws -> HmePreferences {
+    func setEnabled(_ enabled: Bool, expectedRevision: String, revision: String = UUID().uuidString.lowercased()) throws -> HmePreferences {
         try locked("settings") { directory in
             let previous = try preferences(directory)
             guard previous.revision == expectedRevision else { throw HmeError("settings-changed") }
-            let value = HmePreferences(revision: UUID().uuidString.lowercased(), enabled: enabled)
+            let value = HmePreferences(revision: revision, enabled: enabled)
             do { try save(value.dictionary, to: directory.appendingPathComponent("hme-settings.v1.json")) }
             catch { throw HmeError("settings-unavailable") }
             return value

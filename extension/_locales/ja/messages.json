@@ -6,7 +6,13 @@
     "message": "ローカル検証用の使い捨てフォーム入力補助。サイト別設定のみ保存、入力候補は保存しません。"
   },
   "confirm_fill": {
-    "message": "ダミーデータを入力しますか？"
+    "message": "iFakerX：このフォームの空欄にダミーデータを入力しますか？"
+  },
+  "inline_notice_partial": {
+    "message": "iFakerX：入力できなかった項目があります。続ける前にフォームを確認してください。"
+  },
+  "inline_notice_unfilled": {
+    "message": "iFakerX：ページが変化したか、データを受け付けないため、何も入力しませんでした。再試行するにはページを再読み込みしてください。"
   },
   "popup_badge": {
     "message": "ベータ"

@@ -27,7 +27,7 @@ export function createHmeAuthority({ browserApi, readPreferences, readPolicy, pr
       return context;
     } catch { return null; }
   }
-  async function authorize(context: HmeDocumentContext, { active = false, revision, profileId }: HmeAuthorizeOptions = {}): Promise<HmeAuthorization | HmeFailure> {
+  async function authorize(context: HmeDocumentContext, { active = false, revision, profileId, reading }: HmeAuthorizeOptions = {}): Promise<HmeAuthorization | HmeFailure> {
     const denied = (reason: string): HmeFailure => ({ ok: false, reason });
     const current = () => {
       const sender = context?.port?.sender;
@@ -38,7 +38,7 @@ export function createHmeAuthority({ browserApi, readPreferences, readPolicy, pr
       if (!current()) return denied('invalid-document');
       const tab = await browserApi.tabs.get(context.tabId);
       if (!current() || tab?.id !== context.tabId || urlOf(tab.url!) !== context.url || tab.incognito !== false || (active && tab.active !== true)) return denied('invalid-document');
-      const preferences = await readPreferences();
+      const preferences = reading ?? await readPreferences();
       if (!current() || !preferences?.context?.profileId || preferences.preferences?.enabled !== true || (revision && revision !== preferences.preferences.revision)) return denied('hme-disabled');
       const { siteRules } = preferences;
       if (!Array.isArray(siteRules?.excludedOrigins) || typeof siteRules.revision !== 'string') return denied('site-rules-unavailable');

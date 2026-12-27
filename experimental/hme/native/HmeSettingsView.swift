@@ -13,6 +13,7 @@ struct HmeSettingsSection: View {
         } footer: {
             Text(HmeStrings.text(model.errorCode == nil ? "hme-note" : model.errorCode == "unsupported" ? "hme-unsupported" : "hme-settings-error"))
                 .accessibilityIdentifier("IFAKERX_HME_EXPERIMENT_V1")
+                .foregroundStyle(HostTheme.supportingText)
         }
         .onAppear { model.reload() }
     }
@@ -41,6 +42,7 @@ struct HmeSettingsView: View {
                 Text(HmeStrings.text("hme-selected"))
             } footer: {
                 Text(HmeStrings.text(model.catalogMessageKey ?? (model.isFull ? "hme-alias-limit" : model.entries.isEmpty ? "hme-scope" : "hme-alias-note")))
+                    .foregroundStyle(HostTheme.supportingText)
             }
             HmeSiteRulesSection(model: model, deleting: $deletingOrigin)
         }
@@ -97,6 +99,7 @@ struct HmeAppleSetupSheet: View {
     @ObservedObject var model: HmeSettingsModel
     @Binding var isPresented: Bool
     @State private var setup: HmeSetupState
+    @State private var saving = false
     @AppStorage("hostAppearance") private var appearance = HostAppearance.system.rawValue
     private var candidate: String? { setup.candidate }
     private var confirmingUse: Binding<Bool> {
@@ -123,7 +126,7 @@ struct HmeAppleSetupSheet: View {
                             .font(.footnote).foregroundStyle(.secondary)
                             .accessibilityIdentifier("hme-candidate-warning")
                         Button(HmeStrings.text("hme-choose-again")) { restart() }
-                            .disabled(!model.canAddAddress)
+                            .disabled(saving || !model.canAddAddress)
                             .accessibilityIdentifier("hme-choose-again")
                     } else {
                         Text(HmeStrings.text("hme-guidance")).multilineTextAlignment(.center)
@@ -165,7 +168,7 @@ struct HmeAppleSetupSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(HmeStrings.text("hme-use")) { setup.requestUse(canAdd: model.canAddAddress) }
-                        .disabled(!setup.canUse(canAdd: model.canAddAddress))
+                        .disabled(saving || !setup.canUse(canAdd: model.canAddAddress))
                         .accessibilityIdentifier("hme-use")
                 }
             }
@@ -185,10 +188,15 @@ struct HmeAppleSetupSheet: View {
     private func restart() { setup.restart(revision: model.setupRevision) }
 
     private func useCandidate() {
-        guard let (candidate, expectedRevision) = setup.beginSave() else { return }
-        let saved = model.addAndSelect(candidate, expectedRevision: expectedRevision)
-        setup.finishSave(saved: saved, canAdd: model.canAddAddress, revision: model.setupRevision)
-        if saved { isPresented = false }
+        guard !saving, let (candidate, expectedRevision) = setup.beginSave() else { return }
+        saving = true
+        Task {
+            defer { saving = false }
+            // Accepting the edit does not store it, so the sheet closes on the outcome of the write alone.
+            let saved = await model.confirmed { model.addAndSelect(candidate, expectedRevision: expectedRevision) }
+            setup.finishSave(saved: saved, canAdd: model.canAddAddress, revision: model.setupRevision)
+            if saved { isPresented = false }
+        }
     }
 }
 
@@ -265,6 +273,24 @@ struct HmeAppleAddressReceiver: UIViewRepresentable {
         func textDroppableView(_ textDroppableView: UIView & UITextDroppable, proposalForDrop drop: UITextDropRequest) -> UITextDropProposal {
             UITextDropProposal(operation: .cancel)
         }
+    }
+}
+
+/// Reports a failed reset where it was asked for. The app settings are only reset once HME is.
+struct HmeResetFailureAlert: ViewModifier {
+    @ObservedObject var model: HmeSettingsModel
+    let retry: () -> Void
+
+    private var presented: Binding<Bool> {
+        Binding(get: { model.resetFailed }, set: { if !$0 { model.dismissResetFailure() } })
+    }
+
+    func body(content: Content) -> some View {
+        content.alert(HmeStrings.text("hme-reset-failed-title"), isPresented: presented) {
+            Button(HmeStrings.text("hme-cancel"), role: .cancel) {}
+            Button(HmeStrings.text("hme-reset-retry")) { retry() }
+                .accessibilityIdentifier("hme-reset-retry")
+        } message: { Text(HmeStrings.text("hme-reset-failed-message")) }
     }
 }
 

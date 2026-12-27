@@ -13,7 +13,7 @@ export const PRODUCT_FILES = Object.freeze(['background-entry.js', 'inline.js', 
 const SOURCE_MODULES = ['address-data', 'analyzer-dom', 'analyzer-heading-patterns', 'analyzer-headings', 'analyzer-ownership', 'analyzer-patterns', 'analyzer-roles',
   'analyzer-signup', 'analyzer-split', 'analyzer-types', 'analyzer-values', 'analyzer', 'background', 'browser-types', 'candidate', 'generator-core',
   'generator', 'gesture-intent', 'i18n', 'inline-controller', 'inline-support', 'location-profile', 'name-candidate', 'native-settings', 'options',
-  'page-controller', 'page-session', 'page-types', 'password-characters', 'password-form', 'password-pattern', 'password-rules', 'phone', 'popup',
+  'page-controller', 'page-notice', 'page-session', 'page-types', 'password-characters', 'password-form', 'password-pattern', 'password-rules', 'phone', 'popup',
   'site-permission-changes', 'site-permissions', 'site-settings', 'types'];
 export const ICON_SIZES = Object.freeze([48, 96, 128, 1024]);
 export const HOST_FILES = Object.freeze(['Main.html', 'Style.css', ...HOST_SWIFT_FILES,
