@@ -7,6 +7,15 @@ import { write, runCommand, execute } from './release-io.mjs';
 import { hasExpectedAppURLTypes } from './app-links.mjs';
 import { validateKeyboardManifest, validateKeyboardResources, validateKeyboardInfo, keyboardBundleEntries, KEYBOARD_TARGET, KEYBOARD_NATIVE_FILES } from './keyboard-contract.mjs';
 
+async function readPlistJson(run, args, label, options) {
+  const result = await run('plutil', args, options);
+  if (!result || result.code !== 0) {
+    const detail = `${result?.stderr || ''}\n${result?.stdout || ''}`.trim().split(/\r?\n/)[0]?.slice(0, 200);
+    throw new Error(`plutil failed (${label}) with exit code ${result?.code ?? 'unknown'}${detail ? `: ${detail}` : ''}`);
+  }
+  return JSON.parse(result.stdout);
+}
+
 export async function validateNativeBundle({ appPath, report, run = runCommand, logDir, development = false, artifactFlavor = 'standard', keyboard = false }) {
   if (typeof keyboard !== 'boolean') throw new Error('Invalid keyboard opt-in');
   if (!['standard', 'public-hme'].includes(artifactFlavor) || development && artifactFlavor !== 'standard') throw new Error('Invalid native artifact flavor');
@@ -24,7 +33,7 @@ export async function validateNativeBundle({ appPath, report, run = runCommand, 
   if (allFiles.some((filename) => /(?:\.debug|__preview)\.dylib$|(?:^|\/)(?:build\.[jt]s|bun-worker\.ts|package\.json|tsconfig\.json)$|\.[cm]?ts$/.test(filename) && !(development && debugFiles.includes(filename)))) throw new Error('Debug dylib or tooling found in archive');
   if (!report.hostLocalizations || JSON.stringify(Object.keys(report.hostLocalizations).sort()) !== JSON.stringify([...localeFiles].sort())) throw new Error('Missing native localization dictionaries');
   for (const [filename, expected] of Object.entries(report.hostLocalizations)) {
-    const compiled = JSON.parse((await execute(run, 'plutil', ['-convert', 'json', '-o', '-', path.join(appPath, filename)])).stdout);
+    const compiled = await readPlistJson(run, ['-convert', 'json', '-o', '-', path.join(appPath, filename)], filename);
     if (JSON.stringify(Object.fromEntries(Object.entries(compiled).sort())) !== JSON.stringify(expected)) throw new Error(`Native localization mismatch: ${filename}`);
   }
   for (let index = 0; index < localeFiles.length; index += 2) {
@@ -36,8 +45,7 @@ export async function validateNativeBundle({ appPath, report, run = runCommand, 
   if (allFiles.some((filename) => !filename.startsWith(extensionPrefix) && !appFiles.has(filename) && !isPackageResource(filename))) throw new Error('Unexpected containing app resource');
   const bundles = keyboardManifest ? keyboardBundleEntries(appPath, config) : [['app', appPath, config.bundleId], ['extension', extension, `${config.bundleId}.Extension`]];
   for (const [kind, directory, bundleId] of bundles) {
-    const plistResult = await execute(run, 'plutil', ['-convert', 'json', '-o', '-', path.join(directory, 'Info.plist')], { logPath: logDir && path.join(logDir, `${kind}-info.log`) });
-    const info = JSON.parse(plistResult.stdout);
+    const info = await readPlistJson(run, ['-convert', 'json', '-o', '-', path.join(directory, 'Info.plist')], `${kind} Info.plist`, { logPath: logDir && path.join(logDir, `${kind}-info.log`) });
     if (info.CFBundleIdentifier !== bundleId || info.CFBundleShortVersionString !== config.version || String(info.CFBundleVersion) !== config.build || info.MinimumOSVersion !== config.minimumOS) throw new Error(`Archive ${kind} identity version or deployment mismatch`);
     if (kind === 'app' && !hasExpectedAppURLTypes(info.CFBundleURLTypes)) throw new Error('Archive app Settings URL registration mismatch');
     if (kind !== 'app' && Object.hasOwn(info, 'CFBundleURLTypes')) throw new Error('Extension must not register containing app URLs');
@@ -56,11 +64,11 @@ export async function validateNativeBundle({ appPath, report, run = runCommand, 
       const entitlementsPath = path.join(temporary, `${kind}-entitlements.plist`);
       const signed = await execute(run, 'codesign', ['-d', '--entitlements', ':-', directory]);
       await write(entitlementsPath, signed.stdout || '');
-      const entitlements = JSON.parse((await execute(run, 'plutil', ['-convert', 'json', '-o', '-', entitlementsPath])).stdout);
+      const entitlements = await readPlistJson(run, ['-convert', 'json', '-o', '-', entitlementsPath], `${kind} signed entitlements`);
       if (JSON.stringify(entitlements?.['com.apple.security.application-groups']) !== JSON.stringify([`group.${config.bundleId}`])) throw new Error(`Archive ${kind} signed shared group mismatch`);
       const profilePath = path.join(temporary, `${kind}-profile.plist`);
       await execute(run, 'security', ['cms', '-D', '-i', path.join(directory, 'embedded.mobileprovision'), '-o', profilePath]);
-      const profileEntitlements = JSON.parse((await execute(run, 'plutil', ['-extract', 'Entitlements', 'json', '-o', '-', profilePath])).stdout);
+      const profileEntitlements = await readPlistJson(run, ['-extract', 'Entitlements', 'json', '-o', '-', profilePath], `${kind} profile entitlements`);
       if (JSON.stringify(profileEntitlements?.['com.apple.security.application-groups']) !== JSON.stringify([`group.${config.bundleId}`])) throw new Error(`Archive ${kind} profile shared group mismatch`);
     }
   } finally {
