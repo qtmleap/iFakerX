@@ -146,12 +146,14 @@ export function validatePackageResolved(source) {
  */
 export function validateRewrittenPackageResolved(original, rewritten) {
   validatePackageResolved(rewritten);
+  const rewrittenPins = JSON.parse(rewritten).pins;
+  const isOverlayAlias = ({ identity, location }) => identity === 'xctest-dynamic-overlay' && /^https:\/\/github\.com\/pointfreeco\/xctest-dynamic-overlay(?:\.git)?$/.test(location);
+  const hasOverlayAlias = rewrittenPins.some(isOverlayAlias);
   const pinsOf = (source) => new Map(JSON.parse(source).pins.map(({ identity, kind, location, state }) => [identity, JSON.stringify([kind, location, state?.version, state?.revision])]));
   const before = pinsOf(original);
   const after = pinsOf(rewritten);
-  const changed = [...before.keys()].filter((identity) => after.get(identity) !== before.get(identity));
-  const added = JSON.parse(rewritten).pins.filter(({ identity, location }) => !before.has(identity) &&
-    !(identity === 'xctest-dynamic-overlay' && /^https:\/\/github\.com\/pointfreeco\/xctest-dynamic-overlay(?:\.git)?$/.test(location))).map(({ identity }) => identity);
+  const changed = [...before.keys()].filter((identity) => after.get(identity) !== before.get(identity) && !(identity === 'swift-issue-reporting' && !after.has(identity) && hasOverlayAlias));
+  const added = rewrittenPins.filter((pin) => !before.has(pin.identity) && !isOverlayAlias(pin)).map(({ identity }) => identity);
   requireCondition(!changed.length && !added.length, `xcodebuild changed the pinned packages in Package.resolved: ${[...changed, ...added].join(', ')}`);
 }
 

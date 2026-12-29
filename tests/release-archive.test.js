@@ -131,7 +131,10 @@ test('archive restores a Package.resolved that Xcode rewrote and refuses one who
   };
   const pin = (resolved, identity) => resolved.pins.find((entry) => entry.identity === identity);
   const addAlias = (resolved) => { resolved.originHash = '0'.repeat(64); resolved.pins.push(alias); };
+  const replaceAlias = (resolved) => { resolved.pins = resolved.pins.filter((entry) => entry.identity !== 'swift-issue-reporting'); resolved.pins.push(alias); };
   assert.equal((await archive(root, rewriting(addAlias), 'alias')).phase, 'archived');
+  assert.equal(await fs.readFile(filename, 'utf8'), original);
+  assert.equal((await archive(root, rewriting(replaceAlias), 'replaced-alias')).phase, 'archived');
   assert.equal(await fs.readFile(filename, 'utf8'), original);
   await assert.rejects(archive(root, rewriting(addAlias, 65), 'failed'), /exit code 65/);
   assert.equal(await fs.readFile(filename, 'utf8'), original, 'restored after a failed build');
