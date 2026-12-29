@@ -1,30 +1,48 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { JSDOM } from 'jsdom';
-import { release, fixture, nativeRunner, config, write, repository } from './helpers/release-fixtures.js';
+import { release, fixture, prepare, config, write, repository } from './helpers/release-fixtures.js';
+import { edit, projectFixture } from './helpers/checked-in-project.js';
+import { validateCheckedInProject } from '../scripts/release/checked-in-project.mjs';
+import { parsePropertyList } from '../scripts/release/plist.mjs';
 
 const links = await import('../scripts/release/app-links.mjs').catch(() => ({}));
-const scenePlist = '<?xml version="1.0"?><plist version="1.0"><dict><key>UIApplicationSceneManifest</key><dict><key>UIApplicationSupportsMultipleScenes</key><false/><key>UISceneConfigurations</key><dict><key>UIWindowSceneSessionRoleApplication</key><array><dict><key>UISceneDelegateClassName</key><string>$(PRODUCT_MODULE_NAME).SceneDelegate</string><key>UISceneStoryboardFile</key><string>Main</string></dict></array></dict></dict></dict></plist>';
+const APP_INFO = 'iFakerX/App/Info.plist', EXTENSION_INFO = 'iFakerX/Extension/Info.plist';
 
-test('app URL registration preserves the packager scene manifest and rejects duplicate registration', () => {
-  assert.equal(typeof links.patchAppInfoPlist, 'function');
-  const patched = links.patchAppInfoPlist(scenePlist);
-  const dom = new JSDOM(patched, { contentType: 'text/xml' });
-  try {
-    assert.equal(dom.window.document.querySelector('parsererror'), null);
-    const keys = [...dom.window.document.querySelectorAll('key')].map(key => key.textContent);
-    assert.equal(keys.filter(key => key === 'CFBundleURLTypes').length, 1);
-    assert.ok(keys.includes('UIApplicationSceneManifest'));
-    assert.ok(keys.includes('UISceneStoryboardFile'));
-    assert.ok([...dom.window.document.querySelectorAll('string')].some(element => element.textContent === 'jp.qleap.ifakerx'));
-    assert.ok(patched.includes('<string>$(PRODUCT_MODULE_NAME).SceneDelegate</string>'));
-    assert.ok(patched.includes('<string>Main</string>'));
-  } finally { dom.window.close(); }
-  assert.throws(() => links.patchAppInfoPlist(patched), /URL|registration/);
-  assert.throws(() => links.patchAppInfoPlist(scenePlist.replace('$(PRODUCT_MODULE_NAME).SceneDelegate', 'OtherDelegate')), /Unsupported/);
-  for (const invalid of ['{}', '<plist><array/></plist>', '<plist><dict/></plist>']) assert.throws(() => links.patchAppInfoPlist(invalid));
+test('the app registers its Settings URL once, starts with SceneDelegate and has no storyboard', async () => {
+  const info = parsePropertyList(await fs.readFile(path.join(repository, APP_INFO), 'utf8'));
+  assert.deepEqual(info.CFBundleURLTypes, [{ CFBundleTypeRole: 'Viewer', CFBundleURLName: 'jp.qleap.ifakerx.settings', CFBundleURLSchemes: ['jp.qleap.ifakerx'] }]);
+  assert.equal(info.UIApplicationSceneManifest.UIApplicationSupportsMultipleScenes, false);
+  assert.deepEqual(info.UIApplicationSceneManifest.UISceneConfigurations.UIWindowSceneSessionRoleApplication,
+    [{ UISceneConfigurationName: 'Default Configuration', UISceneDelegateClassName: '$(PRODUCT_MODULE_NAME).SceneDelegate' }]);
+  assert.equal(Object.hasOwn(parsePropertyList(await fs.readFile(path.join(repository, EXTENSION_INFO), 'utf8')), 'CFBundleURLTypes'), false);
+});
+
+test('project validation rejects a changed URL registration, scene delegate or extension declaration', async context => {
+  const registration = /\t<key>CFBundleURLTypes<\/key>\n\t<array>[\s\S]*?\n\t<\/array>\n/;
+  const added = key => [/<dict>\n/, `<dict>\n\t${key}\n`];
+  for (const [filename, [pattern, replacement], expected] of [
+    [APP_INFO, [registration, '$&$&'], /duplicate property list key/],
+    [APP_INFO, [registration, ''], /Settings URL registration/],
+    [APP_INFO, ['<string>jp.qleap.ifakerx</string>', '<string>https</string>'], /Settings URL registration/],
+    [APP_INFO, ['<string>jp.qleap.ifakerx</string>', '$&<string>other</string>'], /Settings URL registration/],
+    [APP_INFO, ['$(PRODUCT_MODULE_NAME).SceneDelegate', 'OtherDelegate'], /SceneDelegate and no storyboard/],
+    [APP_INFO, [/<key>UISceneDelegateClassName<\/key>/, '<key>UISceneStoryboardFile</key><string>Main</string>$&'], /SceneDelegate and no storyboard/],
+    [APP_INFO, added('<key>UIMainStoryboardFile</key><string>Main</string>'), /SceneDelegate and no storyboard/],
+    [APP_INFO, ['$(IFAKERX_EXTENSION_BUNDLE_ID)', '$(UNKNOWN)'], /app Info\.plist value: IFakerXExtensionBundleIdentifier/],
+    [APP_INFO, ['$(IFAKERX_APP_GROUP_ID)', 'group.jp.other.publisher'], /app Info\.plist value: IFakerXAppGroupIdentifier/],
+    [APP_INFO, added('<key>ITSAppUsesNonExemptEncryption</key><false/>'), /app Info\.plist value: ITSAppUsesNonExemptEncryption/],
+    [EXTENSION_INFO, ['$(IFAKERX_APP_GROUP_ID)', 'group.jp.other.publisher'], /extension Info\.plist value: IFakerXAppGroupIdentifier/],
+    [EXTENSION_INFO, added('<key>CFBundleURLTypes</key><array/>'), /must not register/],
+    [EXTENSION_INFO, ['com.apple.Safari.web-extension', 'com.apple.widgetkit-extension'], /Safari extension declaration/],
+    [EXTENSION_INFO, ['.SafariWebExtensionHandler', '.OtherHandler'], /Safari extension declaration/],
+  ]) {
+    const root = await projectFixture(context);
+    await edit(root, filename, pattern, typeof replacement === 'string' && pattern.toString().includes('$(') ? () => replacement : replacement);
+    await assert.rejects(validateCheckedInProject({ repositoryRoot: root, config }), expected, `${filename} ${pattern}`);
+  }
 });
 
 test('only the exact containing-app URL registration passes the bundle gate', () => {
@@ -36,25 +54,16 @@ test('only the exact containing-app URL registration passes the bundle gate', ()
   }
 });
 
-test('prepare installs scene forwarding and URL types without dropping the generated storyboard', async context => {
+test('prepare records the scene forwarding and URL registration that ship', async context => {
   const root = await fixture(context);
-  await write(path.join(root, 'release/host/SceneDelegate.swift'), await fs.readFile(path.join(repository, 'release/host/SceneDelegate.swift')));
-  const native = nativeRunner(root, []);
-  const run = async (command, args, options) => {
-    const result = await native(command, args, options);
-    if (command === 'xcrun') {
-      const generated = path.join(args[args.indexOf('--project-location') + 1], config.appName, config.appName);
-      await write(path.join(generated, 'Info.plist'), scenePlist);
-      await write(path.join(generated, 'SceneDelegate.swift'), 'import UIKit\n');
-    }
-    return result;
-  };
-  const report = await release.prepareRelease({ repositoryRoot: root, outputDir: path.join(root, 'prepared'), run });
-  const host = path.join(root, 'prepared', report.projectRelativeDir, config.appName);
-  const plist = await fs.readFile(path.join(host, 'Info.plist'), 'utf8');
-  assert.match(plist, /CFBundleURLTypes/);
-  assert.match(plist, /UISceneStoryboardFile/);
-  assert.equal(await fs.readFile(path.join(host, 'SceneDelegate.swift'), 'utf8'), await fs.readFile(path.join(repository, 'release/host/SceneDelegate.swift'), 'utf8'));
+  const scene = await fs.readFile(path.join(repository, 'release/host/SceneDelegate.swift'), 'utf8');
+  await write(path.join(root, 'release/host/SceneDelegate.swift'), scene);
+  const { projectFingerprint } = await prepare(root);
+  for (const filename of ['release/host/SceneDelegate.swift', APP_INFO, EXTENSION_INFO]) {
+    assert.equal(projectFingerprint[filename], createHash('sha256').update(await fs.readFile(path.join(root, filename))).digest('hex'), filename);
+  }
+  assert.match(scene, /window\.rootViewController = ViewController\(\)/);
+  assert.match(scene, /urlContexts\.first\(where: \{ HostAppLink\.isSettings\(\$0\.url\) \}\)/);
 });
 
 test('release stages only the app launcher and rejects altered launcher bytes', async context => {

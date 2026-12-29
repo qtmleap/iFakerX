@@ -1,5 +1,5 @@
-import Foundation
 import CryptoKit
+import Foundation
 
 func runReadOnlyAndInitialization() {
     if geteuid() != 0 {
@@ -61,7 +61,8 @@ func runReadOnlyAndInitialization() {
         let dir = makeDirectory()
         writeOldFalse(dir, excluded: ["https://blocked.example.org"], overrides: [
             ovJSON("https://shop.example.org", trigger: "load", mode: "auto", approved: true, pw: true, tel: true, style: "female"),
-            ovJSON("https://blocked.example.org", mode: "auto", approved: true)])
+            ovJSON("https://blocked.example.org", mode: "auto", approved: true),
+        ])
         let store = NativePolicyStore(directory: dir)
         let prepared = try! store.prepareForApp()
         check(prepared.policy.scopeConfirmed && originsOf(prepared.policy) == ["https://blocked.example.org"], "old exclusions kept, wire flag true")

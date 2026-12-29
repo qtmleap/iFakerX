@@ -1,6 +1,8 @@
 import { controlIneligibleReason, createEmailSession, describe } from './email-analyzer.ts';
 import { createRegistrationAdapter } from './registration-adapter.ts';
 import { validSelectedAlias } from './selected-client.ts';
+import { interfaceLanguage } from '../../extension/src/i18n.ts';
+import { localized, showNotice } from '../../extension/src/page-notice.ts';
 import type { FillResult, FormControl, ScanResult, SkippedField } from '../../extension/src/analyzer-types.ts';
 import type { PortLike, Untrusted } from '../../extension/src/browser-types.ts';
 import type { ConfirmDetails, RequestOptions } from '../../extension/src/page-types.ts';
@@ -18,13 +20,11 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const exact = (value: unknown, keys: string[]) => value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
 const BINDING: (keyof PageBinding)[] = ['documentEpoch', 'revision', 'policyRevision', 'catalogRevision'];
 // Never include the address itself: the page can hook window.confirm and would read it before consent.
-const DISCLOSURES = Object.freeze({ en: 'Fill with dummy data and your selected anonymous email address?',
-  ja: 'ダミーデータと選択済みの匿名メールアドレスを入力しますか？' });
-
-function disclosureFor(language: unknown): string {
-  const primary = typeof language === 'string' ? language.trim().toLowerCase().split(/[-_]/)[0] : '';
-  return Object.hasOwn(DISCLOSURES, primary) ? DISCLOSURES[primary as keyof typeof DISCLOSURES] : DISCLOSURES.en;
-}
+const DISCLOSURES = { en: 'iFakerX: Fill the empty fields of this form with dummy data and your selected anonymous email address?',
+  ja: 'iFakerX：このフォームの空欄にダミーデータと選択済みの匿名メールアドレスを入力しますか？' };
+// Kept here and not in _locales, which the standard flavor ships as well.
+const UNFILLED = { en: 'iFakerX: Your selected anonymous email address could not be filled. Enter an email address yourself, or reload the page to try again.',
+  ja: 'iFakerX：選択済みの匿名メールアドレスを入力できませんでした。メールアドレスを自分で入力するか、ページを再読み込みしてください。' };
 
 function settledOrAborted(promise: Promise<unknown>, signal: AbortSignal | undefined): Promise<unknown> {
   if (!signal) return promise;
@@ -79,19 +79,25 @@ export function installHmePage({ document, browserApi, inspectRegistration }: Hm
     if (!visible() || !waiting || started || !binding || pending) return;
     started = true;
     const captured = generation;
-    let session: EmailSession | undefined;
+    let session: EmailSession | undefined, result: EmailFillResult | { ok: false; rollback?: undefined } = { ok: false };
     try {
       session = createEmailSession({ document, inspectRegistration: registration.inspect, withOwnEvent: registration.withOwnEvent });
       emailSession = session;
       const scan = session.scan();
-      if (!scan.ok) return;
-      const response = await request('selected-fill');
-      if (visible() && generation === captured && session === emailSession && response.ok) fillResult = Object.freeze(session.fill(response.alias, scan));
+      if (scan.ok) {
+        const response = await request('selected-fill');
+        if (!visible() || generation !== captured || session !== emailSession) return;
+        if (response.ok) result = fillResult = Object.freeze(session.fill(response.alias, scan));
+      }
     } finally {
       session?.destroy();
       if (emailSession === session) emailSession = undefined;
       registration.clear();
     }
+    // Consent was given, so a missing address is reported, unless the user has typed one meanwhile or the form is gone.
+    if (result.ok || result.rollback !== 'partial' && !registration.capture()) return;
+    const language = interfaceLanguage({ browser: browserApi, window });
+    showNotice(document, localized(UNFILLED, language), language);
   }
   async function initialize() {
     if (!visible()) return;
@@ -164,7 +170,7 @@ export function installHmePage({ document, browserApi, inspectRegistration }: Hm
     if (!registration.capture()) return defaultMessage;
     if (!await eligible(signal) || !registration.capture()) return defaultMessage;
     confirmDisclosed = true;
-    return disclosureFor(language);
+    return localized(DISCLOSURES, language);
   }
   function visibility() {
     generation++; waiting = false; started = false; confirmDisclosed = false;

@@ -2,12 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import os from 'node:os';
 import crypto from 'node:crypto';
-import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
+import { spawnSync } from 'node:child_process';
 import { validatePng } from '../scripts/release/preflight.mjs';
-import { release, repository, config, hosts, privacy, png, write, fixture, projectTemplate } from './helpers/release-fixtures.js';
+import { release, repository, config, hosts, privacy, png, write, fixture } from './helpers/release-fixtures.js';
+import { PROJECT_TEXT, edit, projectFixture } from './helpers/checked-in-project.js';
+import { PACKAGE_RESOLVED, readProjectTargets, validateCheckedInProject } from '../scripts/release/checked-in-project.mjs';
+import { parseProjectFile } from '../scripts/release/plist.mjs';
 
 test('release config accepts explicit pending encryption and rejects unsafe identities versions and scopes', () => {
   assert.equal(typeof release.validateConfig, 'function');
@@ -18,8 +20,8 @@ test('release config accepts explicit pending encryption and rejects unsafe iden
     { scope: 'all-sites' }, { scope: 'allowlisted-https' }, { usesNonExemptEncryption: undefined }, { usesNonExemptEncryption: 'false' }, { upload: true }]) {
     assert.throws(() => release.validateConfig({ ...config, ...change }), undefined, JSON.stringify(change));
   }
-  for (const minimumOS of ['15.0', '15.4', '15.10', '16.0', '16.3']) assert.throws(() => release.validateConfig({ ...config, minimumOS }), /deployment/i);
-  for (const minimumOS of ['16.4', '16.10', '17.0', '27.0']) assert.equal(release.validateConfig({ ...config, minimumOS }).minimumOS, minimumOS);
+  for (const minimumOS of ['15.0', '15.4', '15.10', '16.0', '16.4', '16.10']) assert.throws(() => release.validateConfig({ ...config, minimumOS }), /deployment/i);
+  for (const minimumOS of ['17.0', '17.10', '27.0']) assert.equal(release.validateConfig({ ...config, minimumOS }).minimumOS, minimumOS);
 });
 
 test('release manifest rejects changed bootstrap scope accessible data and capabilities', async () => {
@@ -204,21 +206,102 @@ test('preflight rejects privacy declarations outside the audited host-only prefe
   }
 });
 
-test('project patch corrects every identity version deployment target and explicitly includes privacy', () => {
-  assert.equal(typeof release.patchProject, 'function');
-  const patched = release.patchProject(projectTemplate(), config);
-  assert.equal((patched.match(/IPHONEOS_DEPLOYMENT_TARGET = 16\.4;/g) || []).length, 6);
-  assert.equal((patched.match(/MARKETING_VERSION = 0\.1\.0;/g) || []).length, 4);
-  assert.equal((patched.match(/CURRENT_PROJECT_VERSION = 1;/g) || []).length, 4);
-  assert.equal((patched.match(/PRODUCT_BUNDLE_IDENTIFIER = jp\.ifakerx\.probe;/g) || []).length, 2);
-  assert.equal((patched.match(/PRODUCT_BUNDLE_IDENTIFIER = jp\.ifakerx\.probe\.Extension;/g) || []).length, 2);
-  assert.equal((patched.match(/DEVELOPMENT_TEAM = 5Q94QJ7G98;/g) || []).length, 4);
-  assert.equal((patched.match(/isa = PBXBuildFile;[^\n]*PrivacyInfo/g) || []).length, 2);
-  assert.equal((patched.match(/PrivacyInfo\.xcprivacy in Resources \*\//g) || []).length, 4);
-  assert.doesNotMatch(patched, /ITSAppUsesNonExemptEncryption|com\.example\.WRONG/);
-  assert.equal((release.patchProject(projectTemplate(), { ...config, usesNonExemptEncryption: false }).match(/INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;/g) || []).length, 2);
-  assert.throws(() => release.patchProject(projectTemplate().replace('IPHONEOS_DEPLOYMENT_TARGET = 27.0;', ''), config), /template|count|deployment/i);
-  assert.throws(() => release.patchProject(projectTemplate().replace('/* End PBXBuildFile section */', ''), config), /template|section/i);
-  const literalDisplayName = release.patchProject(projectTemplate(), { ...config, displayName: 'iFakerX $&' });
-  assert.ok(literalDisplayName.includes('INFOPLIST_KEY_CFBundleDisplayName = "iFakerX $&";'));
+test('the checked-in project carries the configured identity in every target and configuration', async () => {
+  const shipped = JSON.parse(await fs.readFile(path.join(repository, 'release/config.json'), 'utf8'));
+  await validateCheckedInProject({ repositoryRoot: repository, config: shipped });
+  const targets = readProjectTargets(await fs.readFile(path.join(repository, PROJECT_TEXT), 'utf8'));
+  assert.deepEqual(Object.keys(targets).sort(), ['iFakerX', 'iFakerX Extension', 'iFakerXUITests']);
+  for (const [name, { configurations }] of Object.entries(targets)) for (const settings of Object.values(configurations)) {
+    assert.deepEqual([settings.MARKETING_VERSION, settings.CURRENT_PROJECT_VERSION, settings.IPHONEOS_DEPLOYMENT_TARGET], [shipped.version, shipped.build, shipped.minimumOS], name);
+    if (name !== 'iFakerXUITests') assert.equal(settings.INFOPLIST_KEY_CFBundleDisplayName, name === 'iFakerX' ? shipped.displayName : `${shipped.displayName} Extension`);
+  }
+  for (const changes of [{ version: '9.9.9' }, { build: '999' }, { minimumOS: '18.0' }, { bundleId: 'jp.other.publisher' }, { teamId: 'ABCDE12345' }, { appName: 'Other' }, { usesNonExemptEncryption: true }]) {
+    await assert.rejects(validateCheckedInProject({ repositoryRoot: repository, config: { ...shipped, ...changes } }), /VERSION|setting|targets|Info\.plist/, JSON.stringify(changes));
+  }
+});
+
+test('project validation rejects every changed identity, signing, flavor or package setting', async (context) => {
+  for (const [filename, pattern, replacement, expected] of [
+    ['VERSION', '0.1.0', '0.1.1', /VERSION differs/],
+    [PROJECT_TEXT, 'MARKETING_VERSION = 0.1.0;', 'MARKETING_VERSION = 0.1.1;', /MARKETING_VERSION/],
+    [PROJECT_TEXT, 'CURRENT_PROJECT_VERSION = 1;', 'CURRENT_PROJECT_VERSION = 2;', /CURRENT_PROJECT_VERSION/],
+    [PROJECT_TEXT, /\t+IPHONEOS_DEPLOYMENT_TARGET = [^;]+;\n/, '', /IPHONEOS_DEPLOYMENT_TARGET/],
+    [PROJECT_TEXT, 'PRODUCT_BUNDLE_IDENTIFIER = jp.ifakerx.probe;', 'PRODUCT_BUNDLE_IDENTIFIER = com.example.WRONG;', /PRODUCT_BUNDLE_IDENTIFIER/],
+    [PROJECT_TEXT, 'DEVELOPMENT_TEAM = 5Q94QJ7G98;', 'DEVELOPMENT_TEAM = ABCDE12345;', /DEVELOPMENT_TEAM/],
+    [PROJECT_TEXT, 'release/host/App.entitlements', 'release/host/Extension.entitlements', /CODE_SIGN_ENTITLEMENTS/],
+    [PROJECT_TEXT, 'INFOPLIST_FILE = iFakerX/App/Info.plist;', 'INFOPLIST_FILE = Other.plist;', /INFOPLIST_FILE/],
+    [PROJECT_TEXT, 'CODE_SIGN_STYLE = "$(IFAKERX_CODE_SIGN_STYLE)";', 'CODE_SIGN_STYLE = Automatic;', /CODE_SIGN_STYLE .*must be \$\(IFAKERX_CODE_SIGN_STYLE\)/],
+    [PROJECT_TEXT, 'IFAKERX_CODE_SIGN_STYLE = Automatic;', 'IFAKERX_CODE_SIGN_STYLE = Manual;', /CODE_SIGN_STYLE/],
+    [PROJECT_TEXT, '"$(IFAKERX_APP_PROFILE_SPECIFIER)"', '"$(IFAKERX_EXTENSION_PROFILE_SPECIFIER)"', /PROVISIONING_PROFILE_SPECIFIER/],
+    [PROJECT_TEXT, 'IFAKERX_ARTIFACT_FLAVOR = "public-hme";', 'IFAKERX_ARTIFACT_FLAVOR = other;', /IFAKERX_ARTIFACT_FLAVOR/],
+    [PROJECT_TEXT, 'IFAKERX_ARTIFACT_FLAVOR = "public-hme";', 'IFAKERX_ARTIFACT_FLAVOR = standard;', /IFAKERX_FLAVOR_CONDITIONS/],
+    [PROJECT_TEXT, 'IFAKERX_FLAVOR_CONDITIONS = IFAKERX_HME_PUBLIC;', 'IFAKERX_FLAVOR_CONDITIONS = "DEBUG IFAKERX_HME_EXPERIMENT";', /IFAKERX_FLAVOR_CONDITIONS/],
+    [PROJECT_TEXT, 'SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) $(IFAKERX_FLAVOR_CONDITIONS)";', 'SWIFT_ACTIVE_COMPILATION_CONDITIONS = IFAKERX_HME_PUBLIC;', /compilation conditions/],
+    [PROJECT_TEXT, 'com.apple.product-type.app-extension', 'com.apple.product-type.application', /target type/],
+    [PACKAGE_RESOLVED, '"version" : "1.6.0"', '"version" : "1.6.1"', /must pin QuantumLeap 1\.6\.0/],
+    [PACKAGE_RESOLVED, 'qtmleap/QuantumLeap.git', 'qtmleap/Other.git', /must pin QuantumLeap/],
+    [PACKAGE_RESOLVED, /("identity" : "quantumleap"[\s\S]*?"revision" : ")[0-9a-f]{40}/, '$1main', /must pin QuantumLeap/],
+  ]) {
+    const root = await projectFixture(context);
+    await validateCheckedInProject({ repositoryRoot: root, config });
+    await edit(root, filename, pattern, pattern instanceof RegExp ? replacement : () => replacement);
+    await assert.rejects(validateCheckedInProject({ repositoryRoot: root, config }), expected, String(pattern));
+  }
+  const root = await fixture(context);
+  await edit(root, PROJECT_TEXT, 'CURRENT_PROJECT_VERSION = 1;', 'CURRENT_PROJECT_VERSION = 2;');
+  await assert.rejects(release.preflightRelease({ repositoryRoot: root }), /CURRENT_PROJECT_VERSION/, 'preflight runs the project validation');
+});
+
+test('preflight rejects hardcoded flags, lookalike packages and Info.plist values that differ from the release', async (context) => {
+  const root = await fixture(context);
+  await release.preflightRelease({ repositoryRoot: root });
+  const app = 'iFakerX/App/Info.plist';
+  const conditions = 'SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) $(IFAKERX_FLAVOR_CONDITIONS)";';
+  const projectLevel = 'IFAKERX_FLAVOR_CONDITIONS = IFAKERX_HME_PUBLIC;';
+  const phone = /(<key>UISupportedInterfaceOrientations<\/key>\s*<array>)/;
+  for (const [filename, pattern, replacement, expected] of [
+    [PROJECT_TEXT, conditions, 'SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) $(IFAKERX_FLAVOR_CONDITIONS) IFAKERX_HME_EXPERIMENT";', /compilation conditions/],
+    [PROJECT_TEXT, projectLevel, `${projectLevel} SWIFT_ACTIVE_COMPILATION_CONDITIONS = IFAKERX_HME_EXPERIMENT;`, /hardcode an HME flag/],
+    [PROJECT_TEXT, projectLevel, `${projectLevel} OTHER_SWIFT_FLAGS = "-D IFAKERX_HME_EXPERIMENT";`, /hardcode an HME flag/],
+    [PACKAGE_RESOLVED, 'github.com/qtmleap/QuantumLeap.git', 'github.com/attacker/QuantumLeap.git', /must pin QuantumLeap/],
+    [PACKAGE_RESOLVED, '31cbbee72d831b3356a9ae6ab0493ee7a71ae9b3', '0'.repeat(40), /must pin QuantumLeap/],
+    [PROJECT_TEXT, 'github.com/qtmleap/QuantumLeap.git', 'github.com/attacker/QuantumLeap.git', /must reference only/],
+    [PROJECT_TEXT, 'kind = exactVersion;', 'kind = upToNextMajorVersion;', /must reference only/],
+    [app, phone, '$1<string>UIInterfaceOrientationLandscapeLeft</string>', /UISupportedInterfaceOrientations$/],
+    [app, /\s*<string>UIInterfaceOrientationPortraitUpsideDown<\/string>/, '', /UISupportedInterfaceOrientations~ipad/],
+    [PROJECT_TEXT, 'INFOPLIST_KEY_CFBundleDisplayName = "iFakerX Beta";', 'INFOPLIST_KEY_CFBundleDisplayName = Other;', /INFOPLIST_KEY_CFBundleDisplayName of iFakerXBeta \(/],
+    [PROJECT_TEXT, 'INFOPLIST_KEY_CFBundleDisplayName = "iFakerX Beta Extension";', 'INFOPLIST_KEY_CFBundleDisplayName = Other;', /INFOPLIST_KEY_CFBundleDisplayName of iFakerXBeta Extension/],
+    [app, '$(INFOPLIST_KEY_CFBundleDisplayName)', 'Other', /app Info\.plist value: CFBundleDisplayName/],
+    ['iFakerX/Extension/Info.plist', '$(INFOPLIST_KEY_CFBundleDisplayName)', 'Other', /extension Info\.plist value: CFBundleDisplayName/],
+    [app, '<string>Default Configuration</string>', '<string>Other Configuration</string>', /scene configuration must be named/],
+  ]) {
+    const original = await fs.readFile(path.join(root, filename), 'utf8');
+    await edit(root, filename, pattern, replacement);
+    await assert.rejects(release.preflightRelease({ repositoryRoot: root }), expected, `${filename} ${pattern}`);
+    await write(path.join(root, filename), original);
+  }
+});
+
+test('both flavor build phases stop when the flavor and the compilation conditions disagree', async () => {
+  const { objects } = parseProjectFile(await fs.readFile(path.join(repository, PROJECT_TEXT), 'utf8'));
+  const scripts = Object.values(objects).filter((object) => object.isa === 'PBXShellScriptBuildPhase');
+  assert.deepEqual(scripts.map((phase) => phase.name).sort(), ['Copy Flavor Localizations', 'Stage & Copy Extension Resources']);
+  const run = (script, flavor, conditions) => spawnSync('/bin/bash', ['-c', script], { encoding: 'utf8',
+    env: { PATH: process.env.PATH, IFAKERX_ARTIFACT_FLAVOR: flavor, IFAKERX_FLAVOR_CONDITIONS: conditions } });
+  for (const { name, shellScript } of scripts) {
+    // The check alone, so that an accepted pair does not go on to stage or copy anything.
+    const check = shellScript.slice(0, shellScript.indexOf('\nfi\n') + 4);
+    assert.match(check, /does not match IFAKERX_FLAVOR_CONDITIONS/, name);
+    for (const [flavor, conditions] of [['standard', ''], ['standard', 'DEBUG'], ['public-hme', 'IFAKERX_HME_PUBLIC'],
+      ['public-hme', 'DEBUG IFAKERX_HME_PUBLIC'], ['debug-hme', 'DEBUG IFAKERX_HME_EXPERIMENT']]) {
+      assert.equal(run(check, flavor, conditions).status, 0, `${name}: ${flavor} ${conditions}`);
+    }
+    for (const [flavor, conditions] of [['standard', 'DEBUG IFAKERX_HME_PUBLIC'], ['standard', 'IFAKERX_HME_EXPERIMENT'], ['standard', 'IFAKERX_HME_OTHER'],
+      ['public-hme', ''], ['public-hme', 'IFAKERX_HME_PUBLIC IFAKERX_HME_EXPERIMENT'], ['debug-hme', 'IFAKERX_HME_EXPERIMENT'], ['debug-hme', 'DEBUG'],
+      ['debug-hme', 'DEBUG IFAKERX_HME_EXPERIMENT IFAKERX_HME_PUBLIC'], ['other', '']]) {
+      const result = run(shellScript, flavor, conditions);
+      assert.equal(result.status, 1, `${name}: ${flavor} ${conditions}`);
+      assert.match(result.stderr, /does not match IFAKERX_FLAVOR_CONDITIONS/, `${name}: ${flavor} ${conditions}`);
+    }
+  }
 });

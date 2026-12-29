@@ -42,11 +42,11 @@ func runFileBoundaries() {
             let file = dir.appendingPathComponent(name), original = bytes(file)!
             if !dangling { try! original.write(to: outside) }
             link(file, to: outside)
-            let read = outcome { () -> Void in
+            let read = outcome { () in
                 if name == "pending-migration.json" { _ = try store.readPending() } else { _ = try store.readSnapshot() }
             }
             check(read == "native-unavailable", "\(label) read: \(read)")
-            let write = outcome { () -> Void in
+            let write = outcome { () in
                 if name == "pending-migration.json" { _ = try store.stageImport(legacyPolicy, sourceProfile: "default") }
                 else { _ = try store.savePolicy(.defaults, expectedRevision: nil) }
             }
@@ -55,7 +55,7 @@ func runFileBoundaries() {
             check(!listing(dir).contains { $0.hasPrefix(".tmp-") }, "\(label) leaves no temporary files")
             try! FileManager.default.removeItem(at: file)
             try! original.write(to: file)
-            check(outcome { () -> Void in
+            check(outcome { () in
                 if name == "pending-migration.json" { _ = try store.readPending() } else { _ = try store.readSnapshot() }
             } == "ok", "\(label) usable again once the real file is back")
         }

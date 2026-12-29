@@ -16,7 +16,7 @@ export const same = (left, right) => JSON.stringify(left) === JSON.stringify(rig
 export const sorted = input => Object.fromEntries(Object.entries(input).sort(([left], [right]) => left.localeCompare(right, 'en')));
 
 export function validateKeyboardConfig(config) {
-  if (config.bundleId !== 'jp.qleap.ifakerx' || config.teamId !== '5Q94QJ7G98' || config.minimumOS !== '16.4') throw new Error('Keyboard requires the pinned main app team and deployment target');
+  if (config.bundleId !== 'jp.qleap.ifakerx' || config.teamId !== '5Q94QJ7G98' || config.minimumOS !== '17.0') throw new Error('Keyboard requires the pinned main app team and deployment target');
   return config;
 }
 

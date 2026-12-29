@@ -5,12 +5,11 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import * as flavor from '../scripts/release/artifact-flavor.mjs';
-import { patchHmeProject } from '../experimental/hme/project.mjs';
-import { patchProject } from '../scripts/release/project.mjs';
+import { projectFingerprint } from '../scripts/release/checked-in-project.mjs';
 import { fingerprint } from '../scripts/release/preflight.mjs';
+import { config, copyProjectInputs, edit, settingOf } from './helpers/checked-in-project.js';
 
 const development = await import('../scripts/release/development.mjs');
-const config = { appName: 'iFakerXBeta', displayName: 'iFakerX Beta', bundleId: 'jp.ifakerx.probe', teamId: '5Q94QJ7G98', version: '0.1.0', build: '1', minimumOS: '16.4', scope: 'permission-scoped-https', usesNonExemptEncryption: null };
 const device = '00008100-0000000000000000';
 const certificate = 'e610317b894db8584e669d703ed8a9fab395c693';
 const profile = '11111111-2222-4333-8444-555555555555';
@@ -35,8 +34,10 @@ test('validateArtifactFlavor rejects missing unknown and disallowed values', () 
 test('flavor helpers expose only fixed locale sets and compilation flags', () => {
   assert.deepEqual(flavor.hostLocaleFilesFor('standard'), standardFiles);
   assert.deepEqual(flavor.hostLocaleFilesFor('debug-hme'), [...standardFiles, ...hmeFiles]);
-  assert.deepEqual(flavor.hmeCompilationArguments('standard'), []);
-  assert.deepEqual(flavor.hmeCompilationArguments('debug-hme'), ['SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) DEBUG IFAKERX_HME_EXPERIMENT']);
+  for (const [name, configuration, conditions] of [['standard', 'Debug', ''], ['standard', 'Release', ''], ['debug-hme', 'Debug', 'DEBUG IFAKERX_HME_EXPERIMENT'],
+    ['public-hme', 'Debug', 'DEBUG IFAKERX_HME_PUBLIC'], ['public-hme', 'Release', 'IFAKERX_HME_PUBLIC']]) {
+    assert.deepEqual(flavor.hmeCompilationArguments(name, configuration), [`IFAKERX_ARTIFACT_FLAVOR=${name}`, `IFAKERX_FLAVOR_CONDITIONS=${conditions}`]);
+  }
   assert.throws(() => flavor.hostLocaleFilesFor('x'), /flavor/);
   assert.throws(() => flavor.hmeCompilationArguments(undefined), /flavor/);
   assert.deepEqual(flavor.findExperimentMarkers(Buffer.from('plain standard bytes')), []);
@@ -64,61 +65,21 @@ test('build settings and compile log checks demand the flag on both native targe
   assert.equal(flavor.validateCompileLog('swiftc -D DEBUG a.swift', 'standard'), true);
 });
 
-function projectTemplate() {
-  const configuration = (identifier, target, name) => `\t\t${identifier} /* ${name} configuration for ${target} */ = {\n\t\t\tisa = XCBuildConfiguration;\n\t\t\tbuildSettings = {\n\t\t\t\tIPHONEOS_DEPLOYMENT_TARGET = 27.0;\n${target.startsWith('PBXNativeTarget') ? `\t\t\t\tCODE_SIGN_STYLE = Automatic;\n\t\t\t\tCURRENT_PROJECT_VERSION = 1;\n\t\t\t\tMARKETING_VERSION = 1.0;\n\t\t\t\tPRODUCT_BUNDLE_IDENTIFIER = ${target.includes('Extension') ? 'com.example.old.Extension' : 'com.example.WRONG'};\n\t\t\t\tINFOPLIST_KEY_CFBundleDisplayName = Old;\n` : ''}${target.startsWith('PBXNativeTarget') && !target.includes('Extension') ? `\t\t\t\tINFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";\n\t\t\t\tINFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";\n` : ''}\t\t\t};\n\t\t\tname = ${name};\n\t\t};`;
-  const configurations = 'developmentRegion = en;\nknownRegions = (en, Base);\n' + ['PBXProject "iFakerXBeta"', 'PBXNativeTarget "iFakerXBeta Extension"', 'PBXNativeTarget "iFakerXBeta"']
-    .flatMap((target, index) => ['Debug', 'Release'].map((name, position) => configuration(`${index + 1}${position + 1}`.padEnd(24, 'A'), target, name))).join('\n');
-  return `// !$*UTF8*$!\n{\nobjects = {\n/* Begin PBXBuildFile section */\n/* End PBXBuildFile section */\n/* Begin PBXFileReference section */\n/* End PBXFileReference section */\n/* Begin PBXGroup section */\n\t\tAAAAAAAAAAAAAAAAAAAAAAAA /* Resources */ = {\n\t\t\tisa = PBXGroup;\n\t\t\tchildren = (\n\t\t\t\tBBBBBBBBBBBBBBBBBBBBBBBB /* Main.html */,\n\t\t\t);\n\t\t\tpath = Resources;\n\t\t};\n\t\tCCCCCCCCCCCCCCCCCCCCCCCC /* iFakerXBeta Extension */ = {\n\t\t\tisa = PBXGroup;\n\t\t\tchildren = (\n\t\t\t\tDDDDDDDDDDDDDDDDDDDDDDDD /* manifest.json */,\n\t\t\t);\n\t\t\tpath = "iFakerXBeta Extension";\n\t\t};\n/* End PBXGroup section */\n/* Begin PBXResourcesBuildPhase section */\n\t\tEEEEEEEEEEEEEEEEEEEEEEEE /* Resources */ = {\n\t\t\tisa = PBXResourcesBuildPhase;\n\t\t\tfiles = (\n\t\t\t\tFFFFFFFFFFFFFFFFFFFFFFFF /* Main.html in Resources */,\n\t\t\t);\n\t\t};\n\t\t111111111111111111111111 /* Resources */ = {\n\t\t\tisa = PBXResourcesBuildPhase;\n\t\t\tfiles = (\n\t\t\t\t222222222222222222222222 /* manifest.json in Resources */,\n\t\t\t);\n\t\t};\n/* End PBXResourcesBuildPhase section */\n${configurations}\n};\n}`;
-}
-
-test('patchHmeProject adds only the experimental strings variant, references and app resource entry', () => {
-  const standard = patchProject(projectTemplate(), config);
-  const patched = patchHmeProject(standard);
-  assert.equal(patchProject(projectTemplate(), config), standard);
-  assert.equal(patched.includes('ExperimentalHme.strings'), true);
-  assert.equal((patched.match(/ExperimentalHme\.strings in Resources/g) || []).length, 2);
-  assert.equal((patched.match(/path = en\.lproj\/ExperimentalHme\.strings;/g) || []).length, 1);
-  assert.equal((patched.match(/path = ja\.lproj\/ExperimentalHme\.strings;/g) || []).length, 1);
-  assert.equal((patched.match(/name = ExperimentalHme\.strings;/g) || []).length, 1);
-  assert.match(patched, /isa = PBXVariantGroup;\n\t\t\tchildren = \(\n\t\t\t\tFACADE00000000000000000B \/\* en \*\/,\n\t\t\t\tFACADE00000000000000000C \/\* ja \*\/,/);
-  const appPhase = patched.match(/EEEEEEEEEEEEEEEEEEEEEEEE \/\* Resources \*\/ = \{[\s\S]*?\n\t\t\};/)[0];
-  const extensionPhase = patched.match(/111111111111111111111111 \/\* Resources \*\/ = \{[\s\S]*?\n\t\t\};/)[0];
-  assert.match(appPhase, /ExperimentalHme\.strings in Resources/);
-  assert.doesNotMatch(extensionPhase, /ExperimentalHme/);
-  assert.match(patched.match(/AAAAAAAAAAAAAAAAAAAAAAAA \/\* Resources \*\/ = \{[\s\S]*?\n\t\t\};/)[0], /FACADE000000000000000009|FACADE00000000000000000A/);
-  const removed = patched.split('\n').filter((line) => !line.includes('ExperimentalHme') && !/FACADE00000000000000000[9ABC]/.test(line) && !/^\t\t\t\tFACADE00000000000000000[ABC] \/\* (en|ja) \*\/,$/.test(line)).join('\n');
-  const block = /\t\tFACADE00000000000000000A \/\* ExperimentalHme\.strings \*\/ = \{[\s\S]*?\n\t\t\};\n/;
-  assert.equal(patched.replace(block, '').split('\n').filter((line) => !/ExperimentalHme|FACADE00000000000000000[9ABC]/.test(line)).join('\n'), standard);
-  assert.equal(typeof removed, 'string');
-});
-
-test('patchHmeProject refuses unknown templates repeated application and non-string input', () => {
-  const standard = patchProject(projectTemplate(), config);
-  assert.throws(() => patchHmeProject(patchHmeProject(standard)), /existing experimental/);
-  assert.throws(() => patchHmeProject(projectTemplate()), /localization build file count 0/);
-  assert.throws(() => patchHmeProject(standard.replace('/* End PBXFileReference section */', '')), /file reference section count 0/);
-  assert.throws(() => patchHmeProject(standard.replace('/* End PBXVariantGroup section */', '')), /variant section count 0/);
-  assert.throws(() => patchHmeProject(standard.replace('FFFFFFFFFFFFFFFFFFFFFFFF /* Main.html in Resources */', 'FFFFFFFFFFFFFFFFFFFFFFFF /* Other in Resources */')), /app resources phase/);
-  assert.throws(() => patchHmeProject(standard.replace('BBBBBBBBBBBBBBBBBBBBBBBB /* Main.html */', 'BBBBBBBBBBBBBBBBBBBBBBBB /* Other */')), /host resources group/);
-  assert.throws(() => patchHmeProject(standard.replace(/FACADE000000000000000006 \/\* Localizable\.strings \*\/ = \{/, 'FACADE000000000000000006 /* Localizable.strings */ = { /* x */')), /variant group count 0/);
-  assert.throws(() => patchHmeProject(undefined), /Project text/);
-});
-
 async function preparedFixture(context, flavorValue = 'standard', overrides = {}) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ifakerx-hme-build-'));
   context.after(() => fs.rm(root, { recursive: true, force: true }));
-  const project = path.join(root, 'prepared/project/app');
-  await fs.mkdir(path.join(project, `${config.appName}.xcodeproj`), { recursive: true });
-  const target = (name, extension) => ['Debug', 'Release'].map((variant, index) =>
-    `${String(index + (extension ? 2 : 0) + 1).padStart(24, 'A')} /* ${variant} configuration for PBXNativeTarget "${name}" */ = {\n\t\t\tisa = XCBuildConfiguration;\n\t\t\tbuildSettings = {\n\t\t\t\tCODE_SIGN_STYLE = Automatic;\n\t\t\t};\n\t\t\tname = ${variant};\n\t\t};`).join('\n');
-  await fs.writeFile(path.join(project, `${config.appName}.xcodeproj/project.pbxproj`), `${target(config.appName, false)}\n${target(`${config.appName} Extension`, true)}\n`);
-  const report = { reportSchemaVersion: 2, artifactFlavor: flavorValue, phase: 'prepared', upload: 'not-run', config, projectRelativeDir: 'project/app',
+  const repositoryRoot = path.join(root, 'repository'), extension = path.join(root, 'prepared/extension');
+  await copyProjectInputs(repositoryRoot);
+  await fs.mkdir(extension, { recursive: true });
+  await fs.writeFile(path.join(extension, 'inline.js'), 'staged');
+  const report = { reportSchemaVersion: 2, artifactFlavor: flavorValue, phase: 'prepared', upload: 'not-run', config, resources: await fingerprint(extension),
     hostLocalizations: Object.fromEntries((flavorValue === 'debug-hme' ? [...standardFiles, ...hmeFiles] : standardFiles).map((name) => [name, { k: 'v' }])),
-    projectFingerprint: await fingerprint(project), ...overrides };
+    projectFingerprint: await projectFingerprint(repositoryRoot), ...overrides };
   await fs.writeFile(path.join(root, 'prepared/report.json'), JSON.stringify(report));
   const signing = path.join(root, 'signing.json');
   await fs.writeFile(signing, JSON.stringify({ teamId: config.teamId, certificateSha1: certificate, provisioningProfiles: { [config.bundleId]: profile, [`${config.bundleId}.Extension`]: profile } }));
-  return { root, signing, prepared: path.join(root, 'prepared') };
+  const build = (run, changes = {}) => development.buildDevelopment({ repositoryRoot, preparedDir: path.join(root, 'prepared'), outputDir: path.join(root, 'out'), signingPath: signing, deviceId: device, run, ...changes });
+  return { root, repositoryRoot, prepared: path.join(root, 'prepared'), build };
 }
 
 function recorder(failBuild = true, settings) {
@@ -134,9 +95,9 @@ function recorder(failBuild = true, settings) {
 
 test('buildDevelopment rejects missing unknown and legacy report flavors before any command', async (context) => {
   for (const overrides of [{ artifactFlavor: undefined }, { artifactFlavor: 'debug-other' }, { artifactFlavor: 'release' }, { reportSchemaVersion: undefined }, { reportSchemaVersion: 1 }]) {
-    const { root, signing, prepared } = await preparedFixture(context, 'standard', overrides);
+    const { root, build } = await preparedFixture(context, 'standard', overrides);
     const { calls, run } = recorder();
-    await assert.rejects(development.buildDevelopment({ preparedDir: prepared, outputDir: path.join(root, 'out'), signingPath: signing, deviceId: device, run }), /flavor|schema/i);
+    await assert.rejects(build(run), /flavor|schema/i);
     assert.deepEqual(calls, []);
     await assert.rejects(fs.access(path.join(root, 'out')));
   }
@@ -144,42 +105,72 @@ test('buildDevelopment rejects missing unknown and legacy report flavors before 
 
 test('buildDevelopment rejects a flavor that disagrees with the prepared localization set', async (context) => {
   for (const [flavorValue, mutate] of [['debug-hme', (names) => names.filter((name) => !name.includes('Experimental'))], ['standard', (names) => [...names, ...hmeFiles]]]) {
-    const { root, signing, prepared } = await preparedFixture(context, flavorValue);
+    const { prepared, build } = await preparedFixture(context, flavorValue);
     const report = JSON.parse(await fs.readFile(path.join(prepared, 'report.json'), 'utf8'));
     report.hostLocalizations = Object.fromEntries(mutate(Object.keys(report.hostLocalizations)).map((name) => [name, { k: 'v' }]));
     await fs.writeFile(path.join(prepared, 'report.json'), JSON.stringify(report));
     const { calls, run } = recorder();
-    await assert.rejects(development.buildDevelopment({ preparedDir: prepared, outputDir: path.join(root, 'out'), signingPath: signing, deviceId: device, run }), /localization set/);
+    await assert.rejects(build(run), /localization set/);
     assert.deepEqual(calls, []);
   }
 });
 
-test('standard development build never passes the experimental compilation flag', async (context) => {
-  const { root, signing, prepared } = await preparedFixture(context, 'standard');
+test('buildDevelopment builds only the prepared working tree and extension', async (context) => {
+  for (const mutate of [({ repositoryRoot }) => edit(repositoryRoot, 'release/host/App/HostRootView.swift', 'HostRootView', 'OtherView'),
+    ({ repositoryRoot }) => edit(repositoryRoot, 'iFakerX.xcodeproj/project.pbxproj', 'Automatic', 'Manual'),
+    ({ prepared }) => fs.writeFile(path.join(prepared, 'extension/inline.js'), 'changed'),
+    ({ prepared }) => fs.writeFile(path.join(prepared, 'extension/extra.js'), 'added')]) {
+    const fixture = await preparedFixture(context);
+    await mutate(fixture);
+    const { calls, run } = recorder();
+    await assert.rejects(fixture.build(run), /fingerprint changed/);
+    assert.deepEqual(calls, []);
+    await assert.rejects(fs.access(path.join(fixture.root, 'out')));
+  }
   const { calls, run } = recorder();
-  await assert.rejects(development.buildDevelopment({ preparedDir: prepared, outputDir: path.join(root, 'out'), signingPath: signing, deviceId: device, run }), /failed/);
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0].args.some((argument) => /HME|SWIFT_ACTIVE/.test(argument)), false);
-  assert.equal(calls[0].args.includes('-showBuildSettings'), false);
-  assert.equal(calls[0].args.at(-1), 'build');
+  await assert.rejects((await preparedFixture(context)).build(run, { repositoryRoot: '' }), /source root/);
+  assert.deepEqual(calls, []);
 });
 
-test('debug-hme development build passes one inherited-condition argument and verifies build settings first', async (context) => {
+const signedArguments = ['IFAKERX_CODE_SIGN_STYLE=Manual', `CODE_SIGN_IDENTITY=${certificate}`, `IFAKERX_APP_PROFILE_SPECIFIER=${profile}`, `IFAKERX_EXTENSION_PROFILE_SPECIFIER=${profile}`, 'ENABLE_DEBUG_DYLIB=NO'];
+
+function assertBuildArguments(args, { repositoryRoot, prepared }, conditions, name) {
+  assert.equal(args[args.indexOf('-project') + 1], path.join(repositoryRoot, 'iFakerX.xcodeproj'));
+  assert.equal(args[args.indexOf('-scmProvider') + 1], 'system');
+  assert.equal(settingOf(args, 'IFAKERX_ARTIFACT_FLAVOR'), name);
+  assert.deepEqual(args.filter((argument) => argument.startsWith('IFAKERX_FLAVOR_CONDITIONS=')), [`IFAKERX_FLAVOR_CONDITIONS=${conditions}`]);
+  assert.equal(settingOf(args, 'IFAKERX_EXTENSION_RESOURCES_DIR'), path.join(prepared, 'extension'));
+  assert.deepEqual(args.slice(-signedArguments.length), signedArguments);
+  assert.ok(args.every((argument) => !/^(?:SWIFT_ACTIVE_COMPILATION_CONDITIONS|CODE_SIGN_STYLE|PROVISIONING_PROFILE)/.test(argument)), 'package targets keep their own settings');
+}
+
+test('standard development build never passes the experimental compilation flag', async (context) => {
+  const fixture = await preparedFixture(context, 'standard');
+  const { calls, run } = recorder();
+  await assert.rejects(fixture.build(run), /failed/);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].args.some((argument) => /IFAKERX_HME|debug-hme|public-hme/.test(argument)), false);
+  assert.equal(calls[0].args.includes('-showBuildSettings'), false);
+  assert.ok(calls[0].args.includes('build'));
+  assertBuildArguments(calls[0].args, fixture, '', 'standard');
+});
+
+test('debug-hme development build passes one flavor condition argument and verifies build settings first', async (context) => {
   const section = (target, conditions) => `Build settings for action build and target ${target}:\n    SWIFT_ACTIVE_COMPILATION_CONDITIONS = ${conditions}\n`;
   const good = `${section(config.appName, 'DEBUG IFAKERX_HME_EXPERIMENT')}${section(`${config.appName} Extension`, 'DEBUG IFAKERX_HME_EXPERIMENT')}`;
-  const { root, signing, prepared } = await preparedFixture(context, 'debug-hme');
+  const fixture = await preparedFixture(context, 'debug-hme');
   const first = recorder(true, good);
-  await assert.rejects(development.buildDevelopment({ preparedDir: prepared, outputDir: path.join(root, 'out'), signingPath: signing, deviceId: device, run: first.run }), /failed/);
+  await assert.rejects(fixture.build(first.run), /failed/);
   assert.equal(first.calls.length, 2);
-  assert.ok(first.calls[0].args.includes('-showBuildSettings'));
-  assert.ok(first.calls[0].args.includes('-alltargets'));
-  assert.equal(first.calls[0].args.includes('-scheme'), false);
-  assert.equal(first.calls[0].args[first.calls[0].args.indexOf('-sdk') + 1], 'iphoneos');
-  assert.equal(first.calls[1].args.at(-1), 'build');
-  for (const call of first.calls) assert.equal(call.args.filter((argument) => argument === 'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) DEBUG IFAKERX_HME_EXPERIMENT').length, 1);
-  const second = await preparedFixture(context, 'debug-hme');
+  const [shown, built] = first.calls.map((call) => call.args);
+  assert.ok(shown.includes('-showBuildSettings'));
+  assert.deepEqual(shown.flatMap((argument, index) => argument === '-target' ? [shown[index + 1]] : []), [config.appName, `${config.appName} Extension`]);
+  assert.equal(shown.includes('-scheme'), false);
+  assert.equal(shown[shown.indexOf('-sdk') + 1], 'iphoneos');
+  assert.ok(built.includes('build'));
+  for (const args of [shown, built]) assertBuildArguments(args, fixture, 'DEBUG IFAKERX_HME_EXPERIMENT', 'debug-hme');
   const bad = recorder(true, `${section(config.appName, 'DEBUG IFAKERX_HME_EXPERIMENT')}${section(`${config.appName} Extension`, 'DEBUG')}`);
-  await assert.rejects(development.buildDevelopment({ preparedDir: second.prepared, outputDir: path.join(second.root, 'out'), signingPath: second.signing, deviceId: device, run: bad.run }), /compilation conditions/);
+  await assert.rejects((await preparedFixture(context, 'debug-hme')).build(bad.run), /compilation conditions/);
   assert.equal(bad.calls.length, 1);
 });
 

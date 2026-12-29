@@ -12,6 +12,9 @@ struct HostRootView: View {
     @State private var handledSettingsRequest = 0
     @StateObject private var safari = HostSafariState()
     @StateObject private var model = NativeSettingsModel(store: .appGroup())
+    #if IFAKERX_HME_PUBLIC || (DEBUG && IFAKERX_HME_EXPERIMENT)
+    @StateObject private var hmeModel = HmeSettingsModel(store: .appGroup())
+    #endif
     @State private var showReset = false
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var settingsDestination: HostSettingsDestination? = .siteBehavior
@@ -71,8 +74,11 @@ struct HostRootView: View {
         .sheet(isPresented: rootSettingsHelpPresented) { HostSettingsHelp().tint(HostTheme.accent) }
         .alert(HostStrings.text("reset-title"), isPresented: $showReset) {
             Button(HostStrings.text("cancel"), role: .cancel) {}
-            Button(HostStrings.text("reset"), role: .destructive) { model.reset() }
+            Button(HostStrings.text("reset"), role: .destructive) { resetAppSettings() }
         } message: { Text(HostStrings.text("reset-warning")) }
+        #if IFAKERX_HME_PUBLIC || (DEBUG && IFAKERX_HME_EXPERIMENT)
+        .modifier(HmeResetFailureAlert(model: hmeModel, retry: { resetAppSettings() }))
+        #endif
     }
 
     private var rootSettingsHelpPresented: Binding<Bool> {
@@ -89,6 +95,17 @@ struct HostRootView: View {
         Binding(get: { navigation.completed && navigation.step != nil }, set: { presented in
             if !presented { safari.showSettingsHelp = false; navigation.closeGuide() }
         })
+    }
+
+    private func resetAppSettings() {
+        #if IFAKERX_HME_PUBLIC || (DEBUG && IFAKERX_HME_EXPERIMENT)
+        // HME first: the app exclusions stay until HME is off and forgotten.
+        Task {
+            if await hmeModel.confirmed({ hmeModel.reset() }) { model.reset() }
+        }
+        #else
+        model.reset()
+        #endif
     }
 
     private func openSiteBehavior() {
@@ -128,16 +145,23 @@ struct HostRootView: View {
 
     @ViewBuilder private var settingsDetail: some View {
         switch settingsDestination {
-        case .siteBehavior:
-            NativeSiteBehaviorsView(model: model)
-        case .about:
-            HostAboutView()
-        case nil:
-            Text(HostStrings.text("settings")).foregroundStyle(.secondary)
+            case .siteBehavior:
+                NativeSiteBehaviorsView(model: model)
+            case .about:
+                HostAboutView()
+            case nil:
+                Text(HostStrings.text("settings")).foregroundStyle(.secondary)
+            #if IFAKERX_HME_PUBLIC || (DEBUG && IFAKERX_HME_EXPERIMENT)
+            case .hme:
+                HmeSettingsView(model: hmeModel)
+            #endif
         }
     }
 
     @ViewBuilder private func settingsSections(split: Bool) -> some View {
+        #if IFAKERX_HME_PUBLIC || (DEBUG && IFAKERX_HME_EXPERIMENT)
+        Section { HmeSettingsLink(model: hmeModel, split: split) }
+        #endif
         NativePolicyNotice(model: model)
         Section {
             if split {
@@ -152,7 +176,7 @@ struct HostRootView: View {
         } header: {
             Text(HostStrings.text("autofill"))
         } footer: {
-            Text(HostStrings.text("site-defaults"))
+            Text(HostStrings.text("site-defaults")).foregroundStyle(HostTheme.supportingText)
         }
         Section("Safari") {
             Button { safari.openSettings() } label: { HostRowLabel(title: HostStrings.text("extension"), symbol: "gearshape") }
@@ -161,7 +185,7 @@ struct HostRootView: View {
             if split { appearancePicker.pickerStyle(.menu) }
             else { appearancePicker }
         }
-        Section {
+        Section(HostStrings.text("support")) {
             Button { safari.showSettingsHelp = false; navigation.showGuide() } label: { HostRowLabel(title: HostStrings.text("how-to"), symbol: "questionmark.circle") }
                 .accessibilityIdentifier("show-guide")
             if split {
@@ -194,6 +218,7 @@ struct HostHomeView: View {
     @ObservedObject var safari: HostSafariState
     @ObservedObject var model: NativeSettingsModel
     let openSiteBehavior: () -> Void
+    @State private var showsDefaults = false
 
     var body: some View {
         NavigationStack {
@@ -208,6 +233,7 @@ struct HostHomeView: View {
             .accessibilityIdentifier("home-list")
             .navigationTitle("iFakerX")
             .navigationBarTitleDisplayMode(.large)
+            .navigationDestination(isPresented: $showsDefaults) { NativeDefaultsEditor(model: model) }
         }
     }
 
@@ -283,14 +309,27 @@ struct HostHomeView: View {
         // After a refused save the loaded copy may be outdated, so no value is shown until a reload succeeds.
         let policy = model.settingsState == .ready ? model.snapshot?.policy : nil
         return Section(HostStrings.text("overview")) {
-            overviewRow("overview-default", symbol: "slider.horizontal.3", action: openSiteBehavior,
+            overviewRow("overview-default", symbol: "slider.horizontal.3", action: openDefaults,
                         value: policy.map { HostStrings.text("mode-" + $0.effectiveDefaultBehavior.mode) } ?? "—")
             overviewRow("excluded-sites", symbol: "nosign", action: { navigation.tab = .whitelist },
                         value: siteCount(policy?.excludedOrigins.count))
             overviewRow("site-overrides", symbol: "globe", action: openSiteBehavior,
                         value: siteCount(policy?.siteOverrides.count))
-            overviewRow("setup-guide", symbol: "questionmark.circle", action: { navigation.showGuide() })
+            if !statusCardShowsSetupSteps {
+                overviewRow("setup-guide", symbol: "questionmark.circle", action: { navigation.showGuide() })
+            }
         }
+    }
+
+    /// Where Safari cannot report its state, the status card already offers the setup steps.
+    private var statusCardShowsSetupSteps: Bool {
+        !HostSafariState.canCheckState && homeState == .safari(.unknown)
+    }
+
+    /// Without readable settings there are no defaults to edit; site behavior shows what went wrong.
+    private func openDefaults() {
+        if model.canEdit { showsDefaults = true }
+        else { openSiteBehavior() }
     }
 
     private func siteCount(_ count: Int?) -> String {

@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 export const MAX_LINES = 399;
-export const ROOTS = ['extension', 'experimental', 'scripts', 'tests', 'release', 'fastlane', 'probe'];
+export const ROOTS = ['extension', 'experimental', 'scripts', 'tests', 'release', 'fastlane', 'probe', 'iFakerX'];
 export const EXTENSIONS = new Set(['.js', '.mjs', '.cjs', '.ts', '.mts', '.cts', '.swift', '.py', '.rb', '.sh', '.html', '.css']);
 const SKIPPED_DIRECTORIES = new Set(['node_modules', '.git', '__pycache__']);
 

@@ -8,7 +8,7 @@ func runPresenterChecks() {
         require(alias.displayed == nil && alias.addressToInsert() == nil, "Nothing is insertable before the first refresh")
         alias.refresh()
         require(alias.displayed?.address == "second@icloud.com", "Refresh shows the selected alias")
-        for _ in 0..<3 {
+        for _ in 0 ..< 3 {
             require(alias.addressToInsert() == "second@icloud.com", "Repeated taps insert the displayed alias")
             require(!alias.invalidateIfStale() && alias.displayed != nil, "An unchanged alias stays insertable")
         }

@@ -1,3 +1,4 @@
+#if IFAKERX_HME_PUBLIC || (DEBUG && IFAKERX_HME_EXPERIMENT)
 import Foundation
 
 /// Sites where the selected address is never used, although dummy data still is.
@@ -9,6 +10,7 @@ struct HmeSiteRules: Equatable {
 }
 
 /// Explicit management of several saved addresses. Every change is refused unless the caller saw the current revision.
+/// A caller may name the new `revision`, so its next change can already be pinned to it while this one is queued.
 extension NativeHmeStore {
     /// Limit for new entries. Readers still accept the 50 that earlier versions could store.
     static let maxManagedAliases = 16
@@ -26,21 +28,21 @@ extension NativeHmeStore {
         }
     }
 
-    func select(_ id: String, expectedRevision: String) throws -> HmeCatalog {
+    func select(_ id: String, expectedRevision: String, revision: String = UUID().uuidString.lowercased()) throws -> HmeCatalog {
         guard hmeIsUUID(id) else { throw HmeError("invalid-request") }
         return try changeCatalog(expectedRevision: expectedRevision) { current in
             guard current.entries.contains(where: { $0.id == id }) else { throw HmeError("invalid-request") }
             if current.selectedId == id { return current }
-            return HmeCatalog(revision: UUID().uuidString.lowercased(), entries: current.entries, selectedId: id)
+            return HmeCatalog(revision: revision, entries: current.entries, selectedId: id)
         }
     }
 
     /// Removing the selected address leaves nothing selected, so another address is never disclosed without a choice.
-    func remove(_ id: String, expectedRevision: String) throws -> HmeCatalog {
+    func remove(_ id: String, expectedRevision: String, revision: String = UUID().uuidString.lowercased()) throws -> HmeCatalog {
         guard hmeIsUUID(id) else { throw HmeError("invalid-request") }
         return try changeCatalog(expectedRevision: expectedRevision) { current in
             guard current.entries.contains(where: { $0.id == id }) else { throw HmeError("invalid-request") }
-            return HmeCatalog(revision: UUID().uuidString.lowercased(), entries: current.entries.filter { $0.id != id },
+            return HmeCatalog(revision: revision, entries: current.entries.filter { $0.id != id },
                               selectedId: current.selectedId == id ? nil : current.selectedId)
         }
     }
@@ -57,7 +59,8 @@ extension NativeHmeStore {
 
     /// Returning the catalog unchanged from `change` writes nothing and keeps its revision.
     private func changeCatalog(expectedRevision: String, expectedPreferencesRevision: String? = nil,
-                               _ change: (HmeCatalog) throws -> HmeCatalog) throws -> HmeCatalog {
+                               _ change: (HmeCatalog) throws -> HmeCatalog) throws -> HmeCatalog
+    {
         guard hmeIsUUID(expectedRevision) else { throw HmeError("invalid-request") }
         return try locked("catalog") { directory in
             let current = try catalog(directory)
@@ -103,28 +106,30 @@ extension NativeHmeStore {
 
     func readSiteRules() throws -> HmeSiteRules { try locked("site-rules") { try siteRules($0) } }
 
-    func addExcludedOrigin(_ input: String, expectedRevision: String) throws -> HmeSiteRules {
+    func addExcludedOrigin(_ input: String, expectedRevision: String, revision: String = UUID().uuidString.lowercased()) throws -> HmeSiteRules {
         guard let origin = try? NativeOrigin.normalize(input) else { throw HmeError("invalid-origin") }
-        return try changeSiteRules(expectedRevision: expectedRevision) { origins in
+        return try changeSiteRules(expectedRevision: expectedRevision, revision: revision) { origins in
             guard !origins.contains(origin) else { throw HmeError("duplicate-origin") }
             guard origins.count < Self.maxExcludedOrigins else { throw HmeError("site-limit") }
             return (origins + [origin]).sorted()
         }
     }
 
-    func removeExcludedOrigin(_ origin: String, expectedRevision: String) throws -> HmeSiteRules {
-        try changeSiteRules(expectedRevision: expectedRevision) { origins in
+    func removeExcludedOrigin(_ origin: String, expectedRevision: String, revision: String = UUID().uuidString.lowercased()) throws -> HmeSiteRules {
+        try changeSiteRules(expectedRevision: expectedRevision, revision: revision) { origins in
             guard origins.contains(origin) else { throw HmeError("invalid-request") }
             return origins.filter { $0 != origin }
         }
     }
 
-    private func changeSiteRules(expectedRevision: String, _ change: ([String]) throws -> [String]) throws -> HmeSiteRules {
+    private func changeSiteRules(expectedRevision: String, revision: String,
+                                 _ change: ([String]) throws -> [String]) throws -> HmeSiteRules
+    {
         guard hmeIsUUID(expectedRevision) else { throw HmeError("invalid-request") }
         return try locked("site-rules") { directory in
             let current = try siteRules(directory)
             guard current.revision == expectedRevision else { throw HmeError("settings-changed") }
-            let next = HmeSiteRules(revision: UUID().uuidString.lowercased(), excludedOrigins: try change(current.excludedOrigins))
+            let next = try HmeSiteRules(revision: revision, excludedOrigins: change(current.excludedOrigins))
             do { try save(next.dictionary, to: directory.appendingPathComponent(Self.siteRulesFile)) }
             catch { throw HmeError("site-rules-unavailable") }
             return next
@@ -133,12 +138,13 @@ extension NativeHmeStore {
 
     func readPreferencesWithRules() throws -> (HmePreferences, HmeSiteRules) {
         try locked("settings") { directory in
-            try locked("site-rules") { _ in (try preferences(directory), try siteRules(directory)) }
+            try locked("site-rules") { _ in try (preferences(directory), siteRules(directory)) }
         }
     }
 
     func readSelectionWithRules(catalogRevision: String? = nil, preferencesRevision: String? = nil,
-                                siteRulesRevision: String? = nil) throws -> (HmePreferences, HmeCatalog, HmeSiteRules) {
+                                siteRulesRevision: String? = nil) throws -> (HmePreferences, HmeCatalog, HmeSiteRules)
+    {
         try locked("catalog") { directory in
             try locked("settings") { _ in
                 try locked("site-rules") { _ in
@@ -156,3 +162,28 @@ extension NativeHmeStore {
         }
     }
 }
+
+extension NativeHmeStore {
+    /// Turns HME off, forgets every saved address and clears the excluded sites. Damaged documents are replaced too.
+    /// All three locks are held, so no reader sees a partial reset. The switch goes OFF first and the exclusions go last:
+    /// if a write fails or the app is stopped in between, what is left never discloses an address.
+    func reset() throws -> (HmePreferences, HmeCatalog, HmeSiteRules) {
+        try locked("catalog") { directory in
+            try locked("settings") { _ in
+                try locked("site-rules") { _ in
+                    func revision() -> String { UUID().uuidString.lowercased() }
+                    let preferences = HmePreferences(revision: revision(), enabled: false)
+                    do { try save(preferences.dictionary, to: directory.appendingPathComponent("hme-settings.v1.json")) }
+                    catch { throw HmeError("settings-unavailable") }
+                    let catalog = HmeCatalog(revision: revision(), entries: [], selectedId: nil)
+                    try saveCatalog(catalog, directory)
+                    let rules = HmeSiteRules(revision: revision(), excludedOrigins: [])
+                    do { try save(rules.dictionary, to: directory.appendingPathComponent(Self.siteRulesFile)) }
+                    catch { throw HmeError("site-rules-unavailable") }
+                    return (preferences, catalog, rules)
+                }
+            }
+        }
+    }
+}
+#endif

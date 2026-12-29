@@ -108,7 +108,7 @@ test('NativePolicy.swift exposes the exact Shared Interfaces (static contract)',
     /struct NativePolicySnapshot\b/, /struct NativeMigrationReceipt\b/, /struct NativeMigrationCandidate\b/,
     /struct NativePolicyError\b[^{]*Error|struct NativePolicyError\b/, /let code: String/,
     /final class NativePolicyStore|class NativePolicyStore|struct NativePolicyStore/,
-    /init\(directory: URL\?/, /static func appGroup\(\)/, /__APP_GROUP_IDENTIFIER__/,
+    /init\(directory: URL\?/, /static func appGroup\(\)/, /forInfoDictionaryKey: "IFakerXAppGroupIdentifier"/, /identifier\.hasPrefix\("group\."\)/,
     /func readSnapshot\(\) throws/, /func savePolicy\(_ policy: NativePolicy, expectedRevision: String\?\) throws -> NativePolicySnapshot/,
     /func readPending\(\) throws -> NativeMigrationCandidate\?/,
     /func stageImport\(_ policy: NativePolicy, sourceProfile: String\) throws -> NativeMigrationCandidate/,
@@ -121,7 +121,7 @@ test('NativePolicy.swift exposes the exact Shared Interfaces (static contract)',
   for (const code of ERROR_CODES) assert.ok(source.includes(`"${code}"`), `error code ${code}`);
   assert.ok(!source.includes('native-timeout'), 'native-timeout is background-only');
   assert.doesNotMatch(source, /UserDefaults|NSFileCoordinator|\.modificationDate|contentModificationDateKey|print\(|NSLog|os_log/, 'no private fallback, per-file coordinators, timestamps or logging');
-  assert.doesNotMatch(source, /containerURL\(forSecurityApplicationGroupIdentifier:\s*"group\./, 'group identifier is substituted at preparation');
+  assert.doesNotMatch(source, /containerURL\(forSecurityApplicationGroupIdentifier:\s*"group\./, 'the group identifier comes from Info.plist, which takes it from the project');
 });
 
 test('NativePolicy.swift initializes without consent, fails closed on known loss and never edits an unprepared false policy (static contract)', () => {
@@ -189,7 +189,7 @@ test('NativePolicy.swift models the optional strict passwordPolicy contract (sta
   const source = readHostGroup('policy');
   assert.match(source, /struct NativePasswordPolicy: Codable, Equatable/);
   assert.match(source, /required: \["length", "digits", "lowercase", "uppercase", "symbols"\]/, 'exact fields, no extras');
-  assert.match(source, /lengthRange = 8\.\.\.128/);
+  assert.match(source, /lengthRange = 8 \.\.\. 128/);
   assert.match(source, /var passwordPolicy: NativePasswordPolicy\?/, 'optional so legacy hashes stay unchanged');
   assert.equal(source.match(/optional: \["passwordPolicy"\]/g).length, 2, 'site override and default behavior');
   assert.match(source, /container\.contains\(NativePolicyKey\("passwordPolicy"\)\)/, 'explicit null fails closed');

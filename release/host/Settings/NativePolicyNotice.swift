@@ -46,6 +46,7 @@ struct NativePolicyNotice: View {
                     .accessibilityIdentifier("import-legacy-settings")
             } footer: {
                 Text(HostStrings.text("legacy-settings-found")).accessibilityIdentifier("legacy-settings-found")
+                    .foregroundStyle(HostTheme.supportingText)
             }
         }
         if model.cleanupNeeded {
@@ -61,6 +62,7 @@ struct NativePolicyNotice: View {
                 }
             } footer: {
                 Text(HostStrings.text("cleanup-pending")).accessibilityIdentifier("cleanup-pending")
+                    .foregroundStyle(HostTheme.supportingText)
             }
         }
     }
@@ -101,11 +103,20 @@ struct NativeReloadToast: View {
         }
         .task(id: model.showsReloadNotice) {
             guard model.showsReloadNotice else { return }
+            announce()
+            // VoiceOver may not reach the toast in time, so it stays until it is closed.
+            guard !UIAccessibility.isVoiceOverRunning else { return }
             // A cancelled wait means the toast left the screen, so the reminder stays pending.
             do { try await Task.sleep(nanoseconds: 5_000_000_000) } catch { return }
             model.dismissReloadNotice()
         }
         .animation(.easeOut(duration: 0.2), value: model.showsReloadNotice)
+    }
+
+    /// Queued, so that it does not cut off what VoiceOver says when an editor closes.
+    private func announce() {
+        let message = NSAttributedString(string: HostStrings.text("reload-needed"), attributes: [.accessibilitySpeechQueueAnnouncement: true])
+        UIAccessibility.post(notification: .announcement, argument: message)
     }
 }
 #endif

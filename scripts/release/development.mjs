@@ -1,13 +1,15 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { pathToFileURL } from 'node:url';
-import { fingerprint, validateConfig } from './preflight.mjs';
-import { buildConfigOwners } from './project.mjs';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { validateConfig } from './preflight.mjs';
+import { PACKAGE_ARGUMENTS, PROJECT_FILE, checkProjectFingerprint } from './checked-in-project.mjs';
+import { checkFingerprint, manualSigningArguments } from './release-io.mjs';
 import { runCommand, validateNativeBundle } from './release.mjs';
 import { validateArtifactFlavor, hostLocaleFilesFor, hmeCompilationArguments, validateBuildSettingsOutput, validateCompileLog, compileModulesFor } from './artifact-flavor.mjs';
 import { validateKeyboardManifest, validateKeyboardEntitlements, keyboardBundleEntries } from './keyboard-contract.mjs';
 
+const defaultRoot = fileURLToPath(new URL('../../', import.meta.url));
 const DEVELOPMENT_FLAVORS = ['standard', 'debug-hme'];
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -53,23 +55,6 @@ export async function readDevelopmentSigning(filename, config) {
     throw new Error('Invalid development signing file');
   }
   return { certificateSha1: input.certificateSha1.toLowerCase(), profiles: input.provisioningProfiles };
-}
-
-export function patchDevelopmentSigning(source, config, signing) {
-  const configOwners = buildConfigOwners(source);
-  let targets = 0;
-  const result = source.replace(/([A-F0-9]{24}) \/\* ([^\n]+) \*\/ = \{\n\t\t\tisa = XCBuildConfiguration;(?:\n\t\t\tbaseConfigurationReference = [^;]+;)?\n\t\t\tbuildSettings = \{([\s\S]*?)\n\t\t\t\};\n\t\t\tname = (Debug|Release);\n\t\t\};/g, (block, identifier, title) => {
-    const owner = title.includes('PBXNativeTarget') ? title : (configOwners.get(identifier) || title);
-    if (!owner.includes('PBXNativeTarget')) return block;
-    const extension = owner.includes(`"${config.appName} Extension"`);
-    const bundleId = `${config.bundleId}${extension ? '.Extension' : ''}`;
-    if (!extension && !owner.includes(`"${config.appName}"`)) throw new Error('Unexpected development target');
-    if ((block.match(/CODE_SIGN_STYLE = Automatic;/g) || []).length !== 1 || /PROVISIONING_PROFILE|CODE_SIGN_IDENTITY|ENABLE_DEBUG_DYLIB/.test(block)) throw new Error('Unexpected inherited development signing');
-    targets += 1;
-    return block.replace('CODE_SIGN_STYLE = Automatic;', `CODE_SIGN_STYLE = Manual;\n\t\t\t\tENABLE_DEBUG_DYLIB = NO;\n\t\t\t\tCODE_SIGN_IDENTITY = "${signing.certificateSha1}";\n\t\t\t\tPROVISIONING_PROFILE_SPECIFIER = "${signing.profiles[bundleId]}";`);
-  });
-  if (targets !== 4) throw new Error(`Unexpected development configuration count (${targets})`);
-  return result;
 }
 
 export async function validateDevelopmentBundle({ appPath, report, signing, deviceId, logDir, run = runCommand }) {
@@ -123,32 +108,33 @@ export async function validateDevelopmentSignatures({ appPath, report, signing, 
   return true;
 }
 
-export async function buildDevelopment({ preparedDir, outputDir, signingPath, deviceId, run = runCommand }) {
+export async function buildDevelopment({ preparedDir, outputDir, signingPath, deviceId, run = runCommand, repositoryRoot = defaultRoot }) {
   if (!/^[A-Fa-f0-9]{8}-[A-Fa-f0-9]{16}$/.test(deviceId || '')) throw new Error('Explicit development device UDID required');
   const report = JSON.parse(await fs.readFile(path.join(preparedDir, 'report.json'), 'utf8'));
   const flavor = validateArtifactFlavor(report, DEVELOPMENT_FLAVORS);
   const config = validateConfig(report.config);
-  if (report.phase !== 'prepared' || report.upload !== 'not-run' || !report.projectRelativeDir || path.isAbsolute(report.projectRelativeDir) || report.projectRelativeDir.split(path.sep).includes('..')) throw new Error('Invalid development prepared report');
-  const project = path.join(preparedDir, report.projectRelativeDir);
-  if (!same(await fingerprint(project), report.projectFingerprint)) throw new Error('Prepared development project changed');
+  if (report.phase !== 'prepared' || report.upload !== 'not-run') throw new Error('Invalid development prepared report');
+  const extensionDir = path.resolve(preparedDir, 'extension');
+  const checkInputs = async () => {
+    await checkProjectFingerprint(repositoryRoot, report.projectFingerprint);
+    await checkFingerprint(extensionDir, report.resources);
+  };
+  await checkInputs();
   if (!report.hostLocalizations || !same(Object.keys(report.hostLocalizations).sort(), [...hostLocaleFilesFor(flavor)].sort())) throw new Error('Prepared native localization set does not match the artifact flavor');
   const signing = await readDevelopmentSigning(signingPath, config);
   await fs.mkdir(outputDir);
-  const copiedProject = path.join(outputDir, 'project');
-  await fs.cp(project, copiedProject, { recursive: true, errorOnExist: true });
-  const pbxPath = path.join(copiedProject, `${config.appName}.xcodeproj/project.pbxproj`);
-  await fs.writeFile(pbxPath, patchDevelopmentSigning(await fs.readFile(pbxPath, 'utf8'), config, signing));
   const derivedData = path.join(outputDir, 'DerivedData');
-  const common = ['-project', path.join(copiedProject, `${config.appName}.xcodeproj`), '-scheme', config.appName,
-    '-configuration', 'Debug', '-destination', `platform=iOS,id=${deviceId}`, '-derivedDataPath', derivedData, 'CODE_SIGNING_ALLOWED=YES', ...hmeCompilationArguments(flavor)];
+  const project = ['-project', path.join(path.resolve(repositoryRoot), PROJECT_FILE)];
+  const settings = [...hmeCompilationArguments(flavor, 'Debug'), `IFAKERX_EXTENSION_RESOURCES_DIR=${extensionDir}`, ...manualSigningArguments(config, signing)];
   if (flavor === 'debug-hme') {
-    const settingsArgs = ['-project', path.join(copiedProject, `${config.appName}.xcodeproj`), '-alltargets', '-configuration', 'Debug',
-      '-sdk', 'iphoneos', 'CODE_SIGNING_ALLOWED=YES', ...hmeCompilationArguments(flavor), '-showBuildSettings'];
-    const settings = await execute(run, 'xcodebuild', settingsArgs, { logPath: path.join(outputDir, 'build-settings.log') });
-    validateBuildSettingsOutput(`${settings.stdout || ''}`, { appName: config.appName, flavor });
+    const shown = await execute(run, 'xcodebuild', [...project, '-target', config.appName, '-target', `${config.appName} Extension`, '-configuration', 'Debug',
+      '-sdk', 'iphoneos', ...PACKAGE_ARGUMENTS, '-showBuildSettings', ...settings], { logPath: path.join(outputDir, 'build-settings.log') });
+    validateBuildSettingsOutput(`${shown.stdout || ''}`, { appName: config.appName, flavor });
   }
-  const built = await execute(run, 'xcodebuild', [...common, 'build'], { logPath: path.join(outputDir, 'build.log') });
+  const built = await execute(run, 'xcodebuild', [...project, '-scheme', config.appName, '-configuration', 'Debug', '-destination', `platform=iOS,id=${deviceId}`,
+    '-derivedDataPath', derivedData, ...PACKAGE_ARGUMENTS, 'build', ...settings], { logPath: path.join(outputDir, 'build.log') });
   validateCompileLog(`${built.stdout || ''}${built.stderr || ''}`, flavor, compileModulesFor(config.appName));
+  await checkInputs();
   const appPath = path.join(derivedData, 'Build/Products/Debug-iphoneos', `${config.appName}.app`);
   await validateDevelopmentBundle({ appPath, report, signing, deviceId, logDir: outputDir, run });
   const result = { ...report, phase: 'development-verified', deviceId, appPath, signing, installed: false, upload: 'not-run' };

@@ -1,4 +1,25 @@
 import Foundation
+
+/// What newer settings hold for a rule that is open in the editor. The typed draft is kept either way.
+struct NativeSiteRebase {
+    /// The latest stored rule. Nil for a new rule and for one removed meanwhile.
+    let stored: NativeSiteOverride?
+    let removed: Bool
+    /// The latest settings no longer allow automatic filling for this draft, so it has to be allowed again.
+    let revokesApproval: Bool
+
+    init(policy: NativePolicy, originalOrigin: String?) {
+        let stored = originalOrigin.flatMap { origin in policy.siteOverrides.first { $0.origin == origin } }
+        let defaults = policy.effectiveDefaultBehavior
+        let allowed = originalOrigin == nil
+            ? defaults.mode == "auto" && defaults.autoApproved
+            : stored?.mode == "auto" && stored?.autoApproved == true
+        self.stored = stored
+        removed = originalOrigin != nil && stored == nil
+        revokesApproval = !allowed
+    }
+}
+
 #if canImport(UIKit)
 import SwiftUI
 import UIKit
@@ -19,7 +40,7 @@ struct NativeSiteBehaviorsView: View {
                         Text(HostStrings.text("default-behavior"))
                     }.accessibilityIdentifier("defaults-link")
                 } footer: {
-                    Text(HostStrings.text("defaults-description"))
+                    Text(HostStrings.text("defaults-description")).foregroundStyle(HostTheme.supportingText)
                 }
                 Section(HostStrings.text("site-overrides")) {
                     if snapshot.policy.siteOverrides.isEmpty {
@@ -41,7 +62,7 @@ struct NativeSiteBehaviorsView: View {
                 }
             }
         }
-        .searchable(text: $searchText)
+        .modifier(NativeSiteSearchable(text: $searchText, hasSites: model.snapshot?.policy.siteOverrides.isEmpty == false))
         .textInputAutocapitalization(.never)
         .autocorrectionDisabled()
         .navigationTitle(HostStrings.text("site-behavior"))
@@ -111,9 +132,15 @@ private struct NativeSiteEditor: View {
     @State private var site: NativeSiteOverride
     @State private var passwordPolicy: NativePasswordPolicy
     @State private var initialPasswordPolicy: NativePasswordPolicy
+    /// The stored rule, its origin and the settings revision that the draft is saved against. A reload moves them forward.
+    @State private var baseline: NativeSiteOverride
+    @State private var originalOrigin: String?
+    @State private var expectedRevision: String
+    @State private var conflictKey: String?
     @State private var consent: AutoConsentRequest?
     /// The site named when automatic filling was allowed. Empty when no valid site was named, which matches no site.
     @State private var approvedOrigin: String?
+    @State private var saving = false
 
     init(model: NativeSettingsModel, selection: SiteEditorSelection) {
         self.model = model
@@ -123,9 +150,12 @@ private struct NativeSiteEditor: View {
         let policy = selection.site.passwordPolicy ?? inherited ?? .builtIn
         _passwordPolicy = State(initialValue: policy)
         _initialPasswordPolicy = State(initialValue: policy)
+        _baseline = State(initialValue: selection.site)
+        _originalOrigin = State(initialValue: selection.originalOrigin)
+        _expectedRevision = State(initialValue: selection.revision)
     }
 
-    private var hasUnsavedChanges: Bool { site != selection.site || passwordPolicy != initialPasswordPolicy }
+    private var hasUnsavedChanges: Bool { site != baseline || passwordPolicy != initialPasswordPolicy }
 
     /// The password classes count only while their section is shown.
     private var canSave: Bool {
@@ -136,12 +166,19 @@ private struct NativeSiteEditor: View {
     var body: some View {
         NavigationStack {
             Form {
+                if let conflictKey {
+                    Section {} footer: {
+                        Label(HostStrings.text(conflictKey), systemImage: "exclamationmark.triangle")
+                            .foregroundStyle(HostTheme.supportingText)
+                            .accessibilityIdentifier("site-conflict")
+                    }
+                }
                 Section {
                     TextField(HostStrings.text("https-site"), text: $site.origin)
                         .textContentType(.URL).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                         .accessibilityIdentifier("site-origin")
                 } footer: {
-                    Text(HostStrings.text("origin-help")).font(.footnote).foregroundStyle(.secondary)
+                    Text(HostStrings.text("origin-help")).font(.footnote).foregroundStyle(HostTheme.supportingText)
                         .modifier(NativeInputFooter(model: model))
                 }
                 Section {
@@ -170,12 +207,14 @@ private struct NativeSiteEditor: View {
                         Text(HostStrings.text("phone-warning"))
                         Text(HostStrings.text("all-profiles"))
                     }
+                    .foregroundStyle(HostTheme.supportingText)
                 }
                 if site.fillPassword {
                     NativePasswordPolicySection(policy: $passwordPolicy, prefix: "site")
                 }
                 NativePolicyNotice(model: model)
             }
+            .disabled(saving)
             .animation(.default, value: site.fillPassword)
             .onAppear { model.clearInputError() }
             .navigationTitle(HostStrings.text(selection.originalOrigin == nil ? "add-site-behavior" : "edit-site-behavior"))
@@ -186,7 +225,7 @@ private struct NativeSiteEditor: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(HostStrings.text("save")) { save() }
-                        .disabled(!canSave)
+                        .disabled(saving || !canSave)
                         .accessibilityIdentifier("site-save")
                 }
             }
@@ -199,11 +238,33 @@ private struct NativeSiteEditor: View {
                     if request.savesOnApproval { save() }
                 }
             } message: { request in
-                Text([request.origin, HostStrings.text("auto-warning")].compactMap { $0 }.joined(separator: "\n\n"))
+                Text([request.origin, HostStrings.text("auto-warning")].compactMap(\.self).joined(separator: "\n\n"))
             }
         }
         .interactiveDismissDisabled(hasUnsavedChanges)
         .tint(HostTheme.accent)
+        .onChange(of: model.canEdit ? model.snapshot?.revision : nil) { rebase(to: $0) }
+    }
+
+    /// After a reload the draft is saved against the latest settings. An untouched draft takes the newer rule.
+    private func rebase(to revision: String?) {
+        guard let revision, revision != expectedRevision, let policy = model.snapshot?.policy else { return }
+        expectedRevision = revision
+        let latest = NativeSiteRebase(policy: policy, originalOrigin: originalOrigin)
+        if latest.revokesApproval, approvedOrigin == nil { approvedOrigin = "" }
+        if latest.removed {
+            originalOrigin = nil
+            conflictKey = "site-removed-elsewhere"
+        } else if let stored = latest.stored {
+            let untouched = !hasUnsavedChanges
+            if passwordPolicy == initialPasswordPolicy {
+                passwordPolicy = stored.passwordPolicy ?? policy.effectiveDefaultBehavior.passwordPolicy ?? .builtIn
+                initialPasswordPolicy = passwordPolicy
+            }
+            if untouched { site = stored }
+            else if stored != baseline { conflictKey = "site-changed-elsewhere" }
+            baseline = stored
+        }
     }
 
     private func requestConsent(savesOnApproval: Bool) {
@@ -212,15 +273,25 @@ private struct NativeSiteEditor: View {
     }
 
     private func save() {
+        // A delayed save closes the editor, so the draft stays fixed until the outcome is known.
+        guard !saving else { return }
+        saving = true
         var saved = site
         saved.origin = NativeOrigin.addingDefaultScheme(site.origin)
         // An unusable policy can only be left behind in the collapsed section, where it must not fail the save.
         saved.passwordPolicy = passwordPolicy.hasClass ? passwordPolicy : initialPasswordPolicy
-        if model.saveSite(saved, originalOrigin: selection.originalOrigin, expectedRevision: selection.revision, approvedOrigin: approvedOrigin) {
-            dismiss()
-        } else if model.inputErrorCode == NativeSettingsModel.approvalNeededCode {
-            model.clearInputError()
-            requestConsent(savesOnApproval: true)
+        Task {
+            defer { saving = false }
+            if await model.confirmed({
+                model.saveSite(saved, originalOrigin: originalOrigin, expectedRevision: expectedRevision, approvedOrigin: approvedOrigin)
+            }) {
+                // This save is not a change made elsewhere, so the closing sheet must not report one.
+                expectedRevision = model.snapshot?.revision ?? expectedRevision
+                dismiss()
+            } else if model.inputErrorCode == NativeSettingsModel.approvalNeededCode {
+                model.clearInputError()
+                requestConsent(savesOnApproval: true)
+            }
         }
     }
 }

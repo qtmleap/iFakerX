@@ -9,7 +9,7 @@ struct NativePasswordPolicySection: View {
     var protectLastClass = false
 
     private func isLastClass(_ keyPath: KeyPath<NativePasswordPolicy, Bool>) -> Bool {
-        protectLastClass && policy[keyPath: keyPath] && [policy.digits, policy.lowercase, policy.uppercase, policy.symbols].filter { $0 }.count == 1
+        protectLastClass && policy[keyPath: keyPath] && [policy.digits, policy.lowercase, policy.uppercase, policy.symbols].filter(\.self).count == 1
     }
 
     var body: some View {
@@ -25,6 +25,7 @@ struct NativePasswordPolicySection: View {
             Text(HostStrings.text("password-section"))
         } footer: {
             Text(HostStrings.text(policy.hasClass ? "password-footer" : "password-none")).accessibilityIdentifier(prefix + "-password-footer")
+                .foregroundStyle(HostTheme.supportingText)
         }
     }
 }
@@ -66,6 +67,7 @@ struct NativeDefaultsEditor: View {
                     Text(HostStrings.text("phone-warning")).accessibilityIdentifier("defaults-phone-note")
                     Text(HostStrings.text("defaults-scope")).accessibilityIdentifier("defaults-footer")
                 }
+                .foregroundStyle(HostTheme.supportingText)
             }.disabled(!model.canEdit)
             if behavior.fillPassword {
                 NativePasswordPolicySection(policy: passwordPolicy, prefix: "defaults", protectLastClass: true).disabled(!model.canEdit)

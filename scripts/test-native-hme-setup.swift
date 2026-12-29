@@ -5,7 +5,7 @@ func require(_ condition: @autoclosure () throws -> Bool, _ message: String) {
     FileHandle.standardError.write(Data((message + "\n").utf8)); exit(1)
 }
 
-// The Node harness owns this directory, so fixtures are removed even after exit(1), a crash or a timeout.
+/// The Node harness owns this directory, so fixtures are removed even after exit(1), a crash or a timeout.
 let fixtureBase = ProcessInfo.processInfo.environment["IFAKERX_TEST_FIXTURE_ROOT"]
     .map { URL(fileURLWithPath: $0, isDirectory: true) } ?? FileManager.default.temporaryDirectory
 let root = fixtureBase.appendingPathComponent(UUID().uuidString)
@@ -16,7 +16,7 @@ func fixture(_ name: String) throws -> (NativeHmeStore, HmeSettingsModel) {
     let directory = root.appendingPathComponent(name)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     let store = NativeHmeStore(directory: directory)
-    let model = HmeSettingsModel(store: store, supported: true)
+    let model = HmeSettingsModel(store: store, supported: true, worker: .immediate())
     model.setEnabled(true)
     require(model.canAddAddress && model.setupRevision != nil, "Fixture must allow a setup")
     return (store, model)
@@ -246,4 +246,5 @@ try MainActor.assumeIsolated {
     try exerciseExternalDisable()
     try exerciseToggleCycleThenReload()
 }
+
 print("Native HME setup checks passed")

@@ -2,6 +2,7 @@ included:
   - release
   - experimental
   - tests
+  - iFakerX
 excluded:
   - "**/.build"
   - "**/DerivedData"

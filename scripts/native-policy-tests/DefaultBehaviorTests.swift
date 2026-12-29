@@ -1,5 +1,5 @@
-import Foundation
 import CryptoKit
+import Foundation
 
 func runDefaultBehavior() {
     do {
@@ -14,11 +14,13 @@ func runDefaultBehavior() {
         for (name, json) in [("null", "null"), ("array", "[]"), ("empty", "{}"), ("extra key", "{\"trigger\":\"load\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false,\"nameStyle\":\"any\",\"x\":1}"),
                              ("missing key", "{\"trigger\":\"load\",\"mode\":\"confirm\",\"autoApproved\":false,\"fillPassword\":false,\"fillTel\":false}"),
                              ("flag number", behaviorJSON().replacingOccurrences(of: "\"fillTel\":false", with: "\"fillTel\":1")),
-                             ("trigger number", behaviorJSON().replacingOccurrences(of: "\"load\"", with: "1"))] {
+                             ("trigger number", behaviorJSON().replacingOccurrences(of: "\"load\"", with: "1"))]
+        {
             check((try? JSONDecoder().decode(NativePolicy.self, from: Data(polWithDefaults(json).utf8))) == nil, "decode rejects defaultBehavior \(name)")
         }
         for (name, json) in [("manual", behaviorJSON(trigger: "manual")), ("unknown trigger", behaviorJSON(trigger: "click")), ("unknown mode", behaviorJSON(mode: "ask")),
-                             ("unapproved auto", behaviorJSON(mode: "auto")), ("unknown style", behaviorJSON(style: "robot"))] {
+                             ("unapproved auto", behaviorJSON(mode: "auto")), ("unknown style", behaviorJSON(style: "robot"))]
+        {
             let decoded = decodePolicy(polWithDefaults(json))
             check(outcome { try decoded.validated() } == "native-invalid-settings", "validate rejects defaultBehavior \(name)")
             let dir = makeDirectory()

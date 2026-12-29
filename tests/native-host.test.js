@@ -26,7 +26,7 @@ test('onboarding is a two-page swipeable carousel drawn in the brand tint', () =
     assert.match(guide, new RegExp(`${illustration}\\(`));
     assert.match(readHostFile('App/HostGuideIllustrations.swift'), new RegExp(`struct ${illustration}: View`));
   }
-  assert.match(readHostFile('App/HostTheme.swift'), /static let accent = adaptive\(light: [^\n]+, dark: /);
+  assert.match(readHostFile('App/HostTheme.swift'), /static let accent = Color\.adaptive\(light: RGBAColor\([^)]+\), dark: RGBAColor\(/);
   const source = app() + settings();
   assert.doesNotMatch(source, /Color\.(?:blue|accentColor)|\.tint\(\.blue\)|\.systemBlue/, 'no untinted system blue');
   const root = readHostFile('App/HostRootView.swift');
@@ -56,9 +56,8 @@ test('actual containing app implements persistent native navigation and honest S
   try {
     fs.copyFileSync(fileURLToPath(new URL('../scripts/test-native-host.swift', import.meta.url)), path.join(directory, 'main.swift'));
     const repositoryRoot = fileURLToPath(new URL('../', import.meta.url));
-    const config = JSON.parse(fs.readFileSync(path.join(repositoryRoot, 'release/config.json'), 'utf8'));
     const assembled = path.join(directory, 'Host.swift');
-    fs.writeFileSync(assembled, await assembleHostSource({ repositoryRoot, config, target: 'app' }));
+    fs.writeFileSync(assembled, await assembleHostSource({ repositoryRoot, target: 'app' }));
     const compile = spawnSync('xcrun', ['swiftc', assembled, path.join(directory, 'main.swift'), '-o', path.join(directory, 'test-host')], { encoding: 'utf8', timeout: 45000 });
     assert.equal(compile.status, 0, `${compile.stdout}\n${compile.stderr}`);
     const separate = spawnSync('xcrun', ['swiftc', ...hostSourceFiles('app'), path.join(directory, 'main.swift'), '-o', path.join(directory, 'test-host-files')], { encoding: 'utf8', timeout: 90000 });
@@ -115,9 +114,9 @@ test('native modal presentations honor the selected app appearance', () => {
     assert.match(source, /\.preferredColorScheme\(HostAppearance\(rawValue: appearance\)\?\.colorScheme\)/, filename);
   }
   const components = readHostFile('App/HostComponents.swift');
-  assert.match(components, /case \.system: return nil/);
-  assert.match(components, /case \.light: return \.light/);
-  assert.match(components, /case \.dark: return \.dark/);
+  assert.match(components, /case \.system: nil/);
+  assert.match(components, /case \.light: \.light/);
+  assert.match(components, /case \.dark: \.dark/);
 });
 
 test('first run is a cover that can always be deferred, and a replay is a closable sheet', () => {
@@ -264,7 +263,7 @@ test('Home is an informative dashboard with one title and no invented values', (
   assert.match(home, /\.navigationTitle\("iFakerX"\)/);
   assert.equal(home.split('"iFakerX"').length, 2, 'the title is not repeated in the content');
   assert.doesNotMatch(home, /home-title/);
-  for (const [key, destination] of [['overview-default', 'openSiteBehavior'], ['excluded-sites', '\\{ navigation\\.tab = \\.whitelist \\}'],
+  for (const [key, destination] of [['overview-default', 'openDefaults'], ['excluded-sites', '\\{ navigation\\.tab = \\.whitelist \\}'],
     ['site-overrides', 'openSiteBehavior'], ['setup-guide', '\\{ navigation\\.showGuide\\(\\) \\}']]) {
     assert.match(home, new RegExp(`overviewRow\\("${key}", symbol: "[^"]+", action: ${destination}`), key);
   }
@@ -321,7 +320,7 @@ test('native excluded sites use a searchable system list, section footer and too
   const source = readHostFile('Settings/NativeExcludedSitesView.swift');
   const list = source.slice(source.indexOf('struct NativeExcludedSitesView: View'), source.indexOf('private struct NativeExcludedEditor: View'));
   assert.match(list, /footer:\s*\{\s*Text\(HostStrings\.text\("excluded-description"\)\)\.accessibilityIdentifier\("excluded-footer"\)/);
-  assert.match(list, /accessibilityIdentifier\("excluded-list"\)\s*\.searchable\(text: \$searchText\)/);
+  assert.match(list, /accessibilityIdentifier\("excluded-list"\)\s*\.modifier\(NativeSiteSearchable\(text: \$searchText, hasSites: /);
   assert.match(list, /ToolbarItem\(placement: \.primaryAction\)[\s\S]*?HostStrings\.text\("add"\)/);
   assert.match(list, /ContentUnavailableView \{[\s\S]*?excluded-empty/);
   assert.doesNotMatch(list, /isActive|activate|scope/);

@@ -1,12 +1,16 @@
 import Foundation
 
 #if canImport(UIKit)
+import QuantumLeapAppInfo
 import SwiftUI
 
 struct HostAboutView: View {
-    private var version: String {
-        let info = Bundle.main.infoDictionary ?? [:]
-        return "\(info["CFBundleShortVersionString"] as? String ?? "—") (\(info["CFBundleVersion"] as? String ?? "—"))"
+    /// The last day, in Japan, on which the built-in phone data is used. It follows `data/phones/metadata.json`.
+    private static let phoneDataExpiry = "2027-02-28"
+
+    private var appVersionText: String {
+        let info = AppInfo()
+        return "\(info.version ?? "—") (\(info.build ?? "—"))"
     }
 
     var body: some View {
@@ -15,7 +19,7 @@ struct HostAboutView: View {
                 VStack(spacing: 4) {
                     HostAppIcon(size: 80).padding(.bottom, 8)
                     Text("iFakerX").font(.title2.bold())
-                    Text(version).monospacedDigit().foregroundStyle(.secondary).accessibilityIdentifier("app-version")
+                    Text(appVersionText).monospacedDigit().foregroundStyle(.secondary).accessibilityIdentifier("app-version")
                     Text(HostStrings.text("about-tagline"))
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
@@ -24,6 +28,14 @@ struct HostAboutView: View {
                 .font(.subheadline)
                 .frame(maxWidth: .infinity)
                 .listRowBackground(Color.clear)
+            }
+            Section(HostStrings.text("data-sources")) {
+                sourceRow("source-postal", detail: "source-postal-detail")
+                sourceRow("source-phone", detail: "source-phone-detail")
+                LabeledContent(HostStrings.text("phone-data-expiry")) {
+                    Text(Self.phoneDataExpiry).monospacedDigit()
+                }
+                .accessibilityIdentifier("phone-data-expiry")
             }
             Section {
                 NavigationLink { HostPrivacyView() } label: {
@@ -35,6 +47,14 @@ struct HostAboutView: View {
         .listStyle(.insetGrouped)
         .navigationTitle(HostStrings.text("about"))
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func sourceRow(_ title: String, detail: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(HostStrings.text(title))
+            Text(HostStrings.text(detail)).font(.footnote).foregroundStyle(HostTheme.supportingText)
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 

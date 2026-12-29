@@ -6,70 +6,153 @@ import Combine
 final class NativeSettingsModel: ObservableObject {
     static let selectableTriggers = ["load", "focus"]
     static let approvalNeededCode = "auto-approval-needed"
-    @Published private(set) var snapshot: NativePolicySnapshot?
-    @Published private(set) var pending: NativeMigrationCandidate?
-    /// A store or read failure. It stops editing until the settings are reloaded.
-    @Published private(set) var errorCode: String?
+    /// Everything read from or written to the store, published as one value so a view never sees half of an update.
+    private struct State: Equatable {
+        var snapshot: NativePolicySnapshot?
+        var pending: NativeMigrationCandidate?
+        var errorCode: String?
+        var isMissing = false
+        var cleanupNeeded = false
+        var legacyRevision: String?
+        var isLoaded = false
+    }
+
+    /// Applies the outcome of a store job and returns whether the job succeeded.
+    private typealias Change = (inout State) -> Bool
+
+    /// What views read. It may already contain edits whose save is still queued.
+    @Published private var shown = State()
+    /// What the finished jobs established. It replaces `shown` once no newer job is outstanding.
+    private var settled = State()
+    private var lastTicket = 0
+    private var lastJobSucceeded = true
     /// A rejected entry in an editor. The loaded settings stay valid and editable.
     @Published private(set) var inputErrorCode: String?
     @Published private(set) var reloadNeeded = false
-    @Published private(set) var isMissing = false
-    @Published private(set) var cleanupNeeded = false
-    private(set) var legacyRevision: String?
     private let store: NativePolicyStore
+    private let worker: NativeStoreWorker
 
-    init(store: NativePolicyStore) { self.store = store }
+    /// File work runs on `worker`, so no call below blocks the main thread. A `Bool` result reports whether the edit was
+    /// accepted; a save that the store refuses later is taken back and reported in `errorCode`.
+    init(store: NativePolicyStore, worker: NativeStoreWorker = NativeStoreWorker(label: "settings")) {
+        self.store = store
+        self.worker = worker
+    }
 
+    var snapshot: NativePolicySnapshot? { shown.snapshot }
+    var pending: NativeMigrationCandidate? { shown.pending }
+    /// A store or read failure. It stops editing until the settings are reloaded.
+    var errorCode: String? { shown.errorCode }
+    var isMissing: Bool { shown.isMissing }
+    var cleanupNeeded: Bool { shown.cleanupNeeded }
+    var legacyRevision: String? { shown.legacyRevision }
     var canEdit: Bool { snapshot != nil && errorCode == nil }
-    var settingsState: HostSettingsState { HostSettingsState(isLoaded: snapshot != nil, errorCode: errorCode) }
+    /// Settings that are still being read for the first time are not reported as a problem.
+    var settingsState: HostSettingsState { HostSettingsState(isLoaded: snapshot != nil || !shown.isLoaded, errorCode: errorCode) }
     /// A store failure has its own inline notice and outranks this reminder.
     var showsReloadNotice: Bool { reloadNeeded && errorCode == nil }
 
     func dismissReloadNotice() { reloadNeeded = false }
 
-    func reload() {
-        errorCode = nil
-        inputErrorCode = nil
-        isMissing = false
-        snapshot = nil
-        pending = nil
-        cleanupNeeded = false
-        legacyRevision = nil
-        do { snapshot = try store.prepareForApp() }
-        catch let error as NativePolicyError {
-            switch error.code {
-            case "native-settings-absent": isMissing = true
-            case "migration-pending": legacyRevision = try? store.readSnapshot().revision
-            default: errorCode = error.code
-            }
-        } catch { errorCode = "native-unavailable" }
-        guard errorCode == nil else { return }
-        do {
-            pending = try store.readPending()
-            cleanupNeeded = snapshot != nil && pending != nil
-        } catch let error as NativePolicyError where error.code == "native-invalid-settings" && snapshot != nil {
-        } catch { setError(error) }
+    /// Outcomes arrive in the order the jobs were issued. One that a newer job has overtaken is only recorded, so it
+    /// cannot replace a later edit on screen.
+    private func submit(showing preview: ((inout State) -> Void)? = nil, changesPages: Bool = false, _ job: @escaping () -> Change) -> Bool {
+        lastTicket += 1
+        let ticket = lastTicket
+        preview?(&shown)
+        return worker.run(job) { [weak self] change in
+            guard let self else { return false }
+            lastJobSucceeded = change(&settled)
+            if lastJobSucceeded, changesPages { reloadNeeded = true }
+            if ticket == lastTicket, shown != settled { shown = settled }
+            return lastJobSucceeded
+        }
     }
 
+    /// Makes one edit and waits until the store has taken or refused it. A sheet that must keep its draft on a conflict
+    /// closes on this result, not on the edit being accepted.
+    func confirmed(_ edit: () -> Bool) async -> Bool {
+        guard edit() else { return false }
+        return await withCheckedContinuation { continuation in
+            // Queued in the same turn as the edit, so no other job can report in between.
+            _ = worker.run {} completion: {
+                continuation.resume(returning: self.lastJobSucceeded); return true
+            }
+        }
+    }
+
+    /// The previous settings stay on screen until the new ones are read.
+    func reload() {
+        inputErrorCode = nil
+        let store = store
+        _ = submit {
+            let loaded = Self.load(store)
+            return { $0 = loaded; return loaded.errorCode == nil }
+        }
+    }
+
+    private nonisolated static func load(_ store: NativePolicyStore) -> State {
+        var state = State(isLoaded: true)
+        do { state.snapshot = try store.prepareForApp() }
+        catch let error as NativePolicyError {
+            switch error.code {
+                case "native-settings-absent": state.isMissing = true
+                case "migration-pending": state.legacyRevision = try? store.readSnapshot().revision
+                default: state.errorCode = error.code
+            }
+        } catch { state.errorCode = code(error) }
+        guard state.errorCode == nil else { return state }
+        do {
+            state.pending = try store.readPending()
+            state.cleanupNeeded = state.snapshot != nil && state.pending != nil
+        } catch let error as NativePolicyError where error.code == "native-invalid-settings" && state.snapshot != nil {
+        } catch { state.errorCode = code(error) }
+        return state
+    }
+
+    /// Shows the edit at once under the revision it will be stored with, so the next edit builds on it.
     @discardableResult
     func save(_ policy: NativePolicy, expectedRevision: String?) -> Bool {
-        do {
-            snapshot = try store.savePolicy(policy, expectedRevision: expectedRevision)
-            errorCode = nil
-            isMissing = false
-            reloadNeeded = true
-            return true
-        } catch { setError(error); return false }
+        let stored: NativePolicy
+        do { stored = try NativePolicyStore.storedPolicy(policy) } catch { return refuse(Self.code(error)) }
+        guard expectedRevision == snapshot?.revision else { return refuse("stale-settings") }
+        let revision = UUID().uuidString
+        let store = store
+        return submit(showing: {
+            $0.snapshot = NativePolicySnapshot(revision: revision, policy: stored, migrationReceipt: $0.snapshot?.migrationReceipt ?? .fresh)
+        }, changesPages: true, {
+            let result = Result { try store.savePolicy(policy, expectedRevision: expectedRevision, revision: revision) }
+            return { state in
+                switch result {
+                    case let .success(snapshot):
+                        state.snapshot = snapshot
+                        state.errorCode = nil
+                        state.isMissing = false
+                        return true
+                    case let .failure(error):
+                        // An edit built on one that was never stored fails with it. The first failure is the one to report.
+                        if state.errorCode == nil || expectedRevision == state.snapshot?.revision { state.errorCode = Self.code(error) }
+                        return false
+                }
+            }
+        })
     }
 
     func clearInputError() { inputErrorCode = nil }
 
     private func rejectInput(_ code: String) -> Bool { inputErrorCode = code; return false }
 
+    /// Stops editing without asking the store.
+    private func refuse(_ code: String) -> Bool {
+        settled.errorCode = code
+        shown.errorCode = code
+        return false
+    }
+
     @discardableResult
     func addExcluded(_ input: String, expectedRevision: String?) -> Bool {
         inputErrorCode = nil
-        guard var policy = snapshot?.policy else { errorCode = "native-settings-absent"; return false }
+        guard var policy = snapshot?.policy else { return refuse("native-settings-absent") }
         guard let origin = try? NativeOrigin.normalize(input) else { return rejectInput("invalid-origin") }
         guard !policy.excludedOrigins.contains(origin) else { return rejectInput("duplicate-origin") }
         guard policy.excludedOrigins.count < 100 else { return rejectInput("site-limit") }
@@ -79,7 +162,7 @@ final class NativeSettingsModel: ObservableObject {
 
     @discardableResult
     func removeExcluded(_ origin: String, expectedRevision: String?) -> Bool {
-        guard var policy = snapshot?.policy else { errorCode = "native-settings-absent"; return false }
+        guard var policy = snapshot?.policy else { return refuse("native-settings-absent") }
         policy.excludedOrigins.removeAll { $0 == origin }
         return save(policy, expectedRevision: expectedRevision)
     }
@@ -88,7 +171,7 @@ final class NativeSettingsModel: ObservableObject {
     @discardableResult
     func saveSite(_ site: NativeSiteOverride, originalOrigin: String?, expectedRevision: String?, approvedOrigin: String? = nil) -> Bool {
         inputErrorCode = nil
-        guard var policy = snapshot?.policy else { errorCode = "native-settings-absent"; return false }
+        guard var policy = snapshot?.policy else { return refuse("native-settings-absent") }
         guard Self.selectableTriggers.contains(site.trigger), site.passwordPolicy?.isValid ?? true else { return rejectInput("native-invalid-settings") }
         guard let origin = try? NativeOrigin.normalize(site.origin) else { return rejectInput("invalid-origin") }
         var normalized = site
@@ -100,7 +183,7 @@ final class NativeSettingsModel: ObservableObject {
         }
         if let originalOrigin {
             guard let index = policy.siteOverrides.firstIndex(where: { $0.origin == originalOrigin }) else {
-                errorCode = "stale-settings"; return false
+                return refuse("stale-settings")
             }
             policy.siteOverrides[index] = normalized
         } else {
@@ -112,8 +195,8 @@ final class NativeSettingsModel: ObservableObject {
 
     @discardableResult
     func saveDefaults(_ behavior: NativeBehavior, expectedRevision: String?) -> Bool {
-        guard var policy = snapshot?.policy else { errorCode = "native-settings-absent"; return false }
-        guard Self.selectableTriggers.contains(behavior.trigger), behavior.passwordPolicy?.isValid ?? true else { errorCode = "native-invalid-settings"; return false }
+        guard var policy = snapshot?.policy else { return refuse("native-settings-absent") }
+        guard Self.selectableTriggers.contains(behavior.trigger), behavior.passwordPolicy?.isValid ?? true else { return refuse("native-invalid-settings") }
         policy.defaultBehavior = behavior
         return save(policy, expectedRevision: expectedRevision)
     }
@@ -137,50 +220,71 @@ final class NativeSettingsModel: ObservableObject {
 
     @discardableResult
     func removeSite(_ origin: String, expectedRevision: String?) -> Bool {
-        guard var policy = snapshot?.policy else { errorCode = "native-settings-absent"; return false }
+        guard var policy = snapshot?.policy else { return refuse("native-settings-absent") }
         policy.siteOverrides.removeAll { $0.origin == origin }
         return save(policy, expectedRevision: expectedRevision)
     }
 
     @discardableResult
     func adopt(_ candidate: NativeMigrationCandidate, expectedRevision: String?) -> Bool {
-        do {
-            snapshot = try store.adoptPending(candidateId: candidate.candidateId, hash: candidate.hash,
-                                              sourceProfile: candidate.sourceProfile, expectedRevision: expectedRevision)
-            do { pending = try store.readPending(); cleanupNeeded = pending != nil }
-            catch { pending = candidate; cleanupNeeded = true }
-            errorCode = nil
-            isMissing = false
-            reloadNeeded = true
-            return true
-        } catch { setError(error); return false }
+        let store = store
+        return submit(changesPages: true) {
+            let result = Result { try store.adoptPending(candidateId: candidate.candidateId, hash: candidate.hash,
+                                                         sourceProfile: candidate.sourceProfile, expectedRevision: expectedRevision) }
+            guard case let .success(snapshot) = result else { return Self.failure(result) }
+            // Unreadable leftovers are offered for cleanup.
+            let leftover = Result { try store.readPending() }
+            return { state in
+                state.snapshot = snapshot
+                state.pending = (try? leftover.get()) ?? nil
+                if case .failure = leftover { state.pending = candidate }
+                state.cleanupNeeded = state.pending != nil
+                state.errorCode = nil
+                state.isMissing = false
+                return true
+            }
+        }
     }
 
     @discardableResult
     func discard(_ candidate: NativeMigrationCandidate) -> Bool {
-        do { try store.discardPending(candidateId: candidate.candidateId); pending = nil; errorCode = nil; cleanupNeeded = false; return true }
-        catch {
-            if canEdit && cleanupNeeded { errorCode = nil }
-            else { setError(error) }
-            return false
+        let store = store
+        return submit {
+            let result = Result { try store.discardPending(candidateId: candidate.candidateId) }
+            return { state in
+                guard case let .failure(error) = result else {
+                    state.pending = nil
+                    state.errorCode = nil
+                    state.cleanupNeeded = false
+                    return true
+                }
+                // A leftover that cannot be removed does not block loaded settings.
+                if state.snapshot == nil || state.errorCode != nil || !state.cleanupNeeded { state.errorCode = Self.code(error) }
+                return false
+            }
         }
     }
 
     @discardableResult
     func reset() -> Bool {
-        do {
-            snapshot = try store.resetPolicy()
-            pending = nil
-            errorCode = nil
-            isMissing = false
-            reloadNeeded = true
-            cleanupNeeded = false
-            return true
-        } catch { setError(error); return false }
+        let store = store
+        return submit(changesPages: true) {
+            let result = Result { try store.resetPolicy() }
+            guard case let .success(snapshot) = result else { return Self.failure(result) }
+            return { state in
+                state = State(snapshot: snapshot, isLoaded: true)
+                return true
+            }
+        }
     }
 
-    private func setError(_ error: Error) {
-        errorCode = (error as? NativePolicyError)?.code ?? "native-unavailable"
+    private nonisolated static func failure(_ result: Result<some Any, Error>) -> Change {
+        { state in
+            if case let .failure(error) = result { state.errorCode = code(error) }
+            return false
+        }
     }
+
+    private nonisolated static func code(_ error: Error) -> String { (error as? NativePolicyError)?.code ?? "native-unavailable" }
 }
 #endif

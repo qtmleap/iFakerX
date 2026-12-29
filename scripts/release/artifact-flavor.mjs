@@ -2,10 +2,8 @@ export const REPORT_SCHEMA_VERSION = 2;
 export const ARTIFACT_FLAVORS = Object.freeze(['standard', 'debug-hme', 'public-hme']);
 export const HME_LOCALE_FILES = Object.freeze(['en.lproj/ExperimentalHme.strings', 'ja.lproj/ExperimentalHme.strings']);
 export const STANDARD_LOCALE_FILES = Object.freeze(['en.lproj/Localizable.strings', 'ja.lproj/Localizable.strings']);
-export const HME_COMPILATION_ARGUMENT = 'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) DEBUG IFAKERX_HME_EXPERIMENT';
-export const PUBLIC_HME_COMPILATION_ARGUMENT = 'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) IFAKERX_HME_PUBLIC';
 export const FORBIDDEN_HME_MARKERS = Object.freeze(['maildomainws', 'www.icloud.com', 'startIcloudJob', 'function icloudJob', 'approve-create', 'needs-creation']);
-export const PUBLIC_APP_MARKERS = Object.freeze(['hme-setup-address', 'hme-selected-address']);
+export const PUBLIC_APP_MARKERS = Object.freeze(['hme-setup-address', 'hme-apple-receiver']);
 export const PUBLIC_EXTENSION_MARKERS = Object.freeze(['NativeHmeStore', 'hme-catalog.v1.json', 'get-preferences', 'get-selected']);
 export const EXPERIMENT_MARKERS = Object.freeze(['ifakerx-hme', 'ExperimentalHme', 'IFAKERX_HME_EXPERIMENT', 'IFAKERX_HME_PUBLIC', 'maildomainws', 'www.icloud.com',
   'hme-settings', 'hme-journal', 'HmeSettings', 'HmeSetup', 'HmeStore', 'HmeBridge', 'HmeSiteRule', 'hme-site-rules', 'NativeHme', 'createHmeNativeClient', 'createHmeAuthority',
@@ -26,9 +24,18 @@ export function hostLocaleFilesFor(flavor) {
   return flavor !== 'standard' ? [...STANDARD_LOCALE_FILES, ...HME_LOCALE_FILES] : [...STANDARD_LOCALE_FILES];
 }
 
-export function hmeCompilationArguments(flavor) {
+/** The value of IFAKERX_FLAVOR_CONDITIONS, which the checked-in project passes to the Swift compiler for its own targets only. */
+export function flavorConditions(flavor, configuration = 'Release') {
   if (!ARTIFACT_FLAVORS.includes(flavor)) throw new Error('Unknown or missing artifact flavor');
-  return flavor === 'debug-hme' ? [HME_COMPILATION_ARGUMENT] : flavor === 'public-hme' ? [PUBLIC_HME_COMPILATION_ARGUMENT] : [];
+  if (!['Debug', 'Release'].includes(configuration)) throw new Error('Unknown build configuration');
+  if (flavor === 'standard') return '';
+  if (flavor === 'debug-hme') return 'DEBUG IFAKERX_HME_EXPERIMENT';
+  return configuration === 'Debug' ? 'DEBUG IFAKERX_HME_PUBLIC' : 'IFAKERX_HME_PUBLIC';
+}
+
+/** The project builds public-hme by default, so every flavor is passed explicitly. */
+export function hmeCompilationArguments(flavor, configuration = 'Release') {
+  return [`IFAKERX_ARTIFACT_FLAVOR=${flavor}`, `IFAKERX_FLAVOR_CONDITIONS=${flavorConditions(flavor, configuration)}`];
 }
 
 export function findExperimentMarkers(bytes) {
@@ -74,6 +81,8 @@ export function validateBuildSettingsOutput(output, { appName, flavor }) {
     const lines = [...body.matchAll(/^\s*SWIFT_ACTIVE_COMPILATION_CONDITIONS = (.*)$/gm)];
     const tokens = lines.flatMap((line) => line[1].trim().split(/\s+/).filter(Boolean));
     const enabled = tokens.includes('IFAKERX_HME_EXPERIMENT');
+    const selected = [...body.matchAll(/^\s*IFAKERX_ARTIFACT_FLAVOR = (.*)$/gm)].map((line) => line[1].trim());
+    if (selected.some((value) => value !== flavor)) throw new Error(`Build settings select another artifact flavor for ${target}`);
     if (flavor === 'public-hme') {
       const configuration = [...body.matchAll(/^\s*CONFIGURATION = (.*)$/gm)].map((line) => line[1].trim());
       const optimization = [...body.matchAll(/^\s*SWIFT_OPTIMIZATION_LEVEL = (.*)$/gm)].map((line) => line[1].trim());

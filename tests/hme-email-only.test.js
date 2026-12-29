@@ -15,8 +15,8 @@ const standard = new vm.Script(buildInlineScript({ profile }));
 const experiment = new vm.Script(buildHmeScripts({ profile }).inline);
 const origin = 'https://signup.example.org';
 const ALIAS = 'fixture.alias@icloud.com';
-const ORDINARY = 'Fill with dummy data?';
-const DISCLOSED = { en: 'Fill with dummy data and your selected anonymous email address?', ja: 'ダミーデータと選択済みの匿名メールアドレスを入力しますか？' };
+const ORDINARY = 'iFakerX: Fill the empty fields of this form with dummy data?';
+const DISCLOSED = { en: 'iFakerX: Fill the empty fields of this form with dummy data and your selected anonymous email address?', ja: 'iFakerX：このフォームの空欄にダミーデータと選択済みの匿名メールアドレスを入力しますか？' };
 const BINDING = { documentEpoch: 'hme-epoch', revision: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
   policyRevision: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', catalogRevision: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc' };
 const PASSWORD = '<input id=password type=password autocomplete=new-password>';

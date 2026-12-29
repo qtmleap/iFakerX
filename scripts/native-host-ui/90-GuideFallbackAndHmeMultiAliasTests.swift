@@ -1,5 +1,5 @@
-import XCTest
 import UIKit
+import XCTest
 
 extension NativeHostFlowTests {
     /// Setting up later is always offered on first run, and never presents the extension as enabled.

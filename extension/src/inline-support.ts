@@ -1,5 +1,6 @@
 import { normalizePasswordPolicy } from './generator-core.ts';
-import type { AddressRole, FieldRole, NameRole } from './analyzer-types.ts';
+import { localized, type LocalizedText } from './page-notice.ts';
+import type { AddressRole, FieldRole, FillResult, NameRole } from './analyzer-types.ts';
 import type { InlinePolicy } from './page-types.ts';
 
 export const INLINE_ADDRESS_ROLES: readonly FieldRole[] = ['postal', 'prefecture', 'city', 'town'];
@@ -7,11 +8,22 @@ export const INLINE_NAME_ROLES: readonly FieldRole[] = ['family', 'given', 'full
 export const INLINE_VALUE_KEYS = { postal: 'postalCode', prefecture: 'prefecture', city: 'city', town: 'town' } as const satisfies Record<AddressRole, string>;
 export const INLINE_CANDIDATE_KEYS = ['family', 'given', 'fullName', 'familyKana', 'givenKana', 'fullKana', 'username', 'password', 'birthday'] as const satisfies readonly (NameRole | 'password' | 'birthday')[];
 
-const CONFIRM_MESSAGES = Object.freeze({ en: 'Fill with dummy data?', ja: 'ダミーデータを入力しますか？' });
+// The page script cannot load the catalogs, so this is the wording of confirm_fill and inline_notice_* in _locales.
+const CONFIRM_MESSAGES: LocalizedText = { en: 'iFakerX: Fill the empty fields of this form with dummy data?', ja: 'iFakerX：このフォームの空欄にダミーデータを入力しますか？' };
+const NOTICE_MESSAGES = {
+  partial: { en: 'iFakerX: Some fields could not be filled. Check the form before you continue.', ja: 'iFakerX：入力できなかった項目があります。続ける前にフォームを確認してください。' },
+  unfilled: { en: 'iFakerX: Nothing was filled because the page changed or does not accept the data. Reload the page to try again.',
+    ja: 'iFakerX：ページが変化したか、データを受け付けないため、何も入力しませんでした。再試行するにはページを再読み込みしてください。' },
+} as const satisfies Record<string, LocalizedText>;
+export type FillNotice = keyof typeof NOTICE_MESSAGES;
 
-export function confirmMessageFor(language: string | undefined): string {
-  const primary = typeof language === 'string' ? language.trim().toLowerCase().split(/[-_]/)[0] : '';
-  return Object.hasOwn(CONFIRM_MESSAGES, primary) ? CONFIRM_MESSAGES[primary as keyof typeof CONFIRM_MESSAGES] : CONFIRM_MESSAGES.en;
+export const confirmMessageFor = (language: string | undefined): string => localized(CONFIRM_MESSAGES, language);
+export const noticeMessageFor = (notice: FillNotice, language: string | undefined): string => localized(NOTICE_MESSAGES[notice], language);
+
+/** What to tell about a fill, or null when every planned field was written. Fields the settings leave out are never listed as skipped. */
+export function noticeForFill(result: FillResult): FillNotice | null {
+  if (result.ok && result.skipped.length === 0) return null;
+  return result.filled?.length ? 'partial' : 'unfilled';
 }
 
 export function inlinePolicyKey(value: unknown): string {

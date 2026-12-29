@@ -27,7 +27,7 @@ platform :ios do
     UI.success('Credential metadata and file permissions are valid. API authentication was not run.')
   end
 
-  desc 'Prepare a fresh local Xcode project; requires output'
+  desc 'Check the checked-in Xcode project and stage a fresh release input; requires output'
   lane :prepare do |options|
     IfakerxRelease.without_credentials do
       sh(*IfakerxRelease.command('prepare', options))

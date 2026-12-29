@@ -1,17 +1,13 @@
-import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { prepareRelease, assembleHostSource, parseStrings } from '../../scripts/release/release.mjs';
-import { fingerprint, validateExtensionWithBuilder } from '../../scripts/release/preflight.mjs';
-import { patchHmeProject } from './project.mjs';
-import { REPORT_SCHEMA_VERSION, HME_LOCALE_FILES } from '../../scripts/release/artifact-flavor.mjs';
+import { prepareRelease } from '../../scripts/release/release.mjs';
+import { validateExtensionWithBuilder } from '../../scripts/release/preflight.mjs';
 import { bundle, PAGE_FEATURES } from '../../extension/build.ts';
 import type { ReleaseConfig, ReleaseReport, ValidatedExtension } from '../../scripts/release/release.mjs';
 import type { LocationProfile } from '../../extension/src/types.ts';
 
 type HmeFlavor = 'debug-hme' | 'public-hme';
-type HmeTarget = 'app' | 'extension';
 
 interface SourceOptions {
   repositoryRoot?: string;
@@ -22,24 +18,12 @@ interface PrepareOptions extends SourceOptions {
   configPath?: string;
 }
 
-interface HostSourceOptions extends SourceOptions {
-  standardSource: string;
-  target: HmeTarget;
-  config?: Pick<ReleaseConfig, 'bundleId'>;
-  artifactFlavor?: HmeFlavor;
-}
-
 export interface HmeScripts {
   inline: string;
   background: string;
 }
 
 const defaultRoot = fileURLToPath(new URL('../../', import.meta.url));
-
-function replaceOnce(source: string, anchor: string, replacement: string): string {
-  if (source.split(anchor).length !== 2) throw new Error('Unsupported HME assembly anchor');
-  return source.replace(anchor, () => replacement);
-}
 
 // The standard and HME parts are one graph, so they share a single copy of the analyzer. It is only evaluated by the first look at a form: a page that is
 // refused, or never asks for one, pays nothing for it. The HME page itself is installed at once, as its port has to connect before the standard one.
@@ -133,75 +117,22 @@ export function buildHmeScripts({ profile = { kind: 'permission-scoped-https' },
   };
 }
 
-export async function composeHmeHostSource({ standardSource, target, repositoryRoot = defaultRoot, config, artifactFlavor = 'debug-hme' }: HostSourceOptions): Promise<string> {
-  if (!['debug-hme', 'public-hme'].includes(artifactFlavor)) throw new Error('Unsupported HME artifact flavor');
-  if (!['app', 'extension'].includes(target)) throw new Error('Unsupported HME assembly target');
-  const { bundleId }: { bundleId: string } = config || JSON.parse(await fs.readFile(path.join(repositoryRoot, 'release/config.json'), 'utf8'));
-  const files = ['HmeStore.swift', 'HmeSiteRules.swift', 'HmeBridge.swift',
-    ...(target === 'app' ? ['HmeSetupState.swift', 'HmeSettingsModel.swift', 'HmeSiteRulesView.swift', 'HmeSettingsView.swift'] : [])];
-  const addition = (await Promise.all(files.map(file => fs.readFile(path.join(repositoryRoot, 'experimental/hme/native', file), 'utf8')))).join('\n')
-    .replaceAll('__APP_GROUP_IDENTIFIER__', `group.${bundleId}`);
-  let result = standardSource;
-  if (target === 'app') {
-    const state = '    @StateObject private var model = NativeSettingsModel(store: .appGroup())';
-    result = replaceOnce(result, state, state + '\n#if DEBUG && IFAKERX_HME_EXPERIMENT\n    @StateObject private var hmeModel = HmeSettingsModel(store: .appGroup())\n#endif');
-    const section = '    @ViewBuilder private func settingsSections(split: Bool) -> some View {';
-    result = replaceOnce(result, section, section + '\n#if DEBUG && IFAKERX_HME_EXPERIMENT\n        Section { HmeSettingsLink(model: hmeModel, split: split) }\n#endif');
-    result = replaceOnce(result, '    case siteBehavior, about', '    case siteBehavior, about\n#if DEBUG && IFAKERX_HME_EXPERIMENT\n    case hme\n#endif');
-    result = replaceOnce(result, '        case .about:\n            HostAboutView()', '        case .about:\n            HostAboutView()\n#if DEBUG && IFAKERX_HME_EXPERIMENT\n        case .hme:\n            HmeSettingsView(model: hmeModel)\n#endif');
-  } else {
-    const handler = '        let reply = NativePolicyBridge(store: NativePolicyStore.appGroup())\n            .response(to: message, sourceProfile: sourceProfile(of: item))';
-    result = replaceOnce(result, handler, '#if DEBUG && IFAKERX_HME_EXPERIMENT\n        let reply: [String: Any]\n        if message["channel"] as? String == "ifakerx-hme" {\n            reply = NativeHmeBridge(store: .appGroup()).response(to: message, sourceProfile: sourceProfile(of: item))\n        } else {\n            reply = NativePolicyBridge(store: .appGroup()).response(to: message, sourceProfile: sourceProfile(of: item))\n        }\n#else\n' + handler + '\n#endif');
-  }
-  if (addition.includes('__APP_GROUP_IDENTIFIER__')) throw new Error('Unresolved HME assembly identifier');
-  result += '\n#if DEBUG && IFAKERX_HME_EXPERIMENT\n' + addition + '\n#endif\n';
-  if (artifactFlavor === 'debug-hme') return result;
-  return result.replaceAll('#if DEBUG && IFAKERX_HME_EXPERIMENT', '#if IFAKERX_HME_PUBLIC').replaceAll('IFAKERX_HME_EXPERIMENT_V1', 'IFAKERX_HME_PUBLIC_V1');
-}
-
 export async function validateHmeExtension({ extensionDir, repositoryRoot = defaultRoot, config }: SourceOptions & { extensionDir: string; config: ReleaseConfig }): Promise<ValidatedExtension> {
   return validateExtensionWithBuilder({ extensionDir, sourceDir: path.join(repositoryRoot, 'extension'), config,
     buildInlineScript: ({ profile }: { profile: LocationProfile }) => buildHmeScripts({ profile, repositoryRoot }).inline,
     buildBackgroundScript: ({ profile }: { profile: LocationProfile }) => buildHmeScripts({ profile, repositoryRoot }).background });
 }
 
-export function prepareHmeDevelopment({ repositoryRoot = defaultRoot, outputDir, configPath }: PrepareOptions): Promise<ReleaseReport> {
-  return prepareHme({ repositoryRoot, outputDir, configPath, artifactFlavor: 'debug-hme' });
+export function prepareHmeDevelopment(options: PrepareOptions): Promise<ReleaseReport> {
+  return prepareHme(options, 'debug-hme');
 }
 
-export function prepareHmeRelease({ repositoryRoot = defaultRoot, outputDir, configPath }: PrepareOptions): Promise<ReleaseReport> {
-  return prepareHme({ repositoryRoot, outputDir, configPath, artifactFlavor: 'public-hme' });
+export function prepareHmeRelease(options: PrepareOptions): Promise<ReleaseReport> {
+  return prepareHme(options, 'public-hme');
 }
 
-async function prepareHme({ repositoryRoot, outputDir, configPath, artifactFlavor }: Required<SourceOptions> & PrepareOptions & { artifactFlavor: HmeFlavor }): Promise<ReleaseReport> {
-  const root = path.resolve(repositoryRoot);
-  const report = await prepareRelease({ repositoryRoot: root, outputDir, configPath });
-  const destination = path.resolve(outputDir);
-  const project = path.join(destination, report.projectRelativeDir);
-  const host = path.join(project, report.config.appName);
-  const extension = path.join(project, `${report.config.appName} Extension`);
-  const bundles = buildHmeScripts({ repositoryRoot: root, profile: { kind: 'permission-scoped-https' } });
-  for (const [filename, content] of [['inline.js', bundles.inline], ['background-entry.js', bundles.background]]) {
-    await fs.writeFile(path.join(destination, 'extension', filename), content);
-    await fs.writeFile(path.join(extension, 'Resources', filename), content);
-  }
-  const validated = await validateHmeExtension({ extensionDir: path.join(destination, 'extension'), repositoryRoot: root, config: report.config });
-  for (const target of ['app', 'extension'] as const) {
-    const standardSource = await assembleHostSource({ repositoryRoot: root, config: report.config, target });
-    const composed = await composeHmeHostSource({ standardSource, target, repositoryRoot: root, config: report.config, artifactFlavor });
-    await fs.writeFile(target === 'app' ? path.join(host, 'ViewController.swift') : path.join(extension, 'SafariWebExtensionHandler.swift'), composed);
-  }
-  const pbx = path.join(project, `${report.config.appName}.xcodeproj/project.pbxproj`);
-  await fs.writeFile(pbx, patchHmeProject(await fs.readFile(pbx, 'utf8')));
-  const hostLocalizations = { ...report.hostLocalizations };
-  for (const filename of HME_LOCALE_FILES) {
-    const source = await fs.readFile(path.join(root, 'experimental/hme/locales', filename), 'utf8');
-    await fs.writeFile(path.join(host, 'Resources', filename), source);
-    hostLocalizations[filename] = parseStrings(source);
-  }
-  const result = { ...report, reportSchemaVersion: REPORT_SCHEMA_VERSION, artifactFlavor,
-    resources: validated.resources, hostLocalizations, hmeSourceFingerprint: await fingerprint(path.join(root, 'experimental/hme')),
-    projectFingerprint: await fingerprint(project) };
-  await fs.writeFile(path.join(destination, 'report.json'), JSON.stringify(result, null, 2) + '\n');
-  return result;
+// The native HME sources are part of the checked-in project, so a flavor only selects the extension scripts and what the report expects.
+function prepareHme({ repositoryRoot = defaultRoot, outputDir, configPath }: PrepareOptions, artifactFlavor: HmeFlavor): Promise<ReleaseReport> {
+  const options = { repositoryRoot: path.resolve(repositoryRoot), outputDir, configPath, artifactFlavor };
+  return prepareRelease(options);
 }

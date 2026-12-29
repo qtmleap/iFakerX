@@ -7,7 +7,7 @@ import Foundation
 
 // MARK: - Child process modes (run before anything else)
 
-func childOutcome<T>(_ body: () throws -> T) -> String {
+func childOutcome(_ body: () throws -> some Any) -> String {
     do { _ = try body(); return "ok" } catch let error as NativePolicyError { return error.code } catch { return "other" }
 }
 
@@ -15,20 +15,20 @@ if CommandLine.arguments.count > 1 && CommandLine.arguments[1] == "--child" {
     let args = Array(CommandLine.arguments.dropFirst(2))
     let store = NativePolicyStore(directory: URL(fileURLWithPath: args[1], isDirectory: true))
     var result = "usage"
-    for _ in 0..<1000 {
+    for _ in 0 ..< 1000 {
         switch args[0] {
-        case "save":
-            let json = "{\"version\":3,\"scopeConfirmed\":true,\"excludedOrigins\":[\"https://child\(args[3]).example.org\"],\"siteOverrides\":[]}"
-            let policy = try! JSONDecoder().decode(NativePolicy.self, from: Data(json.utf8))
-            result = childOutcome { try store.savePolicy(policy, expectedRevision: args[2]) }
-        case "stage":
-            let json = "{\"version\":3,\"scopeConfirmed\":true,\"excludedOrigins\":[\"https://legacy.example.org\"],\"siteOverrides\":[]}"
-            let policy = try! JSONDecoder().decode(NativePolicy.self, from: Data(json.utf8))
-            do {
-                let candidate = try store.stageImport(policy, sourceProfile: "default")
-                result = "ok:" + candidate.candidateId + ":" + candidate.hash
-            } catch let error as NativePolicyError { result = error.code } catch { result = "other" }
-        default: break
+            case "save":
+                let json = "{\"version\":3,\"scopeConfirmed\":true,\"excludedOrigins\":[\"https://child\(args[3]).example.org\"],\"siteOverrides\":[]}"
+                let policy = try! JSONDecoder().decode(NativePolicy.self, from: Data(json.utf8))
+                result = childOutcome { try store.savePolicy(policy, expectedRevision: args[2]) }
+            case "stage":
+                let json = "{\"version\":3,\"scopeConfirmed\":true,\"excludedOrigins\":[\"https://legacy.example.org\"],\"siteOverrides\":[]}"
+                let policy = try! JSONDecoder().decode(NativePolicy.self, from: Data(json.utf8))
+                do {
+                    let candidate = try store.stageImport(policy, sourceProfile: "default")
+                    result = "ok:" + candidate.candidateId + ":" + candidate.hash
+                } catch let error as NativePolicyError { result = error.code } catch { result = "other" }
+            default: break
         }
         if result != "native-busy" { break }
         usleep(5000)
@@ -53,4 +53,5 @@ if failures > 0 {
     FileHandle.standardError.write(Data("\(failures) of \(checks) native policy checks failed\n".utf8))
     exit(1)
 }
+
 print("Native policy tests passed (\(checks) checks)")

@@ -1,11 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import { composeHmeHostSource } from '../experimental/hme/build.ts';
-import { assembleHostSource } from '../scripts/release/release.mjs';
 import { findExperimentMarkers } from '../scripts/release/artifact-flavor.mjs';
 import { publicSourceFingerprint } from '../scripts/release/public-hme.mjs';
-import { repositoryRoot } from './helpers/native-sources.js';
+import { compiledSource, repositoryRoot } from './helpers/native-sources.js';
 import { runHmeHarness } from './helpers/hme-native-harness.js';
 
 test('setup state saves only a confirmed address and recovers from catalog conflicts', { skip: process.platform !== 'darwin', timeout: 60000 }, () => {
@@ -14,12 +12,11 @@ test('setup state saves only a confirmed address and recovers from catalog confl
 
 test('setup state ships once in HME apps and never in the extension or the standard app', async () => {
   const root = await fs.realpath(repositoryRoot);
-  const config = JSON.parse(await fs.readFile(new URL('../release/config.json', import.meta.url), 'utf8'));
   for (const target of ['app', 'extension']) {
-    const standardSource = await assembleHostSource({ repositoryRoot: root, config, target });
+    const standardSource = await compiledSource(target, 'standard');
     assert.ok(!standardSource.includes('HmeSetup'), target);
     for (const artifactFlavor of ['debug-hme', 'public-hme']) {
-      const composed = await composeHmeHostSource({ repositoryRoot: root, standardSource, target, config, artifactFlavor });
+      const composed = await compiledSource(target, artifactFlavor);
       assert.equal(composed.split('struct HmeSetupState').length - 1, target === 'app' ? 1 : 0, `${artifactFlavor} ${target}`);
     }
   }

@@ -29,13 +29,13 @@ async function harness(options = {}) {
   const context = { profileId: 'default' };
   const nativeClient = { readPreferences: async () => {
     preferenceReads++;
-    if (options.finalAuthorizationChange && preferenceReads === 6) currentCatalog = crypto.randomUUID();
+    if (options.finalAuthorizationChange && preferenceReads === 2) currentCatalog = crypto.randomUUID();
     return { context, preferences: { ...preferences }, siteRules: { ...siteRules } };
   }, readSelected: async () => {
     reads++;
     options.onRead?.({ reads, tabs, settings, preferences, siteRules });
     if (options.nativeError) throw new Error('native-unavailable');
-    return { context, selection: { preferences: { ...preferences }, siteRules: { ...siteRules, ...options.selectedRules }, revision: options.changedCatalog && reads > 2 ? crypto.randomUUID() : currentCatalog, alias: options.noAlias ? null : alias } };
+    return { context, selection: { preferences: { ...preferences }, siteRules: { ...siteRules, ...options.selectedRules }, revision: options.changedCatalog && reads > 1 ? crypto.randomUUID() : currentCatalog, alias: options.noAlias ? null : alias } };
   } };
   installHmeBackground({ browserApi, profile, nativeClient, nativeSettings: { read: async () => ({ state: 'ok', settings, nativeRevision: options.policyRevision?.() || policyRevision }) } });
   async function open(id = 1, senderFields = {}) {
@@ -101,8 +101,8 @@ test('a selection carrying other site rules than the authorization is refused', 
 });
 
 test('an exclusion landing at any read of the fill never discloses the alias', async () => {
-  // Reads 1 and 2 answer eligibility, 3 and 4 check the fill again, and 5 is the disclosing read.
-  for (const at of [3, 4, 5]) for (const bump of [true, false]) {
+  // Selection 1 answers eligibility and 2 is the disclosing read. hme-native-messages.test.js covers every other native message.
+  for (const at of [2]) for (const bump of [true, false]) {
     const seen = [];
     const unit = await harness({ onRead: ({ reads, siteRules }) => {
       seen.push(reads);

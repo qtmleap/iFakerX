@@ -4,7 +4,7 @@ Hand-maintained code stays below 400 lines per file. `node scripts/check-source-
 
 ## Scanned
 
-Roots: `extension`, `experimental`, `scripts`, `tests`, `release`, `fastlane`, `probe`. File types: `.js .mjs .cjs .ts .mts .cts .swift .py .rb .sh .html .css`. `node_modules`, `.git` and `__pycache__` are skipped.
+Roots: `extension`, `experimental`, `scripts`, `tests`, `release`, `fastlane`, `probe`, `iFakerX`. File types: `.js .mjs .cjs .ts .mts .cts .swift .py .rb .sh .html .css`. `node_modules`, `.git` and `__pycache__` are skipped.
 
 Not scanned: `data/`, `artifacts/`, `docs/`, JSON and other data files. These are source datasets, evidence or documentation, not maintained logic.
 
@@ -19,6 +19,21 @@ Not scanned: `data/`, `artifacts/`, `docs/`, JSON and other data files. These ar
 
 The gate fails if an exclusion points to a missing file, so the list cannot go stale.
 
+## Xcode project
+
+Xcode builds the checked-in project itself; no release or test step generates or patches one.
+
+| Path | Content |
+| --- | --- |
+| `iFakerX.xcodeproj` | Targets `iFakerX`, `iFakerX Extension` and `iFakerXUITests`, their shared schemes and `Package.resolved`, which pins QuantumLeap 1.6.0. |
+| `iFakerX/` | App scaffolding only: `App/AppDelegate.swift`, `App/Assets.xcassets`, `App/Info.plist` and `Extension/Info.plist`. The other Swift sources stay in `release/host`, `experimental/hme/native` and `scripts/native-host-ui`. |
+| `VERSION` | The release version. It must equal `version` of `release/config.json`, which also holds the build number. |
+
+- `scripts/generate-xcodeproj.rb` writes the project. Run `ruby scripts/generate-xcodeproj.rb` after adding, moving or removing a Swift source, or changing `VERSION` or `release/config.json`, and commit the result. Change project settings in the script, not in Xcode.
+- `scripts/release/checked-in-project.mjs` checks the project against `release/config.json`, the pinned package and the audited icons, and records the hash of every input, so that an archive cannot differ from what was prepared.
+- The extension target runs `scripts/stage-extension-resources.mjs` as a build phase, which needs Node.js and Bun. The default flavor of the project is `public-hme`; `IFAKERX_ARTIFACT_FLAVOR` and `IFAKERX_FLAVOR_CONDITIONS` select another one.
+- QuantumLeap is a private repository, so resolving the packages needs read access to `qtmleap/QuantumLeap`. CI grants it to single jobs through `GIT_CONFIG_*` environment variables; see `.github/workflows/integration.yaml`.
+
 ## Splitting conventions
 
 - `extension/build.ts` bundles every script with `Bun.build`, which follows the imports, so a new module needs no registration there. It does need an entry in `SOURCE_MODULES` of `scripts/release/preflight.mjs`. The build functions are synchronous and work from Node; each starts `extension/bun-worker.ts` with Bun and keeps the result while the sources are unchanged.
@@ -27,6 +42,6 @@ The gate fails if an exclusion points to a missing file, so the list cannot go s
 - Test suites are split by feature (`<suite>-<feature>.test.js`). Shared setup lives in `tests/helpers/<suite>.js`, which is not a test entrypoint (`bun run test` globs `tests/*.test.js` only).
 - The registration corpus is assembled in `tests/fixtures/registration-corpus.js` from `registration-corpus-{shared,forms,fields,state}.js` and the semantic corpus.
 - Native host sources are grouped under `release/host/App`, `release/host/Settings` and `release/host/Policy`. `scripts/release/host-sources.mjs` owns the explicit app/extension input lists used by assembly and preflight.
-- Native policy tests live in `scripts/native-policy-tests`; UI tests live in `scripts/native-host-ui`. The UI project generator accepts this directory and builds one generated test source without changing test class/filter names.
+- Native policy tests live in `scripts/native-policy-tests`; UI tests live in `scripts/native-host-ui`. The `iFakerXUITests` target compiles every Swift file there; `scripts/test-native-host-ui.sh iFakerX.xcodeproj <new-output>` runs them.
 - Set `IFAKERX_NATIVE_ARTIFACT_FLAVOR=debug-hme` or `public-hme` for the native UI runner when testing that flavor. It applies the matching compilation condition to the app, extension and UI test target; the default is `standard`.
 - iPad settings use independent navigation stacks in two columns, with a single-stack fallback below 720 points. This avoids the iPadOS 27 split-view bar inset change without fixed-height bar offsets.

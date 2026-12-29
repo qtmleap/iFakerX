@@ -6,6 +6,7 @@ import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { hostSourceFiles, repositoryRoot } from './helpers/native-sources.js';
+import { HME_DEFINES } from './helpers/hme-native-harness.js';
 import { createHmeSelectedClient } from '../experimental/hme/selected-client.ts';
 
 const FIRST = 'first.alias@icloud.com', SECOND = 'second.alias@icloud.com';
@@ -15,7 +16,7 @@ function compileBridge(directory) {
   const main = path.join(directory, 'main.swift'), binary = path.join(directory, 'hme-wire');
   fs.copyFileSync(path.join(repositoryRoot, 'scripts/hme-native-wire.swift'), main);
   const sources = [...hostSourceFiles('policy'), ...['HmeStore.swift', 'HmeSiteRules.swift', 'HmeBridge.swift'].map(name => path.join(repositoryRoot, 'experimental/hme/native', name))];
-  const compile = spawnSync('xcrun', ['swiftc', ...sources, main, '-o', binary], { encoding: 'utf8', timeout: 45000 });
+  const compile = spawnSync('xcrun', ['swiftc', ...HME_DEFINES, ...sources, main, '-o', binary], { encoding: 'utf8', timeout: 45000 });
   assert.equal(compile.status, 0, `${compile.stdout}\n${compile.stderr}`);
   return binary;
 }

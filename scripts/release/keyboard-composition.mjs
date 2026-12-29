@@ -9,22 +9,42 @@ function replaceOnce(source, anchor, addition) {
   return source.replace(anchor, () => addition);
 }
 
-export async function composeKeyboardHostSource({ source, repositoryRoot }) {
+const ROOT_VIEW_EDITS = [
+  ['        Section { HmeSettingsLink(model: hmeModel, split: split) }',
+    '        Section { HmeSettingsLink(model: hmeModel, split: split) }\n        Section { HostKeyboardSettingsLink(split: split) }'],
+  ['            case .hme:\n                HmeSettingsView(model: hmeModel)',
+    '            case .hme:\n                HmeSettingsView(model: hmeModel)\n            case .keyboard:\n                HostKeyboardSettingsView()'],
+];
+const MODEL_EDITS = [['    case hme\n', '    case hme\n    case keyboard\n']];
+
+function applyEdits(source, edits) {
   if (source.includes('HostKeyboardSettingsLink') || source.includes('case keyboard')) throw new Error('Keyboard host already composed');
-  let result = replaceOnce(source, '        Section { HmeSettingsLink(model: hmeModel, split: split) }',
-    '        Section { HmeSettingsLink(model: hmeModel, split: split) }\n        Section { HostKeyboardSettingsLink(split: split) }');
-  result = replaceOnce(result, '    case hme\n', '    case hme\n    case keyboard\n');
-  result = replaceOnce(result, '        case .hme:\n            HmeSettingsView(model: hmeModel)',
-    '        case .hme:\n            HmeSettingsView(model: hmeModel)\n        case .keyboard:\n            HostKeyboardSettingsView()');
-  return result + '\n#if DEBUG && IFAKERX_HME_EXPERIMENT\n' +
+  return edits.reduce((result, [anchor, addition]) => replaceOnce(result, anchor, addition), source);
+}
+
+async function appendKeyboardView(source, repositoryRoot) {
+  return source + '\n#if DEBUG && IFAKERX_HME_EXPERIMENT\n' +
     await fs.readFile(path.join(repositoryRoot, 'release/keyboard/HostKeyboardSettingsView.swift'), 'utf8') + '\n#endif\n';
+}
+
+/** Adds the keyboard setup screen to the assembled app source, for source checks. */
+export async function composeKeyboardHostSource({ source, repositoryRoot }) {
+  return appendKeyboardView(applyEdits(source, [...ROOT_VIEW_EDITS, ...MODEL_EDITS]), repositoryRoot);
+}
+
+/** Adds the keyboard setup screen to the app sources of a copied project. */
+export async function composeKeyboardHostFiles({ project, repositoryRoot }) {
+  const [rootView, models] = ['HostRootView.swift', 'HostModels.swift'].map((filename) => path.join(project, 'release/host/App', filename));
+  const sources = [applyEdits(await fs.readFile(rootView, 'utf8'), ROOT_VIEW_EDITS), applyEdits(await fs.readFile(models, 'utf8'), MODEL_EDITS)];
+  await fs.writeFile(rootView, await appendKeyboardView(sources[0], repositoryRoot));
+  await fs.writeFile(models, sources[1]);
 }
 
 export async function mergeKeyboardHostLocalizations({ project, report, repositoryRoot }) {
   const hostLocalizations = { ...report.hostLocalizations };
   for (const language of ['en', 'ja']) {
     const filename = `${language}.lproj/ExperimentalHme.strings`;
-    const stagedPath = path.join(project, report.config.appName, 'Resources', filename);
+    const stagedPath = path.join(project, 'experimental/hme/locales', filename);
     const existing = parseStrings(await fs.readFile(stagedPath, 'utf8'));
     if (!same(existing, report.hostLocalizations[filename])) throw new Error('Prepared HME localization changed');
     const addition = parseStrings(await fs.readFile(path.join(repositoryRoot, `release/keyboard/host-locales/${language}.strings`), 'utf8'));
@@ -55,8 +75,7 @@ export async function stageKeyboard({ project, report, repositoryRoot }) {
   if (!same(Object.keys(resources).sort(), [...KEYBOARD_DATA_FILES])) throw new Error('Keyboard data resource set differs from the fixed allowlist');
   const localizations = {};
   for (const filename of KEYBOARD_LOCALES) localizations[filename] = parseStrings(await fs.readFile(path.join(destination, filename), 'utf8'));
-  const host = path.join(project, report.config.appName, 'ViewController.swift');
-  await fs.writeFile(host, await composeKeyboardHostSource({ source: await fs.readFile(host, 'utf8'), repositoryRoot }));
+  await composeKeyboardHostFiles({ project, repositoryRoot });
   const hostLocalizations = await mergeKeyboardHostLocalizations({ project, report, repositoryRoot });
   return { hostLocalizations, keyboard: { schemaVersion: 1, target: KEYBOARD_TARGET, bundleId: KEYBOARD_BUNDLE_ID,
     resources: sorted({ ...resources, 'PrivacyInfo.xcprivacy': sha256(privacy) }), localizations,

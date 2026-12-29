@@ -1,5 +1,5 @@
-import XCTest
 import UIKit
+import XCTest
 
 extension NativeHostFlowTests {
     func testWhitelistErrorRecoveryAndPasswordClassLock() {
@@ -180,7 +180,7 @@ extension NativeHostFlowTests {
     #if IFAKERX_HME_PUBLIC || (DEBUG && IFAKERX_HME_EXPERIMENT)
     private func walkLargeTextHme(_ language: String) {
         openLargeTextSettings("hme-settings-link", language)
-        let bar = app.navigationBars[language == "ja" ? "匿名メール" : "Hide My Email"]
+        let bar = app.navigationBars[language == "ja" ? "メールを非公開" : "Hide My Email"]
         revealAndSet("hme-enabled", on: true, under: bar)
         reveal(app.buttons["hme-setup-address"], under: bar)
         openHmeSetup()
@@ -260,7 +260,7 @@ extension NativeHostFlowTests {
     /// Scrolls the content under `bar` in short drags, because a swipe can pass a row. Stops early when `end` is reached first.
     func scrollTo(_ element: XCUIElement, under bar: XCUIElement, searchingUp: Bool = false, orReach end: XCUIElement? = nil) -> Bool {
         guard bar.waitForExistence(timeout: 10) else { return false }
-        for _ in 0..<30 {
+        for _ in 0 ..< 30 {
             if element.exists && element.isHittable { return true }
             if let end, end.exists, end.isHittable { return false }
             let frame = bar.frame

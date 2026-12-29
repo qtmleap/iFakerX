@@ -1,7 +1,14 @@
-import XCTest
 import UIKit
+import XCTest
 
 extension NativeHostFlowTests {
+    /// Older systems cannot report the state, so the status card offers the setup steps and the guide row is left out.
+    var homeOverviewIdentifiers: [String] {
+        let rows = ["home-overview-default", "home-excluded-sites", "home-site-overrides"]
+        if #available(iOS 26.2, *) { return rows + ["home-setup-guide"] }
+        return rows
+    }
+
     func testPhoneHomeDashboardLayout() throws {
         try XCTSkipIf(isPad, "Phone Home layout")
         continueAfterFailure = false
@@ -19,7 +26,7 @@ extension NativeHostFlowTests {
         defer { app.terminate() }
         launch("en", largeText: true)
         XCTAssertTrue(app.staticTexts["extension-status"].waitForExistence(timeout: 15))
-        for identifier in ["home-safari-settings", "home-overview-default", "home-excluded-sites", "home-site-overrides", "home-setup-guide"] {
+        for identifier in ["home-safari-settings"] + homeOverviewIdentifiers {
             revealOnHome(app.buttons[identifier])
             XCTAssertLessThanOrEqual(app.buttons[identifier].frame.maxY, app.tabBars.firstMatch.frame.maxY)
         }
@@ -33,11 +40,11 @@ extension NativeHostFlowTests {
         revealOnHome(app.buttons["home-excluded-sites"]).tap()
         XCTAssertTrue(app.buttons["excluded-add"].waitForExistence(timeout: 5))
         tapTab("tab-home", fallback: "Home")
-        for identifier in ["home-overview-default", "home-site-overrides"] {
-            revealOnHome(app.buttons[identifier]).tap()
-            XCTAssertTrue(app.buttons["site-add"].waitForExistence(timeout: 5), identifier)
-            tapTab("tab-home", fallback: "Home")
-        }
+        revealOnHome(app.buttons["home-site-overrides"]).tap()
+        XCTAssertTrue(app.buttons["site-add"].waitForExistence(timeout: 5))
+        tapTab("tab-home", fallback: "Home")
+        revealOnHome(app.buttons["home-overview-default"]).tap()
+        XCTAssertTrue(app.buttons["defaults-trigger"].waitForExistence(timeout: 5), "Default behavior opens its editor directly")
     }
 
     func testHomeSupportedOrientations() {

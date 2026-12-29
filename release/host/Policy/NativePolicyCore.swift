@@ -27,7 +27,7 @@ struct NativePolicyKey: CodingKey {
 
 func nativeStrictContainer(_ decoder: Decoder, required: Set<String>, optional: Set<String> = []) throws -> KeyedDecodingContainer<NativePolicyKey> {
     let container = try decoder.container(keyedBy: NativePolicyKey.self)
-    let keys = Set(container.allKeys.map { $0.stringValue })
+    let keys = Set(container.allKeys.map(\.stringValue))
     guard required.isSubset(of: keys), keys.isSubset(of: required.union(optional)) else {
         throw DecodingError.dataCorrupted(DecodingError.Context(codingPath: decoder.codingPath, debugDescription: "keys"))
     }
@@ -54,7 +54,7 @@ func nativeIsProfile(_ text: String) -> Bool {
     text == "default" || nativeIsUUID(text)
 }
 
-func nativeEncode<T: Encodable>(_ value: T) throws -> Data {
+func nativeEncode(_ value: some Encodable) throws -> Data {
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
     do { return try encoder.encode(value) } catch { throw NativePolicyError("native-invalid-settings") }

@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { STAGED_RESOURCE_FILES, validateConfig, listFiles, sha256 } from './preflight.mjs';
 import { validateArtifactFlavor, hostLocaleFilesFor, findExperimentMarkers, findForbiddenHmeMarkers, validatePublicHmePayload } from './artifact-flavor.mjs';
-import { HOST_RESOURCE_FILES, APP_NATIVE_FILES } from './host-assembly.mjs';
+import { APP_NATIVE_FILES, isPackageResource } from './host-assembly.mjs';
 import { write, runCommand, execute } from './release-io.mjs';
 import { hasExpectedAppURLTypes } from './app-links.mjs';
 import { validateKeyboardManifest, validateKeyboardResources, validateKeyboardInfo, keyboardBundleEntries, KEYBOARD_TARGET, KEYBOARD_NATIVE_FILES } from './keyboard-contract.mjs';
@@ -22,8 +22,6 @@ export async function validateNativeBundle({ appPath, report, run = runCommand, 
   const allFiles = await listFiles(appPath);
   const debugFiles = [`${config.appName}.debug.dylib`, `PlugIns/${config.appName} Extension.appex/${config.appName} Extension.debug.dylib`];
   if (allFiles.some((filename) => /(?:\.debug|__preview)\.dylib$|(?:^|\/)(?:build\.[jt]s|bun-worker\.ts|package\.json|tsconfig\.json)$|\.[cm]?ts$/.test(filename) && !(development && debugFiles.includes(filename)))) throw new Error('Debug dylib or tooling found in archive');
-  if (!report.hostResources || JSON.stringify(Object.keys(report.hostResources).sort()) !== JSON.stringify([...HOST_RESOURCE_FILES].sort())) throw new Error('Missing containing app resource hashes');
-  for (const [filename, hash] of Object.entries(report.hostResources)) if (sha256(await fs.readFile(path.join(appPath, filename))) !== hash) throw new Error(`Containing app resource mismatch: ${filename}`);
   if (!report.hostLocalizations || JSON.stringify(Object.keys(report.hostLocalizations).sort()) !== JSON.stringify([...localeFiles].sort())) throw new Error('Missing native localization dictionaries');
   for (const [filename, expected] of Object.entries(report.hostLocalizations)) {
     const compiled = JSON.parse((await execute(run, 'plutil', ['-convert', 'json', '-o', '-', path.join(appPath, filename)])).stdout);
@@ -32,10 +30,10 @@ export async function validateNativeBundle({ appPath, report, run = runCommand, 
   for (let index = 0; index < localeFiles.length; index += 2) {
     if (JSON.stringify(Object.keys(report.hostLocalizations[localeFiles[index]]).sort()) !== JSON.stringify(Object.keys(report.hostLocalizations[localeFiles[index + 1]]).sort())) throw new Error('Native localization keys differ');
   }
-  const appFiles = new Set([...APP_NATIVE_FILES, ...HOST_RESOURCE_FILES, ...localeFiles, config.appName, ...(development ? debugFiles : [])]);
+  const appFiles = new Set([...APP_NATIVE_FILES, ...localeFiles, config.appName, ...(development ? debugFiles : [])]);
   if (keyboardManifest) for (const filename of [...KEYBOARD_NATIVE_FILES, ...Object.keys(keyboardManifest.resources), ...Object.keys(keyboardManifest.localizations)]) appFiles.add(`PlugIns/${KEYBOARD_TARGET}.appex/${filename}`);
   const extensionPrefix = `PlugIns/${config.appName} Extension.appex/`;
-  if (allFiles.some((filename) => !filename.startsWith(extensionPrefix) && !appFiles.has(filename))) throw new Error('Unexpected containing app resource');
+  if (allFiles.some((filename) => !filename.startsWith(extensionPrefix) && !appFiles.has(filename) && !isPackageResource(filename))) throw new Error('Unexpected containing app resource');
   const bundles = keyboardManifest ? keyboardBundleEntries(appPath, config) : [['app', appPath, config.bundleId], ['extension', extension, `${config.bundleId}.Extension`]];
   for (const [kind, directory, bundleId] of bundles) {
     const plistResult = await execute(run, 'plutil', ['-convert', 'json', '-o', '-', path.join(directory, 'Info.plist')], { logPath: logDir && path.join(logDir, `${kind}-info.log`) });

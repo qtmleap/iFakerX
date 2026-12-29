@@ -1,3 +1,4 @@
+#if IFAKERX_HME_PUBLIC || (DEBUG && IFAKERX_HME_EXPERIMENT)
 import Foundation
 
 /// Revisions a setup is pinned to. Both are captured together, so neither a catalog nor a settings change can be adopted alone.
@@ -64,3 +65,4 @@ struct HmeSetupState: Equatable {
         if canAdd { restart(revision: revision) } else { candidate = nil }
     }
 }
+#endif

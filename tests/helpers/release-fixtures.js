@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { constants, rmSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
@@ -7,15 +8,11 @@ import zlib from 'node:zlib';
 import { pathToFileURL } from 'node:url';
 import { EXTENSION_SOURCE_FILES, DATA_FILES } from '../../scripts/release/preflight.mjs';
 import { writeFakeHostSources } from './native-sources.js';
+import { config, copyFromRepository, fakeArchive, repository, writeCheckedInProject } from './checked-in-project.js';
 import { PHONE_DATA_TTL_DAYS } from '../../extension/src/phone.ts';
 
 export const release = await import('../../scripts/release/release.mjs').catch(() => ({}));
-export const repository = path.resolve(import.meta.dirname, '../..');
-export const config = {
-  appName: 'iFakerXBeta', displayName: 'iFakerX Beta', bundleId: 'jp.ifakerx.probe',
-  teamId: '5Q94QJ7G98', version: '0.1.0', build: '1', minimumOS: '16.4',
-  scope: 'permission-scoped-https', usesNonExemptEncryption: null,
-};
+export { config, repository };
 export const hosts = ['https://*/*'];
 export const privacy = '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict><key>NSPrivacyTracking</key><false/><key>NSPrivacyTrackingDomains</key><array/><key>NSPrivacyCollectedDataTypes</key><array/><key>NSPrivacyAccessedAPITypes</key><array><dict><key>NSPrivacyAccessedAPIType</key><string>NSPrivacyAccessedAPICategoryUserDefaults</string><key>NSPrivacyAccessedAPITypeReasons</key><array><string>CA92.1</string></array></dict><dict><key>NSPrivacyAccessedAPIType</key><string>NSPrivacyAccessedAPICategoryFileTimestamp</string><key>NSPrivacyAccessedAPITypeReasons</key><array><string>C617.1</string></array></dict></array></dict></plist>\n';
 let importCount = 0;
@@ -39,7 +36,16 @@ export function checksum(bytes) {
   return (value ^ 0xffffffff) >>> 0;
 }
 
+const icons = new Map();
+
+// Every fixture writes the same few icons, and a large one takes a while to draw.
 export function png(size, alpha = 255) {
+  const key = `${size}/${alpha}`;
+  if (!icons.has(key)) icons.set(key, drawPng(size, alpha));
+  return icons.get(key);
+}
+
+function drawPng(size, alpha) {
   const header = Buffer.alloc(13);
   header.writeUInt32BE(size, 0);
   header.writeUInt32BE(size, 4);
@@ -82,9 +88,32 @@ async function writeCurrentPhoneData(root) {
     output: { sha256: crypto.createHash('sha256').update(module).digest('hex'), bytes: Buffer.byteLength(module) } }));
 }
 
-export async function fixture(context) {
-  const root = await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()), 'ifakerx-release-'));
+const templates = {};
+
+async function copyOf(context, template) {
+  const root = await temporary('ifakerx-release-');
   context.after(() => fs.rm(root, { recursive: true, force: true }));
+  await fs.cp(await template, root, { recursive: true, mode: constants.COPYFILE_FICLONE });
+  return root;
+}
+
+// Bundling the scripts dominates a fixture, and every test wants the same one. Each still gets its own copy to change.
+export const fixture = context => copyOf(context, templates.source ??= writeTemplate());
+
+/** A fixture that was already prepared. Its report holds no absolute path, so the copy is as good as the original. */
+export const preparedFixture = context => copyOf(context, templates.prepared ??= writeTemplate().then(async root => {
+  await prepare(root);
+  assert.equal((await fs.readFile(path.join(root, 'prepared/report.json'), 'utf8')).includes(root), false);
+  return root;
+}));
+
+async function temporary(prefix) {
+  return fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()), prefix));
+}
+
+async function writeTemplate() {
+  const root = await temporary('ifakerx-release-template-');
+  process.once('exit', () => rmSync(root, { recursive: true, force: true }));
   await write(path.join(root, 'package.json'), '{"type":"module"}');
   // The sources and what they generate. The fixture writes its own address data.
   for (const filename of EXTENSION_SOURCE_FILES.filter(name => !DATA_FILES.includes(name))) await write(path.join(root, 'extension', filename), await fs.readFile(path.join(repository, 'extension', filename)));
@@ -108,55 +137,27 @@ export async function fixture(context) {
   await write(path.join(root, 'release/PrivacyInfo.xcprivacy'), privacy);
   for (const size of [48, 96, 128, 1024]) await write(path.join(root, `release/assets/icon-${size}.png`), png(size));
   for (const size of [48, 96, 128, 1024]) await write(path.join(root, `release/assets/extension-icon-${size}.png`), png(size, 0));
-  await write(path.join(root, 'release/assets/icon-source.png'), png(1024, 0));
-  await write(path.join(root, 'release/host/Main.html'), '<!doctype html><html lang="ja"><body>__DISPLAY_NAME__ __VERSION__</body></html>');
-  await write(path.join(root, 'release/host/Style.css'), 'body { color: black; }');
+  await writeCheckedInProject(root, config, { icon: png(1024), artwork: png(1024, 0) });
+  await copyFromRepository(root, ['experimental/hme/native', 'experimental/hme/locales']);
   await writeFakeHostSources(root, write, {
-    'App/ViewController.swift': 'let extensionBundleIdentifier = "__EXTENSION_BUNDLE_IDENTIFIER__"\n',
+    'App/ViewController.swift': 'final class ViewController {}\n',
     'SafariWebExtensionHandler.swift': 'import SafariServices\nfinal class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {\nfunc beginRequest(with context: NSExtensionContext) { context.completeRequest(returningItems: nil) }\n}\n',
     'Policy/NativePolicyCore.swift': 'struct SharedPolicy {}\n',
     'Settings/NativeSettingsModel.swift': 'struct SharedViews {}\n',
   });
   for (const language of ['en', 'ja']) await write(path.join(root, `release/host/${language}.lproj/Localizable.strings`), '"test" = "Test";\n');
-  for (const filename of ['App.entitlements', 'Extension.entitlements']) await write(path.join(root, 'release/host', filename), await fs.readFile(path.join(repository, 'release/host', filename)));
+  for (const filename of ['App.entitlements', 'Extension.entitlements']) {
+    const shipped = await fs.readFile(path.join(repository, 'release/host', filename), 'utf8');
+    await write(path.join(root, 'release/host', filename), shipped.replace('group.jp.qleap.ifakerx', `group.${config.bundleId}`));
+  }
   return root;
-}
-
-export function projectTemplate() {
-  const configuration = (identifier, target, name) => `\t\t${identifier} /* ${name} configuration for ${target} */ = {\n\t\t\tisa = XCBuildConfiguration;\n\t\t\tbuildSettings = {\n\t\t\t\tIPHONEOS_DEPLOYMENT_TARGET = 27.0;\n${target.startsWith('PBXNativeTarget') ? `\t\t\t\tCODE_SIGN_STYLE = Automatic;\n\t\t\t\tCURRENT_PROJECT_VERSION = 1;\n\t\t\t\tMARKETING_VERSION = 1.0;\n\t\t\t\tPRODUCT_BUNDLE_IDENTIFIER = ${target.includes('Extension') ? 'com.example.old.Extension' : 'com.example.WRONG'};\n\t\t\t\tINFOPLIST_KEY_CFBundleDisplayName = Old;\n` : ''}${target.startsWith('PBXNativeTarget') && !target.includes('Extension') ? `\t\t\t\tINFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";\n\t\t\t\tINFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";\n` : ''}\t\t\t};\n\t\t\tname = ${name};\n\t\t};`;
-  const configurations = 'developmentRegion = en;\nknownRegions = (en, Base);\n' + ['PBXProject "iFakerXBeta"', 'PBXNativeTarget "iFakerXBeta Extension"', 'PBXNativeTarget "iFakerXBeta"']
-    .flatMap((target, index) => ['Debug', 'Release'].map((name, position) => configuration(`${index + 1}${position + 1}`.padEnd(24, 'A'), target, name))).join('\n');
-  const oriented = configurations;
-  return `// !$*UTF8*$!\n{\nobjects = {\n/* Begin PBXBuildFile section */\n/* End PBXBuildFile section */\n/* Begin PBXFileReference section */\n/* End PBXFileReference section */\n/* Begin PBXGroup section */\n\t\tAAAAAAAAAAAAAAAAAAAAAAAA /* Resources */ = {\n\t\t\tisa = PBXGroup;\n\t\t\tchildren = (\n\t\t\t\tBBBBBBBBBBBBBBBBBBBBBBBB /* Main.html */,\n\t\t\t);\n\t\t\tpath = Resources;\n\t\t};\n\t\tCCCCCCCCCCCCCCCCCCCCCCCC /* iFakerXBeta Extension */ = {\n\t\t\tisa = PBXGroup;\n\t\t\tchildren = (\n\t\t\t\tDDDDDDDDDDDDDDDDDDDDDDDD /* manifest.json */,\n\t\t\t);\n\t\t\tpath = "iFakerXBeta Extension";\n\t\t};\n/* End PBXGroup section */\n/* Begin PBXResourcesBuildPhase section */\n\t\tEEEEEEEEEEEEEEEEEEEEEEEE /* Resources */ = {\n\t\t\tisa = PBXResourcesBuildPhase;\n\t\t\tfiles = (\n\t\t\t\tFFFFFFFFFFFFFFFFFFFFFFFF /* Main.html in Resources */,\n\t\t\t);\n\t\t};\n\t\t111111111111111111111111 /* Resources */ = {\n\t\t\tisa = PBXResourcesBuildPhase;\n\t\t\tfiles = (\n\t\t\t\t222222222222222222222222 /* manifest.json in Resources */,\n\t\t\t);\n\t\t};\n/* End PBXResourcesBuildPhase section */\n${oriented}\n};\n}`;
 }
 
 export function nativeRunner(root, calls) {
   return async (command, args, options) => {
     calls.push({ command, args, options });
-    if (command === 'xcrun') {
-      const parent = args[args.indexOf('--project-location') + 1];
-      const generated = path.join(parent, config.appName);
-      await write(path.join(generated, `${config.appName}.xcodeproj/project.pbxproj`), projectTemplate());
-      await write(path.join(generated, `${config.appName}/Info.plist`), '<?xml version="1.0"?><plist version="1.0"><dict><key>UIApplicationSceneManifest</key><dict><key>UISceneConfigurations</key><dict><key>UIWindowSceneSessionRoleApplication</key><array><dict><key>UISceneDelegateClassName</key><string>$(PRODUCT_MODULE_NAME).SceneDelegate</string><key>UISceneStoryboardFile</key><string>Main</string></dict></array></dict></dict></dict></plist>');
-      await fs.cp(args[1], path.join(generated, `${config.appName} Extension/Resources`), { recursive: true });
-      await write(path.join(generated, `${config.appName}/Assets.xcassets/AppIcon.appiconset/Contents.json`), JSON.stringify({ images: [{ idiom: 'universal', platform: 'ios', size: '1024x1024' }, { appearances: [{ appearance: 'luminosity', value: 'dark' }], idiom: 'universal', size: '1024x1024' }], info: { author: 'xcode', version: 1 } }));
-      await write(path.join(generated, `${config.appName}/Assets.xcassets/AppIcon.appiconset/universal-icon-1024@1x.png`), png(1024, 0));
-    } else if (command === 'xcodebuild' && args.includes('archive')) {
-      const archive = args[args.indexOf('-archivePath') + 1];
-      const app = path.join(archive, `Products/Applications/${config.appName}.app`);
-      await write(path.join(app, 'Info.plist'), '{}');
-      const prepared = JSON.parse(await fs.readFile(path.join(root, 'prepared/report.json')));
-      const host = path.join(root, 'prepared', prepared.projectRelativeDir, config.appName, 'Resources');
-      await write(path.join(app, 'Base.lproj/Main.html'), await fs.readFile(path.join(host, 'Base.lproj/Main.html')));
-      await write(path.join(app, 'Style.css'), await fs.readFile(path.join(host, 'Style.css')));
-      for (const language of ['en', 'ja']) await fs.cp(path.join(host, `${language}.lproj`), path.join(app, `${language}.lproj`), { recursive: true });
-      const extension = path.join(app, `PlugIns/${config.appName} Extension.appex`);
-      await fs.cp(path.join(root, 'prepared/extension'), extension, { recursive: true });
-      await write(path.join(extension, 'Info.plist'), '{}');
-      await write(path.join(app, 'PrivacyInfo.xcprivacy'), privacy);
-      await write(path.join(extension, 'PrivacyInfo.xcprivacy'), privacy);
-      await write(path.join(app, 'embedded.mobileprovision'), 'fixture CMS');
-      await write(path.join(extension, 'embedded.mobileprovision'), 'fixture CMS');
+    if (command === 'xcodebuild' && args.includes('archive')) {
+      await fakeArchive(args, config);
     } else if (command === 'xcodebuild' && args.includes('-exportArchive')) {
       await write(path.join(args[args.indexOf('-exportPath') + 1], `${config.appName}.ipa`), 'signed export fixture');
     } else if (command === 'unzip' && args.includes('-Z1')) {
@@ -194,11 +195,15 @@ export function nativeRunner(root, calls) {
   };
 }
 
+export const prepare = root => release.prepareRelease({ repositoryRoot: root, outputDir: path.join(root, 'prepared') });
+
+export const archive = (root, run, output = 'archived') =>
+  release.archiveRelease({ repositoryRoot: root, preparedDir: path.join(root, 'prepared'), outputDir: path.join(root, output), run });
+
 export async function archivedFixture(context) {
-  const root = await fixture(context);
+  const root = await preparedFixture(context);
   const native = nativeRunner(root, []);
-  await release.prepareRelease({ repositoryRoot: root, outputDir: path.join(root, 'prepared'), run: native });
-  await release.archiveRelease({ preparedDir: path.join(root, 'prepared'), outputDir: path.join(root, 'archived'), run: native });
+  await archive(root, native);
   return { root, native };
 }
 
@@ -242,14 +247,13 @@ export async function stagedWithModifiedBundles(context) {
 export const hmeStrings = { en: '"hme.title" = "Use iCloud+ Hide My Email";\n', ja: '"hme.title" = "iCloud+の匿名メールアドレスを利用";\n' };
 
 export async function archivedStandard(context) {
-  const root = await fixture(context);
+  const root = await preparedFixture(context);
   const native = nativeRunner(root, []);
   const run = async (command, args, options) => {
     if (command === 'plutil' && args.at(-1).endsWith('ExperimentalHme.strings')) return { code: 0, stdout: JSON.stringify(release.parseStrings(await fs.readFile(args.at(-1), 'utf8'))) };
     return native(command, args, options);
   };
-  await release.prepareRelease({ repositoryRoot: root, outputDir: path.join(root, 'prepared'), run });
-  await release.archiveRelease({ preparedDir: path.join(root, 'prepared'), outputDir: path.join(root, 'archived'), run });
+  await archive(root, run);
   const report = JSON.parse(await fs.readFile(path.join(root, 'prepared/report.json'), 'utf8'));
   const app = path.join(root, `archived/${config.appName}.xcarchive/Products/Applications/${config.appName}.app`);
   const experimental = { ...report, artifactFlavor: 'debug-hme', hostLocalizations: { ...report.hostLocalizations,

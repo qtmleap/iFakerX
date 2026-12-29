@@ -41,15 +41,15 @@ test('cross-file helpers are internal while single-file helpers stay file-scoped
   // Only the shared policy helpers are widened to internal; the origin and password-policy helpers stay file-scoped.
   const core = read('Policy/NativePolicyCore.swift');
   for (const symbol of ['NativePolicyKey', 'nativeStrictContainer', 'nativeWholeNumber', 'nativeIsUUID', 'nativeIsHash', 'nativeIsProfile', 'nativeEncode', 'nativeMaxDocumentBytes']) assert.match(core, new RegExp(`^(?:struct|func|let) ${symbol}\\b`, 'm'));
-  assert.match(read('Policy/NativeOrigin.swift'), /^fileprivate func nativeIsJSSpace/m);
-  assert.match(read('Policy/NativePolicyModels.swift'), /^fileprivate let nativeTriggers/m);
+  assert.match(read('Policy/NativeOrigin.swift'), /^private func nativeIsJSSpace/m);
+  assert.match(read('Policy/NativePolicyModels.swift'), /^private let nativeTriggers/m);
 });
 
 test('maintained native test and release sources stay below the size limit', () => {
   const roots = ['scripts/release', 'scripts/native-policy-tests', 'scripts/native-host-ui', 'tests/helpers'];
   const files = [...roots.flatMap((root) => walk(path.join(repositoryRoot, root))),
     ...fs.readdirSync(path.join(repositoryRoot, 'tests')).filter((name) => /^(native-|release)/.test(name)).map((name) => path.join(repositoryRoot, 'tests', name)),
-    ...['native-host-ui-project.rb', 'native-policy-wire.swift', 'test-native-hme.swift', 'test-native-host.swift', 'test-native-settings-model.swift'].map((name) => path.join(repositoryRoot, 'scripts', name))]
+    ...['generate-xcodeproj.rb', 'stage-extension-resources.mjs', 'native-policy-wire.swift', 'test-native-hme.swift', 'test-native-host.swift', 'test-native-settings-model.swift'].map((name) => path.join(repositoryRoot, 'scripts', name))]
     .filter((file) => fs.statSync(file).isFile());
   for (const file of files) assert.ok(lines(file) < MAX_LINES, `${path.relative(repositoryRoot, file)} exceeds ${MAX_LINES} lines`);
 });

@@ -17,14 +17,3 @@ export function hasExpectedAppURLTypes(value) {
     item.CFBundleURLName === APP_URL_TYPES[0].CFBundleURLName && item.CFBundleTypeRole === 'Viewer' &&
     JSON.stringify(item.CFBundleURLSchemes) === JSON.stringify(['jp.qleap.ifakerx']);
 }
-
-export function patchAppInfoPlist(source) {
-  if (typeof source !== 'string' || !/<plist\b[^>]*>\s*<dict>/.test(source) ||
-      !source.includes('<key>UIApplicationSceneManifest</key>') || source.includes('CFBundleURLTypes') ||
-      !/<key>UISceneDelegateClassName<\/key>\s*<string>\$\(PRODUCT_MODULE_NAME\)\.SceneDelegate<\/string>/.test(source)) {
-    throw new Error('Unsupported host plist or existing URL registration');
-  }
-  const registration = '<key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>jp.qleap.ifakerx.settings</string>' +
-    '<key>CFBundleTypeRole</key><string>Viewer</string><key>CFBundleURLSchemes</key><array><string>jp.qleap.ifakerx</string></array></dict></array>';
-  return source.replace(/(<plist\b[^>]*>\s*<dict>)/, `$1\n${registration}\n`);
-}

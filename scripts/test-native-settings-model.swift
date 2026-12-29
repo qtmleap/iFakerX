@@ -20,14 +20,14 @@ func exerciseNativeModel() throws {
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: directory) }
     let store = NativePolicyStore(directory: directory)
-    let model = NativeSettingsModel(store: store)
+    let model = NativeSettingsModel(store: store, worker: .immediate())
     model.reload()
     requireModel(model.canEdit && !model.isMissing && model.errorCode == nil && model.pending == nil, "First launch must initialize ready defaults without any consent")
     let initial = try store.readSnapshot()
     let autosaveDirectory = directory.appendingPathComponent("autosave")
     try FileManager.default.createDirectory(at: autosaveDirectory, withIntermediateDirectories: true)
     let autosaveStore = NativePolicyStore(directory: autosaveDirectory)
-    let autosaveModel = NativeSettingsModel(store: autosaveStore)
+    let autosaveModel = NativeSettingsModel(store: autosaveStore, worker: .immediate())
     autosaveModel.reload()
     let beforeAutosave = autosaveModel.snapshot!
     autosaveModel.reload()
@@ -56,14 +56,14 @@ func exerciseNativeModel() throws {
     let concurrentDefaultsSnapshot = try autosaveStore.savePolicy(concurrentDefaults, expectedRevision: beforeConcurrent.revision)
     requireModel(!autosaveModel.updateDefaults { $0.nameStyle = "male" }, "Concurrent change must reject stale autosave")
     requireModel(autosaveModel.snapshot == beforeConcurrent, "Failed autosave leaves visible snapshot unchanged")
-    requireModel(try autosaveStore.readSnapshot() == concurrentDefaultsSnapshot, "Failed autosave never overwrites peer")
+    try requireModel(autosaveStore.readSnapshot() == concurrentDefaultsSnapshot, "Failed autosave never overwrites peer")
     autosaveModel.reload()
     requireModel(autosaveModel.snapshot == concurrentDefaultsSnapshot, "Reload adopts authoritative defaults")
     requireModel(initial.policy == .defaults && initial.policy.scopeConfirmed && initial.revision == model.snapshot?.revision, "First launch persists confirmed-wire defaults")
     let retiredDirectory = directory.appendingPathComponent("retired-trigger")
     try FileManager.default.createDirectory(at: retiredDirectory, withIntermediateDirectories: true)
     let retiredStore = NativePolicyStore(directory: retiredDirectory)
-    let retiredModel = NativeSettingsModel(store: retiredStore)
+    let retiredModel = NativeSettingsModel(store: retiredStore, worker: .immediate())
     retiredModel.reload()
     var retiredPolicy = retiredModel.snapshot!.policy
     var retiredSite = NativeSiteOverride(origin: "https://legacy.example.org", trigger: "manual")
@@ -75,26 +75,26 @@ func exerciseNativeModel() throws {
     let preservedSnapshot = try retiredStore.readSnapshot()
     requireModel(preservedSnapshot.policy.siteOverrides.first?.trigger == "manual", "Unrelated saves must leave retired settings inert")
     requireModel(!retiredModel.saveSite(retiredSite, originalOrigin: retiredSite.origin, expectedRevision: preservedSnapshot.revision), "Editor must reject the retired manual choice")
-    requireModel(try retiredStore.readSnapshot().revision == preservedSnapshot.revision, "Rejecting retired trigger must not write settings")
+    try requireModel(retiredStore.readSnapshot().revision == preservedSnapshot.revision, "Rejecting retired trigger must not write settings")
     retiredModel.reload()
     retiredSite.trigger = "focus"
     requireModel(retiredModel.saveSite(retiredSite, originalOrigin: retiredSite.origin, expectedRevision: preservedSnapshot.revision), "Explicitly choosing a supported trigger must save")
-    requireModel(try retiredStore.readSnapshot().policy.siteOverrides.first == retiredSite, "Explicit trigger selection preserves the other settings")
+    try requireModel(retiredStore.readSnapshot().policy.siteOverrides.first == retiredSite, "Explicit trigger selection preserves the other settings")
     model.reload()
     requireModel(model.snapshot?.revision == initial.revision, "Relaunch keeps the initialized revision")
     requireModel(model.addExcluded("https://EXAMPLE.org/path", expectedRevision: initial.revision), "Origin editor must normalize input")
-    requireModel(try store.readSnapshot().policy.excludedOrigins == ["https://example.org"], "Excluded site must persist as exact canonical origin")
+    try requireModel(store.readSnapshot().policy.excludedOrigins == ["https://example.org"], "Excluded site must persist as exact canonical origin")
     let reviewed = model.snapshot!
     var concurrent = reviewed.policy
     concurrent.excludedOrigins.append("https://concurrent.example")
     let peer = try store.savePolicy(concurrent, expectedRevision: reviewed.revision)
     requireModel(!model.addExcluded("https://stale.example", expectedRevision: reviewed.revision), "A stale editor must fail CAS")
     requireModel(model.errorCode == "stale-settings", "CAS conflict must have a user-visible fixed error")
-    requireModel(try store.readSnapshot().revision == peer.revision, "Failed editor must not overwrite a concurrent save")
+    try requireModel(store.readSnapshot().revision == peer.revision, "Failed editor must not overwrite a concurrent save")
     model.reload()
     requireModel(model.errorCode == nil && model.snapshot?.revision == peer.revision, "Reload must load the authoritative current revision")
     requireModel(!model.addExcluded("http://unsafe.example", expectedRevision: peer.revision), "Non-HTTPS sites must fail validation")
-    requireModel(try store.readSnapshot().revision == peer.revision, "Invalid URL must not save")
+    try requireModel(store.readSnapshot().revision == peer.revision, "Invalid URL must not save")
     model.reload()
     var site = NativeSiteOverride(origin: "https://signup.example.org")
     site.mode = "auto"
@@ -106,13 +106,13 @@ func exerciseNativeModel() throws {
     let saved = try store.readSnapshot()
     requireModel(saved.policy.siteOverrides.first?.nameStyle == "female", "Name style must persist")
     requireModel(saved.policy.siteOverrides.first?.fillTel == true && saved.policy.siteOverrides.first?.fillPassword == false, "Independent opt-ins must remain independent")
-    let relaunched = NativeSettingsModel(store: NativePolicyStore(directory: directory))
+    let relaunched = NativeSettingsModel(store: NativePolicyStore(directory: directory), worker: .immediate())
     relaunched.reload()
     requireModel(relaunched.snapshot?.policy == saved.policy, "Relaunch must read the same shared document")
     requireModel(relaunched.removeSite(site.origin, expectedRevision: saved.revision), "Site deletion must save")
-    requireModel(try store.readSnapshot().policy.siteOverrides.isEmpty, "Site deletion must survive a readback")
+    try requireModel(store.readSnapshot().policy.siteOverrides.isEmpty, "Site deletion must survive a readback")
     requireModel(relaunched.removeExcluded("https://example.org", expectedRevision: relaunched.snapshot?.revision), "Excluded deletion must save")
-    requireModel(try store.readSnapshot().policy.excludedOrigins == ["https://concurrent.example"], "Deleting one excluded site must preserve others")
+    try requireModel(store.readSnapshot().policy.excludedOrigins == ["https://concurrent.example"], "Deleting one excluded site must preserve others")
     requireModel(relaunched.reset(), "Explicit reset must persist ready defaults")
     requireModel(relaunched.canEdit && relaunched.snapshot?.policy == .defaults, "Reset restores editable defaults, never a confirmation gate")
     var legacy = NativePolicy.defaults
@@ -125,7 +125,7 @@ func exerciseNativeModel() throws {
     let oldFalse = NativePolicySnapshot(revision: UUID().uuidString, policy: legacy)
     try JSONEncoder().encode(oldFalse).write(to: legacyDirectory.appendingPathComponent("settings.v1.json"))
     let oldCandidate = try legacyStore.stageImport(legacy, sourceProfile: "default")
-    let legacyModel = NativeSettingsModel(store: legacyStore)
+    let legacyModel = NativeSettingsModel(store: legacyStore, worker: .immediate())
     legacyModel.reload()
     requireModel(legacyModel.pending?.candidateId == oldCandidate.candidateId && legacyModel.snapshot == nil && !legacyModel.canEdit && legacyModel.errorCode == nil, "Legacy pending pauses editing and exposes the real candidate")
     requireModel(legacyModel.legacyRevision == oldFalse.revision, "Adoption is pinned to the observed old revision")
@@ -144,12 +144,12 @@ func exerciseNativeModel() throws {
     requireModel(adopted.policy.siteOverrides.first?.autoApproved == false, "Import cannot inherit automatic consent")
     requireModel(adopted.policy.siteOverrides.first?.fillTel == false && adopted.policy.siteOverrides.first?.fillPassword == false, "Import cannot inherit sensitive opt-ins")
     requireModel(adopted.migrationReceipt?.candidateId == currentCandidate.candidateId, "Adoption must persist the reviewed receipt")
-    let unavailable = NativeSettingsModel(store: NativePolicyStore(directory: nil))
+    let unavailable = NativeSettingsModel(store: NativePolicyStore(directory: nil), worker: .immediate())
     unavailable.reload()
     requireModel(unavailable.snapshot == nil && unavailable.errorCode == "native-unavailable" && !unavailable.canEdit, "Unavailable group must never fall back to a private policy")
     let lostDirectory = directory.appendingPathComponent("lost")
     try FileManager.default.createDirectory(at: lostDirectory, withIntermediateDirectories: true)
-    let lostModel = NativeSettingsModel(store: NativePolicyStore(directory: lostDirectory))
+    let lostModel = NativeSettingsModel(store: NativePolicyStore(directory: lostDirectory), worker: .immediate())
     lostModel.reload()
     requireModel(lostModel.canEdit, "Lost-file fixture starts initialized")
     try FileManager.default.removeItem(at: lostDirectory.appendingPathComponent("settings.v1.json"))
@@ -159,7 +159,7 @@ func exerciseNativeModel() throws {
     let corruptDirectory = directory.appendingPathComponent("corrupt")
     try FileManager.default.createDirectory(at: corruptDirectory, withIntermediateDirectories: true)
     try Data("garbage".utf8).write(to: corruptDirectory.appendingPathComponent("settings.v1.json"))
-    let corruptModel = NativeSettingsModel(store: NativePolicyStore(directory: corruptDirectory))
+    let corruptModel = NativeSettingsModel(store: NativePolicyStore(directory: corruptDirectory), worker: .immediate())
     corruptModel.reload()
     requireModel(corruptModel.errorCode == "native-invalid-settings" && !corruptModel.canEdit, "Corrupt settings stay closed")
     let falseDirectory = directory.appendingPathComponent("false")
@@ -171,7 +171,7 @@ func exerciseNativeModel() throws {
     risky.fillTel = true
     falsePolicy.siteOverrides = [risky]
     try JSONEncoder().encode(NativePolicySnapshot(revision: UUID().uuidString, policy: falsePolicy)).write(to: falseDirectory.appendingPathComponent("settings.v1.json"))
-    let falseModel = NativeSettingsModel(store: NativePolicyStore(directory: falseDirectory))
+    let falseModel = NativeSettingsModel(store: NativePolicyStore(directory: falseDirectory), worker: .immediate())
     falseModel.reload()
     let safe = falseModel.snapshot?.policy.siteOverrides.first
     requireModel(falseModel.canEdit && falseModel.snapshot?.policy.excludedOrigins == ["https://blocked.example.org"], "Old false policy is editable and keeps exclusions")
@@ -180,17 +180,17 @@ func exerciseNativeModel() throws {
     try FileManager.default.createDirectory(at: cleanupDirectory, withIntermediateDirectories: true)
     let cleanupStore = NativePolicyStore(directory: cleanupDirectory, io: PendingRemovalFailure())
     let cleanupCandidate = try cleanupStore.stageImport(legacy, sourceProfile: "default")
-    let cleanupModel = NativeSettingsModel(store: cleanupStore)
+    let cleanupModel = NativeSettingsModel(store: cleanupStore, worker: .immediate())
     cleanupModel.reload()
     requireModel(cleanupModel.snapshot == nil && cleanupModel.pending?.candidateId == cleanupCandidate.candidateId, "Pending beside an absent store pauses without deleting")
     requireModel(cleanupModel.adopt(cleanupCandidate, expectedRevision: nil), "Explicit adoption commits even when pending cleanup fails")
     requireModel(cleanupModel.canEdit && cleanupModel.errorCode == nil && cleanupModel.pending == nil, "Committed settings report no false failure; the leftover is hidden by its import receipt")
-    requireModel(try NativePolicyStore(directory: cleanupDirectory).readSnapshot().migrationReceipt?.kind == "imported", "The authoritative active file must survive cleanup failure")
+    try requireModel(NativePolicyStore(directory: cleanupDirectory).readSnapshot().migrationReceipt?.kind == "imported", "The authoritative active file must survive cleanup failure")
     requireModel(FileManager.default.fileExists(atPath: cleanupDirectory.appendingPathComponent("pending-migration.json").path), "The leftover candidate stays on disk until explicitly discarded")
     let defaultsDirectory = directory.appendingPathComponent("defaults")
     try FileManager.default.createDirectory(at: defaultsDirectory, withIntermediateDirectories: true)
     let defaultsStore = NativePolicyStore(directory: defaultsDirectory)
-    let defaultsModel = NativeSettingsModel(store: defaultsStore)
+    let defaultsModel = NativeSettingsModel(store: defaultsStore, worker: .immediate())
     defaultsModel.reload()
     let defaultsBase = defaultsModel.snapshot!
     requireModel(defaultsBase.policy.defaultBehavior == nil && defaultsBase.policy.effectiveDefaultBehavior == NativeBehavior.builtIn, "Fresh settings resolve to load + confirm without saving defaults")
@@ -200,7 +200,7 @@ func exerciseNativeModel() throws {
     let withOverride = defaultsModel.snapshot!
     var chosen = NativeBehavior(trigger: "focus", mode: "auto", autoApproved: false, fillPassword: true, fillTel: false, nameStyle: "female")
     requireModel(!defaultsModel.saveDefaults(chosen, expectedRevision: withOverride.revision), "Global automatic filling needs explicit consent")
-    requireModel(try defaultsStore.readSnapshot().revision == withOverride.revision, "A rejected default save does not write")
+    try requireModel(defaultsStore.readSnapshot().revision == withOverride.revision, "A rejected default save does not write")
     var manual = chosen
     manual.mode = "confirm"
     manual.trigger = "manual"
@@ -225,11 +225,11 @@ func exerciseNativeModel() throws {
     requireModel(defaultsModel.errorCode == "stale-settings" && afterStaleDefaults.revision == afterDefaults.revision && afterStaleDefaults.policy.defaultBehavior == chosen, "A stale save leaves stored defaults untouched")
     defaultsModel.reload()
     requireModel(defaultsModel.saveDefaults(NativeBehavior.builtIn, expectedRevision: defaultsModel.snapshot?.revision), "Choosing the built-in values still saves an explicit record")
-    requireModel(try defaultsStore.readSnapshot().policy.defaultBehavior == NativeBehavior.builtIn, "Explicit built-in defaults stay present")
+    try requireModel(defaultsStore.readSnapshot().policy.defaultBehavior == NativeBehavior.builtIn, "Explicit built-in defaults stay present")
     requireModel(defaultsModel.removeSite(keepOverride.origin, expectedRevision: defaultsModel.snapshot?.revision) && defaultsModel.snapshot?.policy.effectiveDefaultBehavior == NativeBehavior.builtIn, "Removing an override exposes the current defaults")
     let guardedDirectory = directory.appendingPathComponent("defaults-guard")
     try FileManager.default.createDirectory(at: guardedDirectory, withIntermediateDirectories: true)
-    let guardedModel = NativeSettingsModel(store: NativePolicyStore(directory: guardedDirectory))
+    let guardedModel = NativeSettingsModel(store: NativePolicyStore(directory: guardedDirectory), worker: .immediate())
     requireModel(!guardedModel.saveDefaults(.builtIn, expectedRevision: nil) && guardedModel.errorCode == "native-settings-absent", "Defaults cannot be saved without a loaded policy")
     print("Native settings model passed")
 }
@@ -240,7 +240,7 @@ func exerciseInputErrors() throws {
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: directory) }
     let store = NativePolicyStore(directory: directory)
-    let model = NativeSettingsModel(store: store)
+    let model = NativeSettingsModel(store: store, worker: .immediate())
     model.reload()
     requireModel(model.addExcluded("https://kept.example.org", expectedRevision: model.snapshot?.revision), "Input fixture saves one site")
     let loaded = model.snapshot!
@@ -250,11 +250,11 @@ func exerciseInputErrors() throws {
         requireModel(!model.addExcluded(input, expectedRevision: loaded.revision), "Rejected entry must not save: " + input)
         requireModel(model.inputErrorCode == code && model.errorCode == nil, "Rejected entry reports an input error: " + input)
         requireModel(model.canEdit && model.snapshot == loaded, "Rejected entry keeps the loaded list editable: " + input)
-        requireModel(try store.readSnapshot() == loaded, "Rejected entry must not write: " + input)
+        try requireModel(store.readSnapshot() == loaded, "Rejected entry must not write: " + input)
     }
     requireModel(model.addExcluded("https://corrected.example.org", expectedRevision: loaded.revision), "A corrected entry saves without a reload")
     requireModel(model.inputErrorCode == nil && model.canEdit, "A saved correction clears the input error")
-    requireModel(try store.readSnapshot().policy.excludedOrigins == ["https://kept.example.org", "https://corrected.example.org"], "Existing entries survive the correction")
+    try requireModel(store.readSnapshot().policy.excludedOrigins == ["https://kept.example.org", "https://corrected.example.org"], "Existing entries survive the correction")
     _ = model.addExcluded("invalid", expectedRevision: model.snapshot?.revision)
     requireModel(model.removeExcluded("https://corrected.example.org", expectedRevision: model.snapshot?.revision), "Other edits stay available after a rejected entry")
     model.clearInputError()
@@ -270,7 +270,7 @@ func exerciseInputErrors() throws {
     requireModel(model.saveSite(NativeSiteOverride(origin: "https://other.example.org"), originalOrigin: nil, expectedRevision: withSite.revision), "A corrected override saves without a reload")
 
     var full = model.snapshot!.policy
-    full.excludedOrigins = (0..<100).map { "https://site\($0).example.org" }
+    full.excludedOrigins = (0 ..< 100).map { "https://site\($0).example.org" }
     _ = try store.savePolicy(full, expectedRevision: model.snapshot!.revision)
     model.reload()
     requireModel(!model.addExcluded("https://overflow.example.org", expectedRevision: model.snapshot?.revision), "The entry limit is enforced")
@@ -309,7 +309,7 @@ func exerciseOriginApproval() throws {
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: directory) }
     let store = NativePolicyStore(directory: directory)
-    let model = NativeSettingsModel(store: store)
+    let model = NativeSettingsModel(store: store, worker: .immediate())
     model.reload()
     let old = "https://old.example.org"
     let new = "https://new.example.org"
@@ -321,7 +321,7 @@ func exerciseOriginApproval() throws {
     func refuses(_ origin: String, from original: String?, approved: String?, code: String = NativeSettingsModel.approvalNeededCode, _ message: String) throws {
         requireModel(!model.saveSite(edited(origin), originalOrigin: original, expectedRevision: model.snapshot?.revision, approvedOrigin: approved), message)
         requireModel(model.inputErrorCode == code && model.canEdit, message + ": reported as a correctable input error")
-        requireModel(try store.readSnapshot() == loaded && model.snapshot == loaded, message + ": nothing is written")
+        try requireModel(store.readSnapshot() == loaded && model.snapshot == loaded, message + ": nothing is written")
     }
     try refuses(new, from: old, approved: nil, "The old approval must not follow a rule to another host")
     for origin in ["https://sub.old.example.org", "https://old.example.org:8443", "HTTPS://NEW.example.org/path"] {
@@ -358,7 +358,7 @@ func exerciseMarkerFailure() throws {
     try FileManager.default.createDirectory(at: marker, withIntermediateDirectories: true)
     let runtime = try store.readRuntimeSnapshot()
     requireModel(runtime == saved, "Runtime policy stays readable even when the initialization marker is inaccessible")
-    let model = NativeSettingsModel(store: store)
+    let model = NativeSettingsModel(store: store, worker: .immediate())
     model.reload()
     requireModel(model.snapshot == nil && model.errorCode == "native-unavailable", "Marker access failure reports native-unavailable without a loaded snapshot")
     requireModel(model.settingsState == .reloadNeeded, "Ambiguous preparation failure maps to reloadNeeded rather than unavailable")

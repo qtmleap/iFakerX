@@ -1,3 +1,4 @@
+#if IFAKERX_HME_PUBLIC || (DEBUG && IFAKERX_HME_EXPERIMENT)
 import Foundation
 #if canImport(UIKit)
 import SwiftUI
@@ -28,7 +29,8 @@ struct HmeSiteRulesSection: View {
         } header: {
             Text(HmeStrings.text("hme-excluded-title"))
         } footer: {
-            if model.siteRulesErrorCode != nil { HmeSiteRulesError(model: model) } else { Text(HmeStrings.text("hme-excluded-note")) }
+            if model.siteRulesErrorCode != nil { HmeSiteRulesError(model: model) }
+            else { Text(HmeStrings.text("hme-excluded-note")).foregroundStyle(HostTheme.supportingText) }
         }
     }
 
@@ -53,6 +55,7 @@ struct HmeSiteRuleAddSheet: View {
     @ObservedObject var model: HmeSettingsModel
     @Binding var isPresented: Bool
     @State private var origin = ""
+    @State private var saving = false
     @AppStorage("hostAppearance") private var appearance = HostAppearance.system.rawValue
     private var inputMessageKey: String? {
         guard let code = model.siteRulesInputErrorCode else { return nil }
@@ -68,7 +71,7 @@ struct HmeSiteRuleAddSheet: View {
                         .accessibilityIdentifier("hme-excluded-origin")
                 } footer: {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text(HmeStrings.text("hme-excluded-help"))
+                        Text(HmeStrings.text("hme-excluded-help")).foregroundStyle(HostTheme.supportingText)
                         if let inputMessageKey {
                             Label(HmeStrings.text(inputMessageKey), systemImage: "exclamationmark.triangle")
                                 .foregroundStyle(.red)
@@ -78,6 +81,7 @@ struct HmeSiteRuleAddSheet: View {
                     }
                 }
             }
+            .disabled(saving)
             .onAppear { model.clearSiteRulesInputError() }
             .onChange(of: origin) { _ in model.clearSiteRulesInputError() }
             .navigationTitle(HmeStrings.text("hme-excluded-add"))
@@ -88,8 +92,8 @@ struct HmeSiteRuleAddSheet: View {
                         .accessibilityIdentifier("hme-excluded-cancel")
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(HmeStrings.text("hme-excluded-save")) { if model.addExcludedOrigin(origin) { isPresented = false } }
-                        .disabled(!model.canEditSiteRules || origin.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    Button(HmeStrings.text("hme-excluded-save")) { save() }
+                        .disabled(saving || !model.canEditSiteRules || origin.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         .accessibilityIdentifier("hme-excluded-save")
                 }
             }
@@ -97,5 +101,16 @@ struct HmeSiteRuleAddSheet: View {
         .tint(HostTheme.accent)
         .preferredColorScheme(HostAppearance(rawValue: appearance)?.colorScheme)
     }
+
+    private func save() {
+        guard !saving else { return }
+        saving = true
+        let normalized = NativeOrigin.addingDefaultScheme(origin)
+        Task {
+            defer { saving = false }
+            if await model.confirmed({ model.addExcludedOrigin(normalized) }) { isPresented = false }
+        }
+    }
 }
+#endif
 #endif

@@ -1,5 +1,5 @@
-import XCTest
 import UIKit
+import XCTest
 
 extension NativeHostFlowTests {
     func testAboutTaglineAndPrivacy() {
@@ -13,6 +13,9 @@ extension NativeHostFlowTests {
             let tagline = language == "ja" ? "不必要な個人情報は、提供しない。" : "Don’t share personal information unnecessarily."
             XCTAssertTrue(app.staticTexts[tagline].isHittable)
             capture("about-\(language)")
+            let expiry = app.descendants(matching: .any).matching(identifier: "phone-data-expiry").firstMatch
+            for _ in 0 ..< 3 where !expiry.exists { app.swipeUp() }
+            XCTAssertTrue(expiry.exists, "About names the data sources and when the phone data expires")
             app.buttons["privacy-link"].tap()
             XCTAssertTrue(app.navigationBars[language == "ja" ? "プライバシー" : "Privacy"].waitForExistence(timeout: 5))
             let limit = language == "ja" ? "入力先のサイトは値を読み取れます" : "The website can read filled values"

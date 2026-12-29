@@ -43,3 +43,6 @@
 "hme-excluded-limit" = "You can add up to 100 sites.";
 "hme-excluded-changed" = "The site list changed. Check it and try again.";
 "hme-excluded-error" = "Sites are unavailable. Your Hide My Email address is not filled.";
+"hme-reset-failed-title" = "Reset did not finish";
+"hme-reset-failed-message" = "Hide My Email could not be reset. Excluded sites and site behavior were not changed.";
+"hme-reset-retry" = "Try again";

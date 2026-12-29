@@ -28,6 +28,7 @@ export interface HmeReply {
 
 /** Without site rules no page is authorized. */
 export type HmePreferencesReply = HmeReply & { preferences: HmePreferences; siteRules?: SiteRules };
+export type HmeReading = Pick<HmePreferencesReply, 'context' | 'preferences' | 'siteRules'>;
 
 export interface HmeSelection {
   revision: string;
@@ -71,6 +72,8 @@ export interface HmeAuthorizeOptions {
   active?: boolean;
   revision?: string;
   profileId?: string;
+  /** What a selection has just read in one native transaction. It is judged like a fresh reading, which it replaces. */
+  reading?: HmeReading;
 }
 
 export interface HmeAuthorization {
@@ -92,7 +95,7 @@ export interface HmeFailure {
 
 export interface HmeAuthorityOptions {
   browserApi: BrowserLike;
-  readPreferences(): Promise<HmePreferencesReply>;
+  readPreferences(): Promise<HmeReading>;
   readPolicy(): Promise<Pick<StoredSettings, 'state' | 'settings' | 'nativeRevision'>>;
   profile?: LocationProfile;
 }
@@ -122,11 +125,6 @@ export interface PageBinding {
   revision: string;
   policyRevision: string;
   catalogRevision: string;
-}
-
-/** The revision of the site rules never leaves the background. */
-export interface SelectedBinding extends PageBinding {
-  siteRulesRevision: string;
 }
 
 export type SelectedRequestType = 'eligibility' | 'selected-fill';

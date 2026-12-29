@@ -24,7 +24,7 @@ scripts/package-safari.sh   # macOS + Xcode
 
 ## Behaviour
 Popup (Japanese): generate candidate → scan page → preview destinations and candidate values → optional password/invalid test telephone → explicit fill.
-Inline default: touch an eligible registration field → Safari asks “ダミーデータを入力しますか？” → OK fills empty fields, without opening the toolbar popup. Cancel, suppressed dialogs and exceptions never fill or retry in that document. Password/invalid-phone choices come from site settings; the dialog has no candidate preview.
+Inline default: touch an eligible registration field → Safari asks “iFakerX：このフォームの空欄にダミーデータを入力しますか？” → OK fills empty fields, without opening the toolbar popup. Cancel, suppressed dialogs and exceptions never fill or retry in that document. Password/invalid-phone choices come from site settings; the dialog has no candidate preview. When a fill is refused, incomplete or missing the selected anonymous address, a short note over the page says so and disappears by itself; it never names a value or a field.
 Eligible Safari-permitted registration pages ask before filling when opened. Each generation uses fresh random names and a coherent postal/address tuple. Per-origin focus/load settings remain available. ホワイトリスト means exact origins where input assistance is excluded, not an activation list. Native app settings are shared with the extension through the local App Group, not Apple Account synchronization.
 
 Birthday fields with clear birthday semantics receive a fresh valid synthetic date from 1970-01-01 through 2000-12-31. This is an arbitrary demo range, not age verification. Supported shapes are one text field with an explicit `YYYY/MM/DD` hint, a native date input, and separate year, month and day controls. Other date formats and conflicting date labels remain untouched. A postal code split into 3+4 digits is supported too. Split values are filled completely or not at all.
@@ -79,7 +79,7 @@ node scripts/lan-probe.mjs --address 192.168.1.115 --port 8770
 
 The first command creates a separate extension copy under ignored `artifacts/` restricted to the selected LAN host and port, preserving the loopback source. Package that generated folder for physical devices. The second command prints a per-run entry URL; open that URL on each device to establish the temporary gate cookie. The address is specific to this verification host and must be replaced if its interface changes. Do not ship this generated LAN profile.
 
-For the currently generated Apple projects, build with Xcode scheme `iFakerXProbe (macOS)` or `iFakerXProbe (iOS)`. These old artifacts are historical only. New builds require iOS/iPadOS16.4 or later; iPhone7/iPadAir2 are excluded. The signed LAN variant uses `iFakerXLanProbe (iOS)`. App icons are intentionally absent from this disposable probe; the packager reports icon warnings.
+For the currently generated Apple projects, build with Xcode scheme `iFakerXProbe (macOS)` or `iFakerXProbe (iOS)`. These old artifacts are historical only. New builds require iOS/iPadOS 17.0 or later; iPhone7/iPadAir2 are excluded. The signed LAN variant uses `iFakerXLanProbe (iOS)`. App icons are intentionally absent from this disposable probe; the packager reports icon warnings.
 
 When generating a new LAN profile directory, create a fresh packager project with `--copy-resources`. Rebuilding an existing project may retain its previous profile's resource paths. Verify the built extension resources and all address-shard hashes before installation.
 
@@ -118,7 +118,7 @@ Node tests cover the extension, fixture, corpus and LAN boundary; Python tests c
 
 ## Beta preparation
 
-See `release/config.json` and `scripts/release/` for the permission-scoped HTTPS Release packaging path (version 1.0.0, build 12; minimum iOS/iPadOS16.4). It excludes the LAN debug profile and development tooling and does not upload or invite testers. App Store Connect identity/metadata, final native verification and publisher declarations remain separate gates.
+See `release/config.json` and `scripts/release/` for the permission-scoped HTTPS Release packaging path (version 1.2.0, build 15; minimum iOS/iPadOS 17.0). It builds the checked-in `iFakerX.xcodeproj`. It excludes the LAN debug profile and development tooling and does not upload or invite testers. App Store Connect identity/metadata, final native verification and publisher declarations remain separate gates.
 
 ## Development keyboard
 

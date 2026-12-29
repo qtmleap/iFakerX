@@ -1,5 +1,5 @@
-import Foundation
 import CryptoKit
+import Foundation
 
 struct NativeMigrationReceipt: Codable, Equatable {
     var kind: String
@@ -20,21 +20,21 @@ struct NativeMigrationReceipt: Codable, Equatable {
         let container = try nativeStrictContainer(decoder, required: ["kind"], optional: ["candidateId", "sourceProfile", "hash"])
         let corrupted = DecodingError.dataCorrupted(DecodingError.Context(codingPath: decoder.codingPath, debugDescription: "receipt"))
         kind = try container.decode(String.self, forKey: NativePolicyKey("kind"))
-        let present = Set(container.allKeys.map { $0.stringValue })
+        let present = Set(container.allKeys.map(\.stringValue))
         switch kind {
-        case "fresh":
-            guard present == ["kind"] else { throw corrupted }
-        case "imported":
-            guard present.count == 4 else { throw corrupted }
-            let id = try container.decode(String.self, forKey: NativePolicyKey("candidateId"))
-            let profile = try container.decode(String.self, forKey: NativePolicyKey("sourceProfile"))
-            let digest = try container.decode(String.self, forKey: NativePolicyKey("hash"))
-            guard nativeIsUUID(id), nativeIsProfile(profile), nativeIsHash(digest) else { throw corrupted }
-            candidateId = id
-            sourceProfile = profile
-            hash = digest
-        default:
-            throw corrupted
+            case "fresh":
+                guard present == ["kind"] else { throw corrupted }
+            case "imported":
+                guard present.count == 4 else { throw corrupted }
+                let id = try container.decode(String.self, forKey: NativePolicyKey("candidateId"))
+                let profile = try container.decode(String.self, forKey: NativePolicyKey("sourceProfile"))
+                let digest = try container.decode(String.self, forKey: NativePolicyKey("hash"))
+                guard nativeIsUUID(id), nativeIsProfile(profile), nativeIsHash(digest) else { throw corrupted }
+                candidateId = id
+                sourceProfile = profile
+                hash = digest
+            default:
+                throw corrupted
         }
     }
 }
