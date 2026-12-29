@@ -4,16 +4,19 @@ import { STAGED_RESOURCE_FILES, validateConfig, listFiles, sha256 } from './pref
 import { validateArtifactFlavor, hostLocaleFilesFor, findExperimentMarkers, findForbiddenHmeMarkers, validatePublicHmePayload } from './artifact-flavor.mjs';
 import { APP_NATIVE_FILES, isPackageResource } from './host-assembly.mjs';
 import { write, runCommand, execute } from './release-io.mjs';
+import { parsePropertyList } from './plist.mjs';
 import { hasExpectedAppURLTypes } from './app-links.mjs';
 import { validateKeyboardManifest, validateKeyboardResources, validateKeyboardInfo, keyboardBundleEntries, KEYBOARD_TARGET, KEYBOARD_NATIVE_FILES } from './keyboard-contract.mjs';
 
-async function readPlistJson(run, args, label, options) {
+export async function readPlistJson(run, args, label, options) {
   const result = await run('plutil', args, options);
-  if (!result || result.code !== 0) {
-    const detail = `${result?.stderr || ''}\n${result?.stdout || ''}`.trim().split(/\r?\n/)[0]?.slice(0, 200);
-    throw new Error(`plutil failed (${label}) with exit code ${result?.code ?? 'unknown'}${detail ? `: ${detail}` : ''}`);
+  if (result?.code === 0) return JSON.parse(result.stdout);
+  const detail = `${result?.stderr || ''}\n${result?.stdout || ''}`.trim().split(/\r?\n/)[0]?.slice(0, 200);
+  if (args.includes('json') && /invalid object in plist for destination format/i.test(detail || '')) {
+    const xml = await run('plutil', args.map((arg) => (arg === 'json' ? 'xml1' : arg)), options);
+    if (xml?.code === 0) return parsePropertyList(xml.stdout);
   }
-  return JSON.parse(result.stdout);
+  throw new Error(`plutil failed (${label}) with exit code ${result?.code ?? 'unknown'}${detail ? `: ${detail}` : ''}`);
 }
 
 export async function validateNativeBundle({ appPath, report, run = runCommand, logDir, development = false, artifactFlavor = 'standard', keyboard = false }) {

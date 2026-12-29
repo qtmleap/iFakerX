@@ -3,7 +3,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { sha256 } from './preflight.mjs';
 import { write, reportTo, newOutput, runCommand, execute, readReport } from './release-io.mjs';
-import { validateNativeBundle } from './release-bundle.mjs';
+import { validateNativeBundle, readPlistJson } from './release-bundle.mjs';
 
 const SIGNING_FILE_LIMIT = 16384;
 const SIGNING_KEYS = ['certificateSha1', 'provisioningProfiles', 'teamId'];
@@ -59,7 +59,7 @@ async function validateDistributionBundle({ appPath, config, destination, run, s
       const entitlementsPath = path.join(temporary, `${kind}-entitlements.plist`);
       const signed = await execute(run, 'codesign', ['-d', '--entitlements', ':-', directory]);
       await write(entitlementsPath, signed.stdout || '');
-      const entitlements = JSON.parse((await execute(run, 'plutil', ['-convert', 'json', '-o', '-', entitlementsPath])).stdout);
+      const entitlements = await readPlistJson(run, ['-convert', 'json', '-o', '-', entitlementsPath], `${kind} exported entitlements`);
       const applicationIdentifier = `${config.teamId}.${bundleId}`;
       const checkEntitlements = (values) => values?.['get-task-allow'] === false &&
         values['application-identifier'] === applicationIdentifier && values['com.apple.developer.team-identifier'] === config.teamId &&
@@ -68,7 +68,7 @@ async function validateDistributionBundle({ appPath, config, destination, run, s
       const profilePath = path.join(temporary, `${kind}-profile.plist`);
       await execute(run, 'security', ['cms', '-D', '-i', path.join(directory, 'embedded.mobileprovision'), '-o', profilePath]);
       await execute(run, 'plutil', ['-lint', profilePath]);
-      const extract = async (key) => JSON.parse((await execute(run, 'plutil', ['-extract', key, 'json', '-o', '-', profilePath])).stdout);
+      const extract = async (key) => readPlistJson(run, ['-extract', key, 'json', '-o', '-', profilePath], `${kind} profile ${key}`);
       const profileEntitlements = await extract('Entitlements');
       const teamIdentifiers = await extract('TeamIdentifier');
       const applicationPrefixes = await extract('ApplicationIdentifierPrefix');

@@ -47,7 +47,7 @@ test('the project and property list readers refuse duplicate keys and unknown sy
   const plist = body => parsePropertyList(`<plist version="1.0">${body}</plist>`);
   assert.deepEqual(plist('<dict><key>a</key><true/><key>b</key><array><string>x &amp; y</string><integer>2</integer></array></dict>'), { a: true, b: ['x & y', 2] });
   assert.throws(() => plist('<dict><key>a</key><true/><key>a</key><false/></dict>'), /duplicate/);
-  for (const body of ['', '<dict><key>a</key></dict>', '<dict/><dict/>', '<data>AA==</data>']) assert.throws(() => plist(body), /Unsupported/, body);
+  for (const body of ['', '<dict><key>a</key></dict>', '<dict/><dict/>', '<unknown>AA==</unknown>']) assert.throws(() => plist(body), /Unsupported/, body);
   assert.throws(() => parsePropertyList('{}'), /Unsupported property list/);
 });
 
