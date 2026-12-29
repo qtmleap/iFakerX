@@ -4,9 +4,8 @@
 #   TESTFLIGHT_CERTIFICATES_P12_BASE64 / TESTFLIGHT_CERTIFICATES_P12_PASSWORD       Apple Development + Apple Distribution identities
 #   TESTFLIGHT_DEV_APP_PROFILE_BASE64 / TESTFLIGHT_DEV_EXTENSION_PROFILE_BASE64     development profiles (archive)
 #   TESTFLIGHT_APP_PROFILE_BASE64 / TESTFLIGHT_EXTENSION_PROFILE_BASE64             App Store profiles (export)
-# Repository or environment secrets for the private qtmleap/QuantumLeap package (either form):
+# Repository or environment secrets for the private qtmleap/QuantumLeap package:
 #   QTMLEAP_APP_CLIENT_ID / QTMLEAP_APP_PRIVATE_KEY   GitHub App that may read QuantumLeap
-#   QUANTUMLEAP_READ_TOKEN                            fallback token
 # The version is in VERSION, which must equal release/config.json; the build number comes from release/config.json.
 # A push to develop uploads to TestFlight and creates no tag; a documentation-only push is skipped.
 # A push to master uploads nothing: when VERSION is newer than every SemVer tag, it creates the tag and GitHub Release.
@@ -241,11 +240,11 @@ jobs:
       # Scoped to this job and to the one repository: nothing is written to a Git configuration file.
       - name: Configure QuantumLeap package access
         env:
-          QUANTUMLEAP_TOKEN: ${{ steps.quantumleap-token.outputs.token || secrets.QUANTUMLEAP_READ_TOKEN }}
+          QUANTUMLEAP_TOKEN: ${{ steps.quantumleap-token.outputs.token }}
         run: |
           set -euo pipefail
           if [ -z "$QUANTUMLEAP_TOKEN" ]; then
-            echo "::error::No credential for the private qtmleap/QuantumLeap package: set QTMLEAP_APP_CLIENT_ID and QTMLEAP_APP_PRIVATE_KEY, or QUANTUMLEAP_READ_TOKEN"
+            echo "::error::No credential for the private qtmleap/QuantumLeap package: set QTMLEAP_APP_CLIENT_ID and QTMLEAP_APP_PRIVATE_KEY"
             exit 1
           fi
           AUTH=$(printf 'x-access-token:%s' "$QUANTUMLEAP_TOKEN" | base64 | tr -d '\n')

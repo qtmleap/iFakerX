@@ -203,11 +203,11 @@ jobs:
       - name: Configure QuantumLeap package access
         if: env.PACKAGE_ACCESS == 'true'
         env:
-          QUANTUMLEAP_TOKEN: ${{ steps.quantumleap-token.outputs.token || secrets.QUANTUMLEAP_READ_TOKEN }}
+          QUANTUMLEAP_TOKEN: ${{ steps.quantumleap-token.outputs.token }}
         run: |
           set -euo pipefail
           if [ -z "$QUANTUMLEAP_TOKEN" ]; then
-            echo "::error::No credential for the private qtmleap/QuantumLeap package: set QTMLEAP_APP_CLIENT_ID and QTMLEAP_APP_PRIVATE_KEY, or QUANTUMLEAP_READ_TOKEN"
+            echo "::error::No credential for the private qtmleap/QuantumLeap package: set QTMLEAP_APP_CLIENT_ID and QTMLEAP_APP_PRIVATE_KEY"
             exit 1
           fi
           AUTH=$(printf 'x-access-token:%s' "$QUANTUMLEAP_TOKEN" | base64 | tr -d '\n')
@@ -468,11 +468,11 @@ jobs:
       # Scoped to this job and to the one repository: nothing is written to a Git configuration file.
       - name: Configure QuantumLeap package access
         env:
-          QUANTUMLEAP_TOKEN: ${{ steps.quantumleap-token.outputs.token || secrets.QUANTUMLEAP_READ_TOKEN }}
+          QUANTUMLEAP_TOKEN: ${{ steps.quantumleap-token.outputs.token }}
         run: |
           set -euo pipefail
           if [ -z "$QUANTUMLEAP_TOKEN" ]; then
-            echo "::error::No credential for the private qtmleap/QuantumLeap package: set QTMLEAP_APP_CLIENT_ID and QTMLEAP_APP_PRIVATE_KEY, or QUANTUMLEAP_READ_TOKEN"
+            echo "::error::No credential for the private qtmleap/QuantumLeap package: set QTMLEAP_APP_CLIENT_ID and QTMLEAP_APP_PRIVATE_KEY"
             exit 1
           fi
           AUTH=$(printf 'x-access-token:%s' "$QUANTUMLEAP_TOKEN" | base64 | tr -d '\n')

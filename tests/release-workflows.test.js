@@ -136,12 +136,15 @@ test('every job that fetches QuantumLeap holds its credential itself and keeps i
     const mint = step(part, 'Mint QuantumLeap token (GitHub App)');
     assert.match(mint, /uses: actions\/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3\.5\.0\n/);
     assert.match(mint, /owner: qtmleap\n {10}repositories: QuantumLeap\n {10}permission-contents: read\n/);
+    // The App token is the only credential: no personal access token stands in for it.
+    assert.match(step(part, 'Configure QuantumLeap package access'), /QUANTUMLEAP_TOKEN: \$\{\{ steps\.quantumleap-token\.outputs\.token \}\}\n/);
     assert.match(step(part, 'Cache Swift packages'), /uses: actions\/cache@v6\n[\s\S]*path: ~\/Library\/Caches\/org\.swift\.swiftpm\n[\s\S]*hashFiles\('\*\*\/Package\.resolved'\)/);
     const names = steps(part).map(text => text.match(/ {6}- name: ([^\n]+)/)[1]);
     assert.ok(names.indexOf('Configure QuantumLeap package access') < names.indexOf('Cache Swift packages'));
     assert.ok(names.indexOf('Remove the private package from the SwiftPM cache') > names.indexOf('Cache Swift packages'));
   }
   assert.doesNotMatch(integration + deployment, /git config/);
+  assert.doesNotMatch(integration + deployment, /QUANTUMLEAP_READ_TOKEN/);
 });
 
 test('the package credential reaches Git for QuantumLeap only, and a missing one fails', () => {
