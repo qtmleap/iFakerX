@@ -132,7 +132,7 @@ test('buildDevelopment builds only the prepared working tree and extension', asy
   assert.deepEqual(calls, []);
 });
 
-const signedArguments = ['IFAKERX_CODE_SIGN_STYLE=Manual', `CODE_SIGN_IDENTITY=${certificate}`, `IFAKERX_APP_PROFILE_SPECIFIER=${profile}`, `IFAKERX_EXTENSION_PROFILE_SPECIFIER=${profile}`, 'ENABLE_DEBUG_DYLIB=NO'];
+const signedArguments = ['IFAKERX_CODE_SIGN_STYLE=Manual', `IFAKERX_CODE_SIGN_IDENTITY=${certificate}`, `IFAKERX_APP_PROFILE_SPECIFIER=${profile}`, `IFAKERX_EXTENSION_PROFILE_SPECIFIER=${profile}`, 'ENABLE_DEBUG_DYLIB=NO'];
 
 function assertBuildArguments(args, { repositoryRoot, prepared }, conditions, name) {
   assert.equal(args[args.indexOf('-project') + 1], path.join(repositoryRoot, 'iFakerX.xcodeproj'));
@@ -141,7 +141,7 @@ function assertBuildArguments(args, { repositoryRoot, prepared }, conditions, na
   assert.deepEqual(args.filter((argument) => argument.startsWith('IFAKERX_FLAVOR_CONDITIONS=')), [`IFAKERX_FLAVOR_CONDITIONS=${conditions}`]);
   assert.equal(settingOf(args, 'IFAKERX_EXTENSION_RESOURCES_DIR'), path.join(prepared, 'extension'));
   assert.deepEqual(args.slice(-signedArguments.length), signedArguments);
-  assert.ok(args.every((argument) => !/^(?:SWIFT_ACTIVE_COMPILATION_CONDITIONS|CODE_SIGN_STYLE|PROVISIONING_PROFILE)/.test(argument)), 'package targets keep their own settings');
+  assert.ok(args.every((argument) => !/^(?:SWIFT_ACTIVE_COMPILATION_CONDITIONS|CODE_SIGN|DEVELOPMENT_TEAM|PROVISIONING_PROFILE)/.test(argument)), 'package targets keep their own settings');
 }
 
 test('standard development build never passes the experimental compilation flag', async (context) => {

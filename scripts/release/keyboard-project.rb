@@ -35,7 +35,8 @@ project.targets.select { |target| names.include?(target.name) }.each do |target|
   abort 'Expected Debug and Release original configurations' unless target.build_configurations.map(&:name).sort == %w[Debug Release]
   target.build_configurations.each do |build|
     values = build.build_settings
-    abort 'Original target signing must use the IFAKERX settings' unless values['CODE_SIGN_STYLE'] == '$(IFAKERX_CODE_SIGN_STYLE)' && values['PROVISIONING_PROFILE_SPECIFIER'] == specifier
+    abort 'Original target signing must use the IFAKERX settings' unless values['CODE_SIGN_STYLE'] == '$(IFAKERX_CODE_SIGN_STYLE)' &&
+      values['CODE_SIGN_IDENTITY'] == '$(IFAKERX_CODE_SIGN_IDENTITY)' && values['DEVELOPMENT_TEAM'] == '$(IFAKERX_DEVELOPMENT_TEAM)' && values['PROVISIONING_PROFILE_SPECIFIER'] == specifier
   end
 end
 

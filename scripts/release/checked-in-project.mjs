@@ -92,13 +92,15 @@ function validateTargets(targets, config) {
       check('INFOPLIST_FILE', `iFakerX/${kind === 'app' ? 'App' : 'Extension'}/Info.plist`);
       check('INFOPLIST_KEY_CFBundleDisplayName', kind === 'app' ? config.displayName : `${config.displayName} Extension`);
       check('CODE_SIGN_STYLE', 'Automatic');
+      check('CODE_SIGN_IDENTITY', 'Apple Development');
       if (kind === 'app') check('INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone', 'UIInterfaceOrientationPortrait');
       const flavor = expandSetting(settings.IFAKERX_ARTIFACT_FLAVOR, settings);
       requireCondition(ARTIFACT_FLAVORS.includes(flavor), `Invalid IFAKERX_ARTIFACT_FLAVOR of ${name} (${configuration})`);
       check('IFAKERX_FLAVOR_CONDITIONS', flavorConditions(flavor, configuration));
-      // A release passes these three by name, so the signing settings must go through them.
+      // A release passes these by name, so the signing settings must go through them.
       const specifier = `IFAKERX_${kind === 'app' ? 'APP' : 'EXTENSION'}_PROFILE_SPECIFIER`;
-      for (const [key, reference] of [['CODE_SIGN_STYLE', 'IFAKERX_CODE_SIGN_STYLE'], ['PROVISIONING_PROFILE_SPECIFIER', specifier]]) {
+      for (const [key, reference] of [['CODE_SIGN_STYLE', 'IFAKERX_CODE_SIGN_STYLE'], ['CODE_SIGN_IDENTITY', 'IFAKERX_CODE_SIGN_IDENTITY'],
+        ['DEVELOPMENT_TEAM', 'IFAKERX_DEVELOPMENT_TEAM'], ['PROVISIONING_PROFILE_SPECIFIER', specifier]]) {
         requireCondition(settings[key] === `$(${reference})` && Object.hasOwn(settings, reference), `Checked-in project setting ${key} of ${name} (${configuration}) must be $(${reference})`);
       }
     }
@@ -130,12 +132,27 @@ function validatePackageReferences({ objects, rootObject }) {
   `Checked-in project must reference only ${QUANTUMLEAP_REPOSITORY} at exactly ${QUANTUMLEAP_VERSION}`);
 }
 
-function validatePins(source) {
+export function validatePackageResolved(source) {
   const { pins } = JSON.parse(source);
   const pinned = Array.isArray(pins) ? pins.filter((pin) => pin?.identity === 'quantumleap') : [];
   requireCondition(pinned.length === 1 && pinned[0].kind === 'remoteSourceControl' && pinned[0].location === QUANTUMLEAP_REPOSITORY &&
     pinned[0].state?.version === QUANTUMLEAP_VERSION && pinned[0].state.revision === QUANTUMLEAP_REVISION,
   `Package.resolved must pin QuantumLeap ${QUANTUMLEAP_VERSION} (${QUANTUMLEAP_REVISION}) from ${QUANTUMLEAP_REPOSITORY}`);
+}
+
+/**
+ * Accepts a Package.resolved that Xcode rewrote during a build only when every checked-in pin is unchanged. The one addition
+ * allowed is the former name of swift-issue-reporting, which Xcode 26 resolves as a package of its own.
+ */
+export function validateRewrittenPackageResolved(original, rewritten) {
+  validatePackageResolved(rewritten);
+  const pinsOf = (source) => new Map(JSON.parse(source).pins.map(({ identity, kind, location, state }) => [identity, JSON.stringify([kind, location, state?.version, state?.revision])]));
+  const before = pinsOf(original);
+  const after = pinsOf(rewritten);
+  const changed = [...before.keys()].filter((identity) => after.get(identity) !== before.get(identity));
+  const added = JSON.parse(rewritten).pins.filter(({ identity, location }) => !before.has(identity) &&
+    !(identity === 'xctest-dynamic-overlay' && /^https:\/\/github\.com\/pointfreeco\/xctest-dynamic-overlay(?:\.git)?$/.test(location))).map(({ identity }) => identity);
+  requireCondition(!changed.length && !added.length, `xcodebuild changed the pinned packages in Package.resolved: ${[...changed, ...added].join(', ')}`);
 }
 
 function validateInfo(info, kind, settings, config) {
@@ -175,7 +192,7 @@ export async function validateCheckedInProject({ repositoryRoot, config }) {
   const project = parseProjectFile(source);
   validateConditions(project.objects);
   validatePackageReferences(project);
-  validatePins(await read(PACKAGE_RESOLVED));
+  validatePackageResolved(await read(PACKAGE_RESOLVED));
   for (const [kind, folder] of [['app', 'App'], ['extension', 'Extension']]) {
     const info = parsePropertyList(await read(`iFakerX/${folder}/Info.plist`));
     for (const settings of Object.values(targets[names[kind]].configurations)) validateInfo(info, kind, settings, config);

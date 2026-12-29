@@ -164,11 +164,12 @@ def project_settings(name)
   settings.delete('SWIFT_ACTIVE_COMPILATION_CONDITIONS')
   settings.merge(
     'CURRENT_PROJECT_VERSION' => CONFIG.fetch('build'),
-    'DEVELOPMENT_TEAM' => CONFIG.fetch('teamId'),
     'IFAKERX_APP_GROUP_ID' => "group.#{BUNDLE_ID}",
     'IFAKERX_APP_PROFILE_SPECIFIER' => '',
     'IFAKERX_ARTIFACT_FLAVOR' => 'public-hme',
+    'IFAKERX_CODE_SIGN_IDENTITY' => 'Apple Development',
     'IFAKERX_CODE_SIGN_STYLE' => 'Automatic',
+    'IFAKERX_DEVELOPMENT_TEAM' => CONFIG.fetch('teamId'),
     'IFAKERX_EXTENSION_BUNDLE_ID' => "#{BUNDLE_ID}.Extension",
     'IFAKERX_EXTENSION_PROFILE_SPECIFIER' => '',
     'IFAKERX_FLAVOR_CONDITIONS' => FLAVOR_CONDITIONS.fetch(name),
@@ -187,10 +188,17 @@ COMMON_SETTINGS = {
   'SWIFT_ACTIVE_COMPILATION_CONDITIONS' => '$(inherited) $(IFAKERX_FLAVOR_CONDITIONS)'
 }.freeze
 
-APP_SETTINGS = COMMON_SETTINGS.merge(
+# Only the app and the extension are signed. A release overrides the IFAKERX_* names, because a standard signing setting
+# on the command line would also reach the resource bundles of the Swift packages, which cannot be signed that way.
+SIGNING_SETTINGS = {
+  'CODE_SIGN_IDENTITY' => '$(IFAKERX_CODE_SIGN_IDENTITY)',
+  'CODE_SIGN_STYLE' => '$(IFAKERX_CODE_SIGN_STYLE)',
+  'DEVELOPMENT_TEAM' => '$(IFAKERX_DEVELOPMENT_TEAM)'
+}.freeze
+
+APP_SETTINGS = COMMON_SETTINGS.merge(SIGNING_SETTINGS).merge(
   'ASSETCATALOG_COMPILER_APPICON_NAME' => 'AppIcon',
   'CODE_SIGN_ENTITLEMENTS' => 'release/host/App.entitlements',
-  'CODE_SIGN_STYLE' => '$(IFAKERX_CODE_SIGN_STYLE)',
   'ENABLE_USER_SCRIPT_SANDBOXING' => 'NO',
   'GENERATE_INFOPLIST_FILE' => 'NO',
   'INFOPLIST_FILE' => "#{APP}/App/Info.plist",
@@ -203,10 +211,9 @@ APP_SETTINGS = COMMON_SETTINGS.merge(
   'PROVISIONING_PROFILE_SPECIFIER' => '$(IFAKERX_APP_PROFILE_SPECIFIER)'
 ).freeze
 
-EXTENSION_SETTINGS = COMMON_SETTINGS.merge(
+EXTENSION_SETTINGS = COMMON_SETTINGS.merge(SIGNING_SETTINGS).merge(
   'APPLICATION_EXTENSION_API_ONLY' => 'YES',
   'CODE_SIGN_ENTITLEMENTS' => 'release/host/Extension.entitlements',
-  'CODE_SIGN_STYLE' => '$(IFAKERX_CODE_SIGN_STYLE)',
   'ENABLE_USER_SCRIPT_SANDBOXING' => 'NO',
   'GENERATE_INFOPLIST_FILE' => 'NO',
   'INFOPLIST_FILE' => "#{APP}/Extension/Info.plist",

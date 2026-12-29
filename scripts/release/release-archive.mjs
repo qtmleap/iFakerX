@@ -1,9 +1,25 @@
+import fs from 'node:fs/promises';
 import path from 'node:path';
 import { compileModulesFor, hmeCompilationArguments, validateBuildSettingsOutput, validateCompileLog } from './artifact-flavor.mjs';
-import { PACKAGE_ARGUMENTS, PROJECT_FILE, checkProjectFingerprint } from './checked-in-project.mjs';
+import { PACKAGE_ARGUMENTS, PACKAGE_RESOLVED, PROJECT_FILE, checkProjectFingerprint, validateRewrittenPackageResolved } from './checked-in-project.mjs';
 import { reportTo, newOutput, runCommand, execute, readReport, checkFingerprint, manualSigningArguments } from './release-io.mjs';
 import { validateNativeBundle } from './release-bundle.mjs';
 import { readSigning } from './release-export.mjs';
+
+/** Xcode may rewrite Package.resolved while it builds. An unchanged set of pins is accepted, and the checked-in bytes always come back. */
+async function preservingPackageResolved(root, build) {
+  const filename = path.join(root, PACKAGE_RESOLVED);
+  const original = await fs.readFile(filename);
+  try {
+    const result = await build();
+    const current = await fs.readFile(filename);
+    if (!current.equals(original)) validateRewrittenPackageResolved(original.toString('utf8'), current.toString('utf8'));
+    return result;
+  } finally {
+    const current = await fs.readFile(filename).catch(() => null);
+    if (!current?.equals(original)) await fs.writeFile(filename, original);
+  }
+}
 
 export async function archiveRelease({ preparedDir, outputDir, signingPath, run = runCommand, artifactFlavor = 'standard', repositoryRoot } = {}) {
   if (!['standard', 'public-hme'].includes(artifactFlavor)) throw new Error('Invalid release artifact flavor');
@@ -24,20 +40,22 @@ export async function archiveRelease({ preparedDir, outputDir, signingPath, run 
   const config = report.config;
   const archive = path.join(destination, `${config.appName}.xcarchive`);
   const project = ['-project', path.join(root, PROJECT_FILE)];
-  const settings = [`DEVELOPMENT_TEAM=${config.teamId}`, ...hmeCompilationArguments(artifactFlavor),
+  const settings = [`IFAKERX_DEVELOPMENT_TEAM=${config.teamId}`, ...hmeCompilationArguments(artifactFlavor),
     `IFAKERX_EXTENSION_RESOURCES_DIR=${path.join(prepared, 'extension')}`,
     ...(artifactFlavor === 'public-hme' ? ['SWIFT_OPTIMIZATION_LEVEL=-O'] : []),
     ...(archiveSigning ? manualSigningArguments(config, archiveSigning) : [])];
-  if (artifactFlavor === 'public-hme') {
-    const shown = await execute(run, 'xcodebuild', [...project, '-target', config.appName, '-target', `${config.appName} Extension`,
-      '-configuration', 'Release', '-sdk', 'iphoneos', ...PACKAGE_ARGUMENTS, '-showBuildSettings', ...settings],
-    { cwd: root, logPath: path.join(destination, 'build-settings.log') });
-    validateBuildSettingsOutput(shown.stdout, { appName: config.appName, flavor: artifactFlavor });
-  }
-  const built = await execute(run, 'xcodebuild', [...project, '-scheme', config.appName,
-    '-configuration', 'Release', '-destination', 'generic/platform=iOS', '-archivePath', archive,
-    '-derivedDataPath', path.join(destination, 'DerivedData'), ...PACKAGE_ARGUMENTS, 'archive', ...settings],
-  { cwd: root, logPath: path.join(destination, 'archive.log') });
+  const built = await preservingPackageResolved(root, async () => {
+    if (artifactFlavor === 'public-hme') {
+      const shown = await execute(run, 'xcodebuild', [...project, '-target', config.appName, '-target', `${config.appName} Extension`,
+        '-configuration', 'Release', '-sdk', 'iphoneos', ...PACKAGE_ARGUMENTS, '-showBuildSettings', ...settings],
+      { cwd: root, logPath: path.join(destination, 'build-settings.log') });
+      validateBuildSettingsOutput(shown.stdout, { appName: config.appName, flavor: artifactFlavor });
+    }
+    return execute(run, 'xcodebuild', [...project, '-scheme', config.appName,
+      '-configuration', 'Release', '-destination', 'generic/platform=iOS', '-archivePath', archive,
+      '-derivedDataPath', path.join(destination, 'DerivedData'), ...PACKAGE_ARGUMENTS, 'archive', ...settings],
+    { cwd: root, logPath: path.join(destination, 'archive.log') });
+  });
   if (artifactFlavor === 'public-hme') validateCompileLog(`${built.stdout}\n${built.stderr}`, artifactFlavor, compileModulesFor(config.appName));
   await checkInputs();
   await validateNativeBundle({ appPath: path.join(archive, `Products/Applications/${config.appName}.app`), report, run, logDir: destination, artifactFlavor });

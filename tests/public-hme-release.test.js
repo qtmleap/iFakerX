@@ -121,11 +121,11 @@ test('public archive signing reaches only the app and extension, leaves the proj
     assert.equal(args[args.indexOf('-project') + 1], path.join(root, 'iFakerX.xcodeproj'));
     assert.equal(options.cwd, root);
     assert.equal(args[args.indexOf('-configuration') + 1], 'Release');
-    assert.deepEqual(['IFAKERX_CODE_SIGN_STYLE', 'CODE_SIGN_IDENTITY', 'IFAKERX_APP_PROFILE_SPECIFIER', 'IFAKERX_EXTENSION_PROFILE_SPECIFIER', 'ENABLE_DEBUG_DYLIB', 'DEVELOPMENT_TEAM', 'SWIFT_OPTIMIZATION_LEVEL',
+    assert.deepEqual(['IFAKERX_CODE_SIGN_STYLE', 'IFAKERX_CODE_SIGN_IDENTITY', 'IFAKERX_APP_PROFILE_SPECIFIER', 'IFAKERX_EXTENSION_PROFILE_SPECIFIER', 'ENABLE_DEBUG_DYLIB', 'IFAKERX_DEVELOPMENT_TEAM', 'SWIFT_OPTIMIZATION_LEVEL',
       'IFAKERX_ARTIFACT_FLAVOR', 'IFAKERX_FLAVOR_CONDITIONS', 'IFAKERX_EXTENSION_RESOURCES_DIR'].map(name => settingOf(args, name)),
     ['Manual', certificate, appProfile, extensionProfile, 'NO', config.teamId, '-O', 'public-hme', 'IFAKERX_HME_PUBLIC', path.join(prepared, 'extension')]);
     // A plain setting would also apply to the package targets, which have no profile.
-    assert.ok(args.every(argument => !/^(?:CODE_SIGN_STYLE|PROVISIONING_PROFILE|SWIFT_ACTIVE_COMPILATION_CONDITIONS)/.test(argument)));
+    assert.ok(args.every(argument => !/^(?:CODE_SIGN|DEVELOPMENT_TEAM|PROVISIONING_PROFILE|SWIFT_ACTIVE_COMPILATION_CONDITIONS)/.test(argument)));
   }
   assert.deepEqual(result.archiveSigning, { mode: 'manual-existing-development', certificateSha1: certificate, profiles: { [config.bundleId]: appProfile, [`${config.bundleId}.Extension`]: extensionProfile } });
   assert.deepEqual(result.projectFingerprint, before);

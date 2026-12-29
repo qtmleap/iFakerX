@@ -39,9 +39,26 @@ export async function runCommand(command, args, { cwd, logPath } = {}) {
   });
 }
 
+const FAILURE_LINE = /\berror:|Signing for|CodeSign|provisioning profile|BUILD FAILED|ARCHIVE FAILED/i;
+const FAILURE_CAUSE = /\berror:|Signing for|(?:BUILD|ARCHIVE) FAILED/i;
+
+/** The lines of a failed xcodebuild that name the cause. A successful CodeSign step also matches, so causes take the 25 places first. */
+export function failureDetails({ stdout = '', stderr = '' } = {}) {
+  const lines = [...new Set(`${stderr}\n${stdout}`.split(/\r?\n/).map((line) => line.trim().slice(0, 600)).filter(Boolean))];
+  const matching = lines.filter((line) => FAILURE_LINE.test(line));
+  if (!matching.length) return lines.slice(-20);
+  const causes = matching.filter((line) => FAILURE_CAUSE.test(line));
+  const chosen = new Set([...causes, ...matching.filter((line) => !causes.includes(line)).reverse()].slice(0, 25));
+  return matching.filter((line) => chosen.has(line));
+}
+
 export async function execute(run, command, args, options) {
   const result = await run(command, args, options);
-  if (!result || result.code !== 0) throw new Error(`${command} failed with exit code ${result?.code ?? 'unknown'}${result?.signal ? ` (${result.signal})` : ''}`);
+  if (!result || result.code !== 0) {
+    // The other commands read profiles and entitlements, so only xcodebuild output is repeated.
+    const details = command === 'xcodebuild' ? failureDetails(result ?? undefined) : [];
+    throw new Error([`${command} failed with exit code ${result?.code ?? 'unknown'}${result?.signal ? ` (${result.signal})` : ''}`, ...details].join('\n'));
+  }
   return result;
 }
 
@@ -54,9 +71,10 @@ export async function readReport(directory, phase, flavors = ['standard']) {
   return report;
 }
 
-/** Pins the signing of the app and extension by command-line settings. Package targets do not read the IFAKERX_* names. */
+/** Pins the signing of the app and extension by command-line settings. Package targets do not read the IFAKERX_* names,
+ * but a standard setting such as CODE_SIGN_IDENTITY would reach them and break the signing of their resource bundles. */
 export function manualSigningArguments(config, signing) {
-  return ['IFAKERX_CODE_SIGN_STYLE=Manual', `CODE_SIGN_IDENTITY=${signing.certificateSha1}`,
+  return ['IFAKERX_CODE_SIGN_STYLE=Manual', `IFAKERX_CODE_SIGN_IDENTITY=${signing.certificateSha1}`,
     `IFAKERX_APP_PROFILE_SPECIFIER=${signing.profiles[config.bundleId]}`,
     `IFAKERX_EXTENSION_PROFILE_SPECIFIER=${signing.profiles[`${config.bundleId}.Extension`]}`, 'ENABLE_DEBUG_DYLIB=NO'];
 }
