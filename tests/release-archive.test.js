@@ -4,7 +4,8 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { release, config, write, fixture, nativeRunner, prepare, preparedFixture, archive, archivedFixture } from './helpers/release-fixtures.js';
 import { edit, settingOf } from './helpers/checked-in-project.js';
-import { projectFingerprint } from '../scripts/release/checked-in-project.mjs';
+import { PACKAGE_RESOLVED, projectFingerprint } from '../scripts/release/checked-in-project.mjs';
+import { execute, failureDetails } from '../scripts/release/release-io.mjs';
 
 test('archive and export use Release physical-device local destinations and preserve pending declarations', async (context) => {
   assert.equal(typeof release.archiveRelease, 'function');
@@ -30,7 +31,8 @@ test('archive and export use Release physical-device local destinations and pres
   // The project defaults to public-hme, so leaving either setting out would ship HME code.
   assert.equal(settingOf(command.args, 'IFAKERX_ARTIFACT_FLAVOR'), 'standard');
   assert.equal(settingOf(command.args, 'IFAKERX_FLAVOR_CONDITIONS'), '');
-  assert.equal(command.args.some((argument) => /IFAKERX_HME|^SWIFT_ACTIVE|CODE_SIGN|PROFILE_SPECIFIER/.test(argument)), false);
+  assert.equal(command.args.some((argument) => /IFAKERX_HME|^SWIFT_ACTIVE|CODE_SIGN|PROFILE_SPECIFIER|^DEVELOPMENT_TEAM/.test(argument)), false);
+  assert.equal(settingOf(command.args, 'IFAKERX_DEVELOPMENT_TEAM'), config.teamId);
   const exported = await release.exportRelease({ archiveDir: path.join(root, 'archived'), outputDir: path.join(root, 'exported'), run });
   assert.equal(exported.phase, 'exported');
   assert.equal(exported.encryptionCompliance, 'publisher-decision-pending');
@@ -92,6 +94,57 @@ test('archive builds only the working tree that was prepared, before and after t
   };
   await assert.rejects(archive(root, changing), /project fingerprint changed/);
   await assert.rejects(fs.access(path.join(root, 'archived/report.json')));
+});
+
+test('a failed xcodebuild reports the lines that name the cause, and other commands report nothing they printed', async () => {
+  const failing = (output) => async () => ({ code: 65, ...output });
+  const steps = Array.from({ length: 40 }, (_, index) => `CodeSign /build/Bundle${index}.bundle`);
+  const cause = "/project: error: Signing for \"QuantumLeap_QuantumLeapUI\" requires a development team.";
+  await assert.rejects(execute(failing({ stdout: ['compiling', cause, ...steps, '** ARCHIVE FAILED **'].join('\n'), stderr: '' }), 'xcodebuild', []), (error) => {
+    const lines = error.message.split('\n');
+    assert.equal(lines[0], 'xcodebuild failed with exit code 65');
+    assert.equal(lines.length, 26);
+    assert.equal(lines[1], cause);
+    assert.equal(lines.at(-1), '** ARCHIVE FAILED **');
+    assert.equal(lines.includes('compiling'), false);
+    return true;
+  });
+  const plain = Array.from({ length: 30 }, (_, index) => `line ${index}`);
+  assert.deepEqual(failureDetails({ stdout: plain.join('\n\n') }), plain.slice(-20));
+  assert.deepEqual(failureDetails(), []);
+  await assert.rejects(execute(failing({ stderr: 'error: private' }), 'security', []), (error) => error.message === 'security failed with exit code 65');
+});
+
+test('archive restores a Package.resolved that Xcode rewrote and refuses one whose pins changed', async (context) => {
+  const root = await preparedFixture(context);
+  const filename = path.join(root, PACKAGE_RESOLVED);
+  const original = await fs.readFile(filename, 'utf8');
+  const native = nativeRunner(root, []);
+  const alias = { identity: 'xctest-dynamic-overlay', kind: 'remoteSourceControl', location: 'https://github.com/pointfreeco/xctest-dynamic-overlay', state: { revision: 'a'.repeat(40), version: '1.13.1' } };
+  const rewriting = (change, code = 0) => async (command, args, options) => {
+    const result = await native(command, args, options);
+    if (command !== 'xcodebuild') return result;
+    const resolved = JSON.parse(original);
+    change(resolved);
+    await fs.writeFile(filename, JSON.stringify(resolved));
+    return { ...result, code };
+  };
+  const pin = (resolved, identity) => resolved.pins.find((entry) => entry.identity === identity);
+  const addAlias = (resolved) => { resolved.originHash = '0'.repeat(64); resolved.pins.push(alias); };
+  assert.equal((await archive(root, rewriting(addAlias), 'alias')).phase, 'archived');
+  assert.equal(await fs.readFile(filename, 'utf8'), original);
+  await assert.rejects(archive(root, rewriting(addAlias, 65), 'failed'), /exit code 65/);
+  assert.equal(await fs.readFile(filename, 'utf8'), original, 'restored after a failed build');
+  for (const [name, change, expected] of [
+    ['quantumleap', (resolved) => { pin(resolved, 'quantumleap').state.revision = '0'.repeat(40); }, /must pin QuantumLeap/],
+    ['transitive', (resolved) => { pin(resolved, 'siren').state.revision = '0'.repeat(40); }, /changed the pinned packages in Package\.resolved: siren/],
+    ['removed', (resolved) => { resolved.pins = resolved.pins.filter((entry) => entry.identity !== 'siren'); }, /changed the pinned packages.*siren/],
+    ['foreign-alias', (resolved) => { resolved.pins.push({ ...alias, location: 'https://github.com/attacker/xctest-dynamic-overlay' }); }, /changed the pinned packages.*xctest-dynamic-overlay/],
+  ]) {
+    await assert.rejects(archive(root, rewriting(change), name), expected, name);
+    assert.equal(await fs.readFile(filename, 'utf8'), original, name);
+    await assert.rejects(fs.access(path.join(root, name, 'report.json')), undefined, name);
+  }
 });
 
 test('archive refuses wrong signed identities versions declarations resource hashes and unlisted native resources', async (context) => {

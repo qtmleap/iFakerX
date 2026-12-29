@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import { readProjectTargets } from '../scripts/release/checked-in-project.mjs';
+import { parseProjectFile } from '../scripts/release/plist.mjs';
 import { manualSigningArguments } from '../scripts/release/release-io.mjs';
 
 const development = await import('../scripts/release/development.mjs').catch(() => ({}));
@@ -21,16 +22,23 @@ const valid = () => ({ bundleId, teamId: team, appGroup: `group.${bundleId}`, de
 test('manual signing pins each target by its own setting and disables debug dylibs', async () => {
   const extensionUuid = '66666666-7777-4888-8999-aaaaaaaaaaaa';
   const signing = { certificateSha1: certificate, profiles: { [bundleId]: profileUuid, [`${bundleId}.Extension`]: extensionUuid } };
-  assert.deepEqual(manualSigningArguments({ bundleId }, signing), ['IFAKERX_CODE_SIGN_STYLE=Manual', `CODE_SIGN_IDENTITY=${certificate}`,
+  assert.deepEqual(manualSigningArguments({ bundleId }, signing), ['IFAKERX_CODE_SIGN_STYLE=Manual', `IFAKERX_CODE_SIGN_IDENTITY=${certificate}`,
     `IFAKERX_APP_PROFILE_SPECIFIER=${profileUuid}`, `IFAKERX_EXTENSION_PROFILE_SPECIFIER=${extensionUuid}`, 'ENABLE_DEBUG_DYLIB=NO']);
   // Those names only work because the project routes the signing of exactly these two targets through them.
-  const targets = readProjectTargets(await fs.readFile(new URL('../iFakerX.xcodeproj/project.pbxproj', import.meta.url), 'utf8'));
+  const source = await fs.readFile(new URL('../iFakerX.xcodeproj/project.pbxproj', import.meta.url), 'utf8');
+  const targets = readProjectTargets(source);
   for (const [name, specifier] of [['iFakerX', 'IFAKERX_APP_PROFILE_SPECIFIER'], ['iFakerX Extension', 'IFAKERX_EXTENSION_PROFILE_SPECIFIER']]) {
     for (const settings of Object.values(targets[name].configurations)) {
       assert.deepEqual([settings.CODE_SIGN_STYLE, settings.PROVISIONING_PROFILE_SPECIFIER], ['$(IFAKERX_CODE_SIGN_STYLE)', `$(${specifier})`], name);
-      assert.deepEqual([settings.IFAKERX_CODE_SIGN_STYLE, settings[specifier]], ['Automatic', ''], name);
-      for (const pinned of ['CODE_SIGN_IDENTITY', 'ENABLE_DEBUG_DYLIB']) assert.equal(Object.hasOwn(settings, pinned), false, `${name} ${pinned}`);
+      assert.deepEqual([settings.CODE_SIGN_IDENTITY, settings.DEVELOPMENT_TEAM], ['$(IFAKERX_CODE_SIGN_IDENTITY)', '$(IFAKERX_DEVELOPMENT_TEAM)'], name);
+      assert.deepEqual([settings.IFAKERX_CODE_SIGN_STYLE, settings.IFAKERX_CODE_SIGN_IDENTITY, settings.IFAKERX_DEVELOPMENT_TEAM, settings[specifier]],
+        ['Automatic', 'Apple Development', team, ''], name);
+      assert.equal(Object.hasOwn(settings, 'ENABLE_DEBUG_DYLIB'), false, name);
     }
+  }
+  const { objects, rootObject } = parseProjectFile(source);
+  for (const identifier of objects[objects[rootObject].buildConfigurationList].buildConfigurations) {
+    for (const key of ['CODE_SIGN_IDENTITY', 'DEVELOPMENT_TEAM']) assert.equal(Object.hasOwn(objects[identifier].buildSettings, key), false, `project-level ${key}`);
   }
 });
 

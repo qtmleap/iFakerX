@@ -146,6 +146,8 @@ test('Ruby injection adds one target while preserving the signed pair and refuse
   for (const [changed, expected] of [[beforeInjection.replace('dstSubfolder = PlugIns;', 'dstSubfolder = Frameworks;'), /Unsupported original copy phase destination/],
     [beforeInjection.replace('dstSubfolder = PlugIns;', 'dstSubfolder = PlugIns;\n\t\t\tunexpectedFlag = YES;'), /Original copy phase has unsupported attributes/],
     [beforeInjection.replace('CODE_SIGN_STYLE = "$(IFAKERX_CODE_SIGN_STYLE)";', 'CODE_SIGN_STYLE = Automatic;'), /Original target signing must use the IFAKERX settings/],
+    [beforeInjection.replace('CODE_SIGN_IDENTITY = "$(IFAKERX_CODE_SIGN_IDENTITY)";', 'CODE_SIGN_IDENTITY = "Apple Development";'), /Original target signing must use the IFAKERX settings/],
+    [beforeInjection.replace('DEVELOPMENT_TEAM = "$(IFAKERX_DEVELOPMENT_TEAM)";', 'DEVELOPMENT_TEAM = 5Q94QJ7G98;'), /Original target signing must use the IFAKERX settings/],
     [beforeInjection.replaceAll('"$(IFAKERX_APP_PROFILE_SPECIFIER)"', '"$(IFAKERX_EXTENSION_PROFILE_SPECIFIER)"'), /Original target signing must use the IFAKERX settings/],
     [beforeInjection.replace('\t\t\tname = iFakerXUITests;', '\t\t\tname = Unexpected;'), /Expected exactly the original app Safari and UI test targets/]]) {
     assert.notEqual(changed, beforeInjection, String(expected));
@@ -283,7 +285,7 @@ test('the builder adds the keyboard to a copy of the project and leaves the repo
     assert.equal(command, 'xcodebuild');
     assert.equal(args[args.indexOf('-project') + 1], path.join(outputDir, 'project/iFakerX.xcodeproj'));
     assert.equal(args[args.indexOf('-scmProvider') + 1], 'system');
-    assert.deepEqual(['IFAKERX_ARTIFACT_FLAVOR', 'IFAKERX_FLAVOR_CONDITIONS', 'IFAKERX_EXTENSION_RESOURCES_DIR', 'IFAKERX_CODE_SIGN_STYLE', 'CODE_SIGN_IDENTITY', 'IFAKERX_APP_PROFILE_SPECIFIER', 'IFAKERX_EXTENSION_PROFILE_SPECIFIER'].map(name => settingOf(args, name)),
+    assert.deepEqual(['IFAKERX_ARTIFACT_FLAVOR', 'IFAKERX_FLAVOR_CONDITIONS', 'IFAKERX_EXTENSION_RESOURCES_DIR', 'IFAKERX_CODE_SIGN_STYLE', 'IFAKERX_CODE_SIGN_IDENTITY', 'IFAKERX_APP_PROFILE_SPECIFIER', 'IFAKERX_EXTENSION_PROFILE_SPECIFIER'].map(name => settingOf(args, name)),
       ['debug-hme', 'DEBUG IFAKERX_HME_EXPERIMENT', extensionDir, 'Manual', certificate, profile, profile]);
     if (args.includes('-showBuildSettings')) {
       observedSettings = true;
