@@ -13,6 +13,6 @@ esac
 "${BUN:-bun}" extension/build.ts
 xcodebuild -project iFakerX.xcodeproj -scheme iFakerX -configuration Debug \
     -destination 'generic/platform=iOS Simulator' -derivedDataPath artifacts/safari-build \
-    -onlyUsePackageVersionsFromResolvedFile -scmProvider system build \
+    -scmProvider system build \
     "IFAKERX_ARTIFACT_FLAVOR=$flavor" "IFAKERX_FLAVOR_CONDITIONS=$flavor_conditions"
 echo "Built artifacts/safari-build/Build/Products/Debug-iphonesimulator/iFakerX.app"

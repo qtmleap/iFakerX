@@ -25,7 +25,7 @@ test('archive and export use Release physical-device local destinations and pres
   assert.equal(command.args[command.args.indexOf('-project') + 1], path.join(root, 'iFakerX.xcodeproj'));
   assert.equal(command.options.cwd, root);
   assert.equal(command.args[command.args.indexOf('-scheme') + 1], config.appName);
-  assert.ok(command.args.includes('-onlyUsePackageVersionsFromResolvedFile'), 'only the pinned package versions are built');
+  assert.equal(command.args[command.args.indexOf('-scmProvider') + 1], 'system');
   assert.equal(settingOf(command.args, 'IFAKERX_EXTENSION_RESOURCES_DIR'), path.join(root, 'prepared/extension'), 'the validated extension is the one that ships');
   // The project defaults to public-hme, so leaving either setting out would ship HME code.
   assert.equal(settingOf(command.args, 'IFAKERX_ARTIFACT_FLAVOR'), 'standard');

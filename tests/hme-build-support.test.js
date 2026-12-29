@@ -136,7 +136,7 @@ const signedArguments = ['IFAKERX_CODE_SIGN_STYLE=Manual', `CODE_SIGN_IDENTITY=$
 
 function assertBuildArguments(args, { repositoryRoot, prepared }, conditions, name) {
   assert.equal(args[args.indexOf('-project') + 1], path.join(repositoryRoot, 'iFakerX.xcodeproj'));
-  assert.ok(args.includes('-onlyUsePackageVersionsFromResolvedFile'));
+  assert.equal(args[args.indexOf('-scmProvider') + 1], 'system');
   assert.equal(settingOf(args, 'IFAKERX_ARTIFACT_FLAVOR'), name);
   assert.deepEqual(args.filter((argument) => argument.startsWith('IFAKERX_FLAVOR_CONDITIONS=')), [`IFAKERX_FLAVOR_CONDITIONS=${conditions}`]);
   assert.equal(settingOf(args, 'IFAKERX_EXTENSION_RESOURCES_DIR'), path.join(prepared, 'extension'));

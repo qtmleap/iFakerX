@@ -124,7 +124,7 @@ test('the required checks keep their names, and UI tests run only when a manual 
 test('the app build of the Test job compiles the checked-in project against the pinned packages, unsigned', () => {
   const build = script(step(job(integration, 'test'), 'Build iOS App & Extension (Simulator)')).replaceAll(/\\\n\s*/g, '');
   assert.equal(build.trim(), "xcodebuild build -project iFakerX.xcodeproj -scheme iFakerX -destination 'generic/platform=iOS Simulator' " +
-    '-onlyUsePackageVersionsFromResolvedFile -scmProvider system IFAKERX_ARTIFACT_FLAVOR=public-hme ' +
+    '-scmProvider system IFAKERX_ARTIFACT_FLAVOR=public-hme ' +
     'IFAKERX_FLAVOR_CONDITIONS="DEBUG IFAKERX_HME_PUBLIC" CODE_SIGNING_ALLOWED=NO');
 });
 

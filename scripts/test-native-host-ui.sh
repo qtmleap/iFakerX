@@ -71,7 +71,7 @@ for specification in \
     simctl bootstatus "$device" -b > "$output/${label}-boot.log" 2>&1
     simctl ui "$device" appearance light
     build_args=(-project "$project" -scheme iFakerXUITests -configuration Debug \
-        -onlyUsePackageVersionsFromResolvedFile -scmProvider system \
+        -scmProvider system \
         -destination "platform=iOS Simulator,id=$device" \
         -derivedDataPath "$output/DerivedData" -resultBundlePath "$output/${label}.xcresult" \
         -parallel-testing-enabled NO -collect-test-diagnostics never CODE_SIGNING_ALLOWED=YES \

@@ -233,7 +233,7 @@ jobs:
         if: env.PACKAGE_ACCESS == 'true'
         run: |
           xcodebuild build -project iFakerX.xcodeproj -scheme iFakerX -destination 'generic/platform=iOS Simulator' \
-            -onlyUsePackageVersionsFromResolvedFile -scmProvider system \
+            -scmProvider system \
             IFAKERX_ARTIFACT_FLAVOR=public-hme IFAKERX_FLAVOR_CONDITIONS="DEBUG IFAKERX_HME_PUBLIC" CODE_SIGNING_ALLOWED=NO
 
       # Fork pull requests can read this repository's caches, and SwiftPM keeps a whole clone of what it fetched.

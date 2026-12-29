@@ -27,7 +27,7 @@ test('native UI harness propagates failures and cleans up only its owned fake de
       const builds = observed.split('\n').filter(line => line.startsWith('xcodebuild '));
       assert.ok(builds.length > 0);
       for (const build of builds) {
-        assert.match(build, /-scheme iFakerXUITests -configuration Debug -onlyUsePackageVersionsFromResolvedFile /);
+        assert.match(build, /-scheme iFakerXUITests -configuration Debug -scmProvider system /);
         // The conditions hold a space, and are the last setting, so what follows them must be the first test argument.
         const selected = hmeCompilationArguments(flavor, 'Debug').join(' ');
         assert.ok(build.includes(` ${selected} test`), `${flavor}: canonical flavor settings`);

@@ -282,7 +282,7 @@ test('the builder adds the keyboard to a copy of the project and leaves the repo
     if (command === ruby().command) return runCommand(command, args, options);
     assert.equal(command, 'xcodebuild');
     assert.equal(args[args.indexOf('-project') + 1], path.join(outputDir, 'project/iFakerX.xcodeproj'));
-    assert.ok(args.includes('-onlyUsePackageVersionsFromResolvedFile'));
+    assert.equal(args[args.indexOf('-scmProvider') + 1], 'system');
     assert.deepEqual(['IFAKERX_ARTIFACT_FLAVOR', 'IFAKERX_FLAVOR_CONDITIONS', 'IFAKERX_EXTENSION_RESOURCES_DIR', 'IFAKERX_CODE_SIGN_STYLE', 'CODE_SIGN_IDENTITY', 'IFAKERX_APP_PROFILE_SPECIFIER', 'IFAKERX_EXTENSION_PROFILE_SPECIFIER'].map(name => settingOf(args, name)),
       ['debug-hme', 'DEBUG IFAKERX_HME_EXPERIMENT', extensionDir, 'Manual', certificate, profile, profile]);
     if (args.includes('-showBuildSettings')) {

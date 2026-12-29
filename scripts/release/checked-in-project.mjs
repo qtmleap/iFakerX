@@ -16,8 +16,9 @@ const COMPILATION_CONDITIONS = '$(inherited) $(IFAKERX_FLAVOR_CONDITIONS)';
 const SCENE_CONFIGURATION = 'Default Configuration';
 const PHONE_ORIENTATIONS = ['UIInterfaceOrientationPortrait'];
 const PAD_ORIENTATIONS = ['Portrait', 'PortraitUpsideDown', 'LandscapeLeft', 'LandscapeRight'].map((name) => `UIInterfaceOrientation${name}`);
-// Compiles only what is checked in, with the packages that Package.resolved pins.
-export const PACKAGE_ARGUMENTS = Object.freeze(['-onlyUsePackageVersionsFromResolvedFile', '-scmProvider', 'system']);
+// Compiles what is checked in. Package.resolved is validated here, but not forced on xcodebuild: Xcode releases
+// disagree on some package identities (xctest-dynamic-overlay became swift-issue-reporting).
+export const PACKAGE_ARGUMENTS = Object.freeze(['-scmProvider', 'system']);
 const PROJECT_DIRECTORIES = ['iFakerX', 'release/host', 'experimental/hme/native', 'experimental/hme/locales'];
 const PROJECT_FILES = [`${PROJECT_FILE}/project.pbxproj`, PACKAGE_RESOLVED, 'release/PrivacyInfo.xcprivacy'];
 const PRODUCT_TYPES = { app: 'com.apple.product-type.application', extension: 'com.apple.product-type.app-extension', uiTests: 'com.apple.product-type.bundle.ui-testing' };
