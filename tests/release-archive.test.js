@@ -267,3 +267,19 @@ for (const kind of ['app', 'extension']) for (const source of ['signed', 'profil
     });
   }
 }
+
+test('readPlistJson falls back to xml1 parsing when plutil rejects non-JSON types like data or date', async () => {
+  const { readPlistJson } = await import('../scripts/release/release-bundle.mjs');
+  const xml = `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>com.apple.security.application-groups</key><array><string>group.jp.qleap.ifakerx</string></array><key>DER-Encoded-Profile</key><data>AAAA</data><key>ExpirationDate</key><date>2027-01-01T00:00:00Z</date></dict></plist>`;
+  const calls = [];
+  const run = async (command, args) => {
+    calls.push([command, ...args]);
+    if (args.includes('json')) return { code: 1, stdout: '', stderr: 'profile.plist: invalid object in plist for destination format\n' };
+    if (args.includes('xml1')) return { code: 0, stdout: xml, stderr: '' };
+    return { code: 1, stdout: '', stderr: 'unexpected' };
+  };
+  const parsed = await readPlistJson(run, ['-extract', 'Entitlements', 'json', '-o', '-', 'profile.plist'], 'app profile entitlements');
+  assert.deepEqual(parsed['com.apple.security.application-groups'], ['group.jp.qleap.ifakerx']);
+  assert.equal(parsed['DER-Encoded-Profile'], 'AAAA');
+  assert.equal(calls.length, 2);
+});

@@ -49,11 +49,11 @@ export function parseProjectFile(source) {
 
 const ENTITIES = Object.freeze({ '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&apos;': "'" });
 
-/** Reads an XML property list made of dictionaries, arrays, strings, integers and booleans. */
+/** Reads an XML property list made of dictionaries, arrays, strings, numbers, dates, data and booleans. */
 export function parsePropertyList(source) {
   const body = source.replace(/<!--[\s\S]*?-->/g, '').match(/<plist\b[^>]*>([\s\S]*)<\/plist>\s*$/)?.[1];
   if (body === undefined) throw new Error('Unsupported property list');
-  const element = /\s*(?:<(true|false|dict|array|string)\s*\/>|<\/(dict|array)>|<(dict|array)>|<(key|string|integer)>([^<]*)<\/\4>)\s*/y;
+  const element = /\s*(?:<(true|false|dict|array|string|data)\s*\/>|<\/(dict|array)>|<(dict|array)>|<(key|string|integer|real|date|data)>([^<]*)<\/\4>)\s*/y;
   let offset = 0;
   const next = () => {
     element.lastIndex = offset;
@@ -64,9 +64,9 @@ export function parsePropertyList(source) {
     return { empty, closed, opened, scalar, text: text?.replace(/&[a-z]+;/g, (entity) => ENTITIES[entity] ?? entity) };
   };
   const value = (item) => {
-    if (item.empty) return { true: true, false: false, dict: {}, array: [], string: '' }[item.empty];
-    if (item.scalar === 'string') return item.text;
-    if (item.scalar === 'integer') return Number(item.text);
+    if (item.empty) return { true: true, false: false, dict: {}, array: [], string: '', data: '' }[item.empty];
+    if (item.scalar === 'string' || item.scalar === 'date' || item.scalar === 'data') return item.text;
+    if (item.scalar === 'integer' || item.scalar === 'real') return Number(item.text);
     if (item.opened === 'array') {
       const items = [];
       for (let child = next(); child.closed !== 'array'; child = next()) items.push(value(child));
