@@ -8,8 +8,7 @@ import { exportRelease } from './release-export.mjs';
 export async function preparePublicRelease({ repositoryRoot, outputDir, configPath } = {}) {
   const { publicSourceFingerprint } = await import('./public-hme.mjs');
   const before = await publicSourceFingerprint(repositoryRoot);
-  const { prepareHmeRelease } = await import('../../experimental/hme/build.ts');
-  const report = await prepareHmeRelease({ repositoryRoot, outputDir, configPath });
+  const report = await prepareRelease({ repositoryRoot, outputDir, configPath, artifactFlavor: 'public-hme' });
   if (JSON.stringify(await publicSourceFingerprint(repositoryRoot)) !== JSON.stringify(before)) throw new Error('Public source changed during preparation');
   return reportTo(path.resolve(outputDir), { ...report, publicSourceFingerprint: before });
 }
@@ -26,7 +25,6 @@ export async function main() {
   const artifactFlavor = options.flavor ?? 'standard';
   if (command === 'archive' && options.signing !== undefined && artifactFlavor !== 'public-hme') throw new Error('Invalid or duplicate release command option');
   if (!['standard', 'public-hme'].includes(artifactFlavor)) throw new Error('Invalid release artifact flavor');
-  if (['archive', 'export'].includes(command) && options.root && artifactFlavor !== 'public-hme') throw new Error('Source root is only accepted for public HME release');
   const tasks = { preflight: () => preflightRelease({ repositoryRoot: options.root, configPath: options.config }),
     stage: () => stageRelease({ repositoryRoot: options.root, configPath: options.config, outputDir: options.output }),
     prepare: () => (artifactFlavor === 'public-hme' ? preparePublicRelease : prepareRelease)({ repositoryRoot: options.root, configPath: options.config, outputDir: options.output }),

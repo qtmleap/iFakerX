@@ -1,3 +1,4 @@
+#if IFAKERX_HME_PUBLIC || (DEBUG && IFAKERX_HME_EXPERIMENT)
 import Foundation
 #if canImport(UIKit)
 import SwiftUI
@@ -111,4 +112,5 @@ struct HmeSiteRuleAddSheet: View {
         }
     }
 }
+#endif
 #endif

@@ -1,3 +1,4 @@
+#if IFAKERX_HME_PUBLIC || (DEBUG && IFAKERX_HME_EXPERIMENT)
 import Foundation
 #if canImport(Combine)
 import Combine
@@ -5,9 +6,10 @@ import Combine
 enum HmeAvailability {
     static var supported: Bool {
         #if os(iOS)
-        if #available(iOS 17.0, *) { return true }
+        true
+        #else
+        false
         #endif
-        return false
     }
 }
 
@@ -283,4 +285,5 @@ final class HmeSettingsModel: ObservableObject {
         })
     }
 }
+#endif
 #endif

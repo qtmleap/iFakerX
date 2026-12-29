@@ -44,6 +44,9 @@ enum HostGuideStep: Int, CaseIterable {
 
 enum HostSettingsDestination: String, CaseIterable, Hashable {
     case siteBehavior, about
+    #if IFAKERX_HME_PUBLIC || (DEBUG && IFAKERX_HME_EXPERIMENT)
+    case hme
+    #endif
 }
 
 enum HostSettingsLayout {

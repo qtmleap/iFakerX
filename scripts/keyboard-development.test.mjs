@@ -5,12 +5,13 @@ import path from 'node:path';
 import os from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { fingerprint, sha256 } from './release/preflight.mjs';
-import { assembleHostSource } from './release/host-assembly.mjs';
-import { composeHmeHostSource } from '../experimental/hme/build.ts';
+import { projectFingerprint } from './release/checked-in-project.mjs';
 import { validateNativeBundle } from './release/release-bundle.mjs';
 import { validateKeyboardResources, KEYBOARD_PRIVACY_SHA256 } from './release/keyboard-contract.mjs';
 import { runCommand } from './release/release-io.mjs';
-import { parseStrings } from './release/host-assembly.mjs';
+import { assembleHostSource } from './release/host-assembly.mjs';
+import { readHostLocalizations } from './release/release-stage.mjs';
+import { copyFromRepository, edit, settingOf } from '../tests/helpers/checked-in-project.js';
 import * as contract from './release/keyboard-contract.mjs';
 
 const builder = await import('./release/keyboard-development.mjs').catch(() => ({}));
@@ -18,7 +19,7 @@ const composition = await import('./release/keyboard-composition.mjs').catch(() 
 const bundle = await import('./release/keyboard-bundle.mjs').catch(() => ({}));
 const root = path.resolve(import.meta.dirname, '..');
 const config = { appName: 'iFakerX', displayName: 'iFakerX', bundleId: 'jp.qleap.ifakerx', teamId: '5Q94QJ7G98',
-  version: '0.1.0', build: '15', minimumOS: '16.4', scope: 'permission-scoped-https', usesNonExemptEncryption: null };
+  version: '0.1.0', build: '15', minimumOS: '17.0', scope: 'permission-scoped-https', usesNonExemptEncryption: null };
 const deviceId = '00008100-0000000000000000';
 const profile = '11111111-2222-4333-8444-555555555555';
 const certificate = 'e610317b894db8584e669d703ed8a9fab395c693';
@@ -79,21 +80,22 @@ test('keyboard signing requires exactly main Safari and keyboard profiles', asyn
 
 test('host composition adds both routes once after HME and rejects baseline or repeated composition', async () => {
   assert.equal(typeof composition.composeKeyboardHostSource, 'function');
-  const standard = await assembleHostSource({ repositoryRoot: root, config, target: 'app' });
-  const source = await composeHmeHostSource({ standardSource: standard, repositoryRoot: root, config, target: 'app' });
+  const source = await assembleHostSource({ repositoryRoot: root, target: 'app', artifactFlavor: 'debug-hme' });
+  const baseline = source.replace('Section { HmeSettingsLink(model: hmeModel, split: split) }', '');
+  assert.notEqual(baseline, source);
   const result = await composition.composeKeyboardHostSource({ source, repositoryRoot: root });
   assert.equal(result.split('Section { HostKeyboardSettingsLink(split: split) }').length - 1, 1);
   assert.equal(result.split('case .keyboard:').length - 1, 1);
   assert.equal(result.split('case .hme:').length - 1, 1);
   assert.match(result, /case hme\n    case keyboard/);
   assert.ok(result.includes(await fs.readFile(path.join(root, 'release/keyboard/HostKeyboardSettingsView.swift'), 'utf8')));
-  await assert.rejects(composition.composeKeyboardHostSource({ source: standard, repositoryRoot: root }), /anchor/);
+  await assert.rejects(composition.composeKeyboardHostSource({ source: baseline, repositoryRoot: root }), /anchor/);
   await assert.rejects(composition.composeKeyboardHostSource({ source: result, repositoryRoot: root }), /already|anchor/);
 });
 
 test('build settings require exactly the original HME pair and the pinned manual keyboard target', () => {
   assert.equal(typeof bundle.validateKeyboardBuildSettings, 'function');
-  const section = target => `Build settings for action build and target ${target}:\n    SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG IFAKERX_HME_EXPERIMENT\n    PRODUCT_BUNDLE_IDENTIFIER = ${config.bundleId}${target === 'iFakerXKeyboard' ? '.Keyboard' : target.endsWith('Extension') ? '.Extension' : ''}\n    CODE_SIGN_STYLE = Manual\n    ENABLE_DEBUG_DYLIB = NO\n    APPLICATION_EXTENSION_API_ONLY = YES\n    IPHONEOS_DEPLOYMENT_TARGET = 16.4\n    PROVISIONING_PROFILE_SPECIFIER = ${profile}\n    CODE_SIGN_IDENTITY = ${certificate}\n    DEVELOPMENT_TEAM = ${config.teamId}\n`;
+  const section = target => `Build settings for action build and target ${target}:\n    SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG IFAKERX_HME_EXPERIMENT\n    PRODUCT_BUNDLE_IDENTIFIER = ${config.bundleId}${target === 'iFakerXKeyboard' ? '.Keyboard' : target.endsWith('Extension') ? '.Extension' : ''}\n    CODE_SIGN_STYLE = Manual\n    ENABLE_DEBUG_DYLIB = NO\n    APPLICATION_EXTENSION_API_ONLY = YES\n    IPHONEOS_DEPLOYMENT_TARGET = 17.0\n    PROVISIONING_PROFILE_SPECIFIER = ${profile}\n    CODE_SIGN_IDENTITY = ${certificate}\n    DEVELOPMENT_TEAM = ${config.teamId}\n`;
   const valid = [config.appName, config.appName + ' Extension', 'iFakerXKeyboard'].map(section).join('');
   const pins = { profiles: signing().provisioningProfiles, certificateSha1: certificate };
   assert.equal(bundle.validateKeyboardBuildSettings(valid, { config, signing: pins }), true);
@@ -128,18 +130,25 @@ test('Ruby injection adds one target while preserving the signed pair and refuse
   const directory = await temporary(context);
   const projectPath = path.join(directory, 'iFakerX.xcodeproj');
   const manifest = path.join(directory, 'injection.json');
-  const setup = `require 'xcodeproj'; project=Xcodeproj::Project.new(ARGV[0]); targets=['iFakerX','iFakerX Extension'].map { |name| target=project.new_target(name.end_with?('Extension') ? :app_extension : :application,name,:ios,'16.4'); target.build_configurations.each { |build| build.build_settings.merge!({'CODE_SIGN_STYLE'=>'Manual','ENABLE_DEBUG_DYLIB'=>'NO','CODE_SIGN_IDENTITY'=>'${certificate}','PROVISIONING_PROFILE_SPECIFIER'=>'${profile}'}) }; target }; embed=targets.first.new_copy_files_build_phase('Embed Foundation Extensions'); embed.dst_subfolder_spec='13'; embed.add_file_reference(targets.last.product_reference,true).settings={'ATTRIBUTES'=>['RemoveHeadersOnCopy']}; project.save`;
-  runRuby(['-e', setup, projectPath]);
   const pbxPath = path.join(projectPath, 'project.pbxproj');
-  await fs.writeFile(pbxPath, (await fs.readFile(pbxPath, 'utf8')).replace('dstSubfolderSpec = 13;', 'dstSubfolder = PlugIns;'));
+  await copyFromRepository(directory, ['iFakerX.xcodeproj']);
+  // Newer Xcode versions write this key, which the gem would drop.
+  await edit(directory, 'iFakerX.xcodeproj/project.pbxproj', /dstSubfolderSpec = 13;/, 'dstSubfolder = PlugIns;');
   const rawCopies = `require 'xcodeproj'; require 'json'; raw=Xcodeproj::Plist.read_from_path(ARGV[0]); puts JSON.generate(raw.fetch('objects').select { |_identifier,value| value['isa']=='PBXCopyFilesBuildPhase' && value['name']=='Embed Foundation Extensions' })`;
+  const inspect = `require 'xcodeproj'; require 'json'; project=Xcodeproj::Project.open(ARGV[0]); puts JSON.generate(project.targets.map { |target| [target.name,target.build_configurations.map(&:build_settings)] }.to_h)`;
+  const readTargets = () => JSON.parse(runRuby(['-e', inspect, projectPath], { encoding: 'utf8' }));
   const originalCopies = JSON.parse(runRuby(['-e', rawCopies, pbxPath], { encoding: 'utf8' }));
-  assert.equal(Object.values(originalCopies)[0].dstSubfolder, 'PlugIns');
+  assert.deepEqual(Object.values(originalCopies).map(copy => copy.dstSubfolder), ['PlugIns']);
+  const originalTargets = readTargets();
   await fs.writeFile(manifest, JSON.stringify({ config, signing: { certificateSha1: certificate, profiles: signing().provisioningProfiles } }));
   const script = path.join(root, 'scripts/release/keyboard-project.rb');
   const beforeInjection = await fs.readFile(pbxPath, 'utf8');
   for (const [changed, expected] of [[beforeInjection.replace('dstSubfolder = PlugIns;', 'dstSubfolder = Frameworks;'), /Unsupported original copy phase destination/],
-    [beforeInjection.replace('dstSubfolder = PlugIns;', 'dstSubfolder = PlugIns;\n\t\t\tunexpectedFlag = YES;'), /Original copy phase has unsupported attributes/]]) {
+    [beforeInjection.replace('dstSubfolder = PlugIns;', 'dstSubfolder = PlugIns;\n\t\t\tunexpectedFlag = YES;'), /Original copy phase has unsupported attributes/],
+    [beforeInjection.replace('CODE_SIGN_STYLE = "$(IFAKERX_CODE_SIGN_STYLE)";', 'CODE_SIGN_STYLE = Automatic;'), /Original target signing must use the IFAKERX settings/],
+    [beforeInjection.replaceAll('"$(IFAKERX_APP_PROFILE_SPECIFIER)"', '"$(IFAKERX_EXTENSION_PROFILE_SPECIFIER)"'), /Original target signing must use the IFAKERX settings/],
+    [beforeInjection.replace('\t\t\tname = iFakerXUITests;', '\t\t\tname = Unexpected;'), /Expected exactly the original app Safari and UI test targets/]]) {
+    assert.notEqual(changed, beforeInjection, String(expected));
     await fs.writeFile(pbxPath, changed);
     assert.throws(() => runRuby([script, directory, manifest], { stdio: 'pipe' }), expected);
     assert.equal(await fs.readFile(pbxPath, 'utf8'), changed);
@@ -148,11 +157,16 @@ test('Ruby injection adds one target while preserving the signed pair and refuse
   const output = runRuby([script, directory, manifest], { encoding: 'utf8' });
   assert.equal(JSON.parse(output).target, 'iFakerXKeyboard');
   assert.deepEqual(JSON.parse(runRuby(['-e', rawCopies, pbxPath], { encoding: 'utf8' })), originalCopies);
-  const inspect = `require 'xcodeproj'; require 'json'; project=Xcodeproj::Project.open(ARGV[0]); puts JSON.generate(project.targets.map { |target| [target.name,target.build_configurations.map(&:build_settings)] }.to_h)`;
-  const targets = JSON.parse(runRuby(['-e', inspect, projectPath], { encoding: 'utf8' }));
-  assert.deepEqual(Object.keys(targets).sort(), ['iFakerX', 'iFakerX Extension', 'iFakerXKeyboard']);
-  for (const settings of targets.iFakerXKeyboard) assert.equal(settings.PRODUCT_BUNDLE_IDENTIFIER, 'jp.qleap.ifakerx.Keyboard');
-  assert.throws(() => runRuby([script, directory, manifest], { stdio: 'pipe' }), /Command failed/);
+  const { iFakerXKeyboard, ...targets } = readTargets();
+  assert.deepEqual(targets, originalTargets);
+  assert.deepEqual(Object.keys(targets).sort(), ['iFakerX', 'iFakerX Extension', 'iFakerXUITests']);
+  assert.equal(iFakerXKeyboard.length, 2);
+  for (const settings of iFakerXKeyboard) {
+    assert.equal(settings.PRODUCT_BUNDLE_IDENTIFIER, 'jp.qleap.ifakerx.Keyboard');
+    assert.deepEqual([settings.CODE_SIGN_STYLE, settings.CODE_SIGN_IDENTITY, settings.PROVISIONING_PROFILE_SPECIFIER], ['Manual', certificate, profile]);
+    assert.equal(settings.IPHONEOS_DEPLOYMENT_TARGET, config.minimumOS);
+  }
+  assert.throws(() => runRuby([script, directory, manifest], { stdio: 'pipe' }), /Expected exactly the original|Existing keyboard group/);
 });
 
 test('keyboard cache path accepts one external absolute path and rejects project overlap including symlinks', async context => {
@@ -249,32 +263,14 @@ test('keyboard declaration and entitlements reject Full Access and unrequested c
   }
 });
 
-test('the builder stages the canonical data and host additions after pair signing before a native build', async context => {
+test('the builder adds the keyboard to a copy of the project and leaves the repository alone', async context => {
   const directory = await temporary(context);
   const preparedDir = path.join(directory, 'prepared');
-  const project = path.join(preparedDir, 'project');
-  const projectPath = path.join(project, `${config.appName}.xcodeproj`);
-  const createProject = `require 'xcodeproj'; require 'json'; project=Xcodeproj::Project.new(ARGV[0]); targets=['iFakerX','iFakerX Extension'].map { |name| target=project.new_target(name.end_with?('Extension') ? :app_extension : :application,name,:ios,'16.4'); target.build_configurations.each { |build| build.build_settings['CODE_SIGN_STYLE']='Automatic' }; target }; project.save; puts JSON.generate(targets.flat_map { |target| target.build_configurations.map { |build| [build.uuid,build.name,target.name] } })`;
-  const configurations = JSON.parse(runRuby(['-e', createProject, projectPath], { encoding: 'utf8' }));
-  const pbxPath = path.join(projectPath, 'project.pbxproj');
-  let pbx = await fs.readFile(pbxPath, 'utf8');
-  for (const [identifier, variant, target] of configurations) pbx = pbx.replace(`${identifier} /* ${variant} */ = {`, `${identifier} /* ${variant} configuration for PBXNativeTarget "${target}" */ = {`);
-  await fs.writeFile(pbxPath, pbx);
-  const standard = await assembleHostSource({ repositoryRoot: root, config, target: 'app' });
-  const source = await composeHmeHostSource({ standardSource: standard, repositoryRoot: root, config, target: 'app' });
-  const host = path.join(project, config.appName);
-  await fs.mkdir(host, { recursive: true });
-  await fs.writeFile(path.join(host, 'ViewController.swift'), source);
-  const hostLocalizations = {};
-  for (const language of ['en', 'ja']) for (const table of ['Localizable', 'ExperimentalHme']) {
-    const filename = `${language}.lproj/${table}.strings`;
-    const content = await fs.readFile(path.join(root, table === 'Localizable' ? 'release/host' : 'experimental/hme/locales', filename), 'utf8');
-    await fs.mkdir(path.join(host, 'Resources', `${language}.lproj`), { recursive: true });
-    await fs.writeFile(path.join(host, 'Resources', filename), content);
-    hostLocalizations[filename] = parseStrings(content);
-  }
-  const report = { reportSchemaVersion: 2, artifactFlavor: 'debug-hme', phase: 'prepared', upload: 'not-run', config,
-    projectRelativeDir: 'project', hostLocalizations, privacySha256: KEYBOARD_PRIVACY_SHA256, projectFingerprint: await fingerprint(project) };
+  const extensionDir = path.join(preparedDir, 'extension');
+  await fs.mkdir(extensionDir, { recursive: true });
+  await fs.writeFile(path.join(extensionDir, 'inline.js'), 'staged');
+  const report = { reportSchemaVersion: 2, artifactFlavor: 'debug-hme', phase: 'prepared', upload: 'not-run', config, resources: await fingerprint(extensionDir),
+    hostLocalizations: await readHostLocalizations(root, 'debug-hme'), privacySha256: KEYBOARD_PRIVACY_SHA256, projectFingerprint: await projectFingerprint(root) };
   await fs.writeFile(path.join(preparedDir, 'report.json'), JSON.stringify(report));
   const signingPath = path.join(directory, 'signing.json');
   await fs.writeFile(signingPath, JSON.stringify(signing()));
@@ -285,13 +281,17 @@ test('the builder stages the canonical data and host additions after pair signin
   const run = async (command, args, options) => {
     if (command === ruby().command) return runCommand(command, args, options);
     assert.equal(command, 'xcodebuild');
+    assert.equal(args[args.indexOf('-project') + 1], path.join(outputDir, 'project/iFakerX.xcodeproj'));
+    assert.ok(args.includes('-onlyUsePackageVersionsFromResolvedFile'));
+    assert.deepEqual(['IFAKERX_ARTIFACT_FLAVOR', 'IFAKERX_FLAVOR_CONDITIONS', 'IFAKERX_EXTENSION_RESOURCES_DIR', 'IFAKERX_CODE_SIGN_STYLE', 'CODE_SIGN_IDENTITY', 'IFAKERX_APP_PROFILE_SPECIFIER', 'IFAKERX_EXTENSION_PROFILE_SPECIFIER'].map(name => settingOf(args, name)),
+      ['debug-hme', 'DEBUG IFAKERX_HME_EXPERIMENT', extensionDir, 'Manual', certificate, profile, profile]);
     if (args.includes('-showBuildSettings')) {
       observedSettings = true;
-      const section = target => `Build settings for action build and target ${target}:\n    SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG IFAKERX_HME_EXPERIMENT\n    PRODUCT_BUNDLE_IDENTIFIER = ${config.bundleId}${target === 'iFakerXKeyboard' ? '.Keyboard' : target.endsWith('Extension') ? '.Extension' : ''}\n    CODE_SIGN_STYLE = Manual\n    ENABLE_DEBUG_DYLIB = NO\n    APPLICATION_EXTENSION_API_ONLY = YES\n    IPHONEOS_DEPLOYMENT_TARGET = 16.4\n    PROVISIONING_PROFILE_SPECIFIER = ${profile}\n    CODE_SIGN_IDENTITY = ${certificate}\n    DEVELOPMENT_TEAM = ${config.teamId}\n`;
+      const section = target => `Build settings for action build and target ${target}:\n    SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG IFAKERX_HME_EXPERIMENT\n    PRODUCT_BUNDLE_IDENTIFIER = ${config.bundleId}${target === 'iFakerXKeyboard' ? '.Keyboard' : target.endsWith('Extension') ? '.Extension' : ''}\n    CODE_SIGN_STYLE = Manual\n    ENABLE_DEBUG_DYLIB = NO\n    APPLICATION_EXTENSION_API_ONLY = YES\n    IPHONEOS_DEPLOYMENT_TARGET = 17.0\n    PROVISIONING_PROFILE_SPECIFIER = ${profile}\n    CODE_SIGN_IDENTITY = ${certificate}\n    DEVELOPMENT_TEAM = ${config.teamId}\n`;
       return { code: 0, stdout: [config.appName, config.appName + ' Extension', 'iFakerXKeyboard'].map(section).join('') };
     }
     assert.equal(args[args.indexOf('-derivedDataPath') + 1], derivedDataDir);
-    assert.equal(args.at(-1), 'build');
+    assert.ok(args.includes('build'));
     observedBuild = true;
     return { code: 19 };
   };
@@ -303,6 +303,11 @@ test('the builder stages the canonical data and host additions after pair signin
   assert.equal(staged.derivedDataDir, derivedDataDir);
   assert.equal(Object.keys(staged.keyboard.resources).length, 50);
   assert.ok(staged.hostLocalizations['en.lproj/ExperimentalHme.strings']['keyboard-title']);
-  assert.deepEqual(await fingerprint(project), report.projectFingerprint);
+  assert.deepEqual(await projectFingerprint(root), report.projectFingerprint);
+  assert.deepEqual(await fingerprint(extensionDir), report.resources);
+  for (const [name, text] of [['HostRootView', 'HostKeyboardSettingsLink(split: split)'], ['HostModels', 'case keyboard']]) {
+    assert.ok((await fs.readFile(path.join(outputDir, `project/release/host/App/${name}.swift`), 'utf8')).includes(text), name);
+    assert.equal((await fs.readFile(path.join(root, `release/host/App/${name}.swift`), 'utf8')).includes(text), false, name);
+  }
   assert.deepEqual(await fingerprint(path.join(outputDir, 'project')), staged.finalProjectFingerprint);
 });

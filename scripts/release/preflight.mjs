@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { REPORT_SCHEMA_VERSION } from './artifact-flavor.mjs';
 import { HOST_SWIFT_FILES, NO_LOGGING_SOURCES } from './host-sources.mjs';
 import { RELEASE_UI_FILES, RELEASE_UI_SHA256 } from './app-links.mjs';
+import { validateCheckedInProject } from './checked-in-project.mjs';
 
 // What Safari loads. Everything else in the extension directory is source that no product may hold.
 export const PRODUCT_FILES = Object.freeze(['background-entry.js', 'inline.js', 'manifest.json', 'options.css', 'options.html', 'options.js',
@@ -16,7 +17,7 @@ const SOURCE_MODULES = ['address-data', 'analyzer-dom', 'analyzer-heading-patter
   'page-controller', 'page-notice', 'page-session', 'page-types', 'password-characters', 'password-form', 'password-pattern', 'password-rules', 'phone', 'popup',
   'site-permission-changes', 'site-permissions', 'site-settings', 'types'];
 export const ICON_SIZES = Object.freeze([48, 96, 128, 1024]);
-export const HOST_FILES = Object.freeze(['Main.html', 'Style.css', ...HOST_SWIFT_FILES,
+export const HOST_FILES = Object.freeze([...HOST_SWIFT_FILES,
   'en.lproj/Localizable.strings', 'ja.lproj/Localizable.strings', 'App.entitlements', 'Extension.entitlements']);
 const HOSTS = ['http://localhost/*', 'http://127.0.0.1/*'];
 const PHONE_WARN_DAYS = 14;
@@ -29,7 +30,7 @@ export const STAGED_RESOURCE_FILES = Object.freeze([...PRODUCT_FILES, ...DATA_FI
 const VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 const PRIVATE_ADDRESS = /\b(?:10\.(?:\d{1,3}\.){2}\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}|169\.254\.\d{1,3}\.\d{1,3}|0\.0\.0\.0)\b/;
 const AUDITED_PRIVACY = '<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict><key>NSPrivacyTracking</key><false/><key>NSPrivacyTrackingDomains</key><array/><key>NSPrivacyCollectedDataTypes</key><array/><key>NSPrivacyAccessedAPITypes</key><array><dict><key>NSPrivacyAccessedAPIType</key><string>NSPrivacyAccessedAPICategoryUserDefaults</string><key>NSPrivacyAccessedAPITypeReasons</key><array><string>CA92.1</string></array></dict><dict><key>NSPrivacyAccessedAPIType</key><string>NSPrivacyAccessedAPICategoryFileTimestamp</string><key>NSPrivacyAccessedAPITypeReasons</key><array><string>C617.1</string></array></dict></array></dict></plist>';
-const GROUP_ENTITLEMENT = '<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict><key>com.apple.security.application-groups</key><array><string>__APP_GROUP_IDENTIFIER__</string></array></dict></plist>';
+const groupEntitlement = (group) => '<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict><key>com.apple.security.application-groups</key><array><string>' + group + '</string></array></dict></plist>';
 
 function requireCondition(condition, message) {
   if (!condition) throw new Error(message);
@@ -55,8 +56,7 @@ export function validateConfig(input) {
   requireCondition(typeof input.version === 'string' && VERSION.test(input.version) && input.version.split('.').every((value) => Number(value) <= 65535), 'Invalid version');
   requireCondition(typeof input.build === 'string' && /^[1-9]\d{0,8}$/.test(input.build), 'Invalid build number');
   requireCondition(typeof input.minimumOS === 'string' && /^[1-9]\d?\.(?:0|[1-9]\d?)$/.test(input.minimumOS), 'Invalid deployment target');
-  const [majorOS, minorOS] = input.minimumOS.split('.').map(Number);
-  requireCondition(majorOS > 16 || (majorOS === 16 && minorOS >= 4), 'Release requires deployment target 16.4 or later');
+  requireCondition(Number(input.minimumOS.split('.')[0]) >= 17, 'Release requires deployment target 17.0 or later');
   requireCondition(input.scope === 'permission-scoped-https', 'Only permission-scoped-https release scope is supported');
   requireCondition(input.usesNonExemptEncryption === null || typeof input.usesNonExemptEncryption === 'boolean', 'Encryption declaration must be explicit boolean or null');
   return { ...input };
@@ -304,8 +304,10 @@ export async function preflightRelease({ repositoryRoot, configPath, now } = {})
   for (const filename of HOST_FILES) {
     const source = await fs.readFile(path.join(root, 'release/host', filename), 'utf8');
     requireCondition(source.length > 0 && !PRIVATE_ADDRESS.test(source), `Invalid release host source: ${filename}`);
+    requireCondition(!/__[A-Z_]+__/.test(source), `Unresolved native source placeholder: ${filename}`);
     if (NO_LOGGING_SOURCES.includes(filename)) requireCondition(!/\bos_log\b|\bNSLog\b|\bprint\s*\(/.test(source), 'Native message logging refused');
-    if (filename.endsWith('.entitlements')) requireCondition(source.trim().replace(/>\s+</g, '><') === GROUP_ENTITLEMENT, 'Unexpected native group entitlement template');
+    if (filename.endsWith('.entitlements')) requireCondition(source.trim().replace(/>\s+</g, '><') === groupEntitlement(`group.${config.bundleId}`), 'Unexpected native group entitlement');
   }
+  await validateCheckedInProject({ repositoryRoot: root, config });
   return { reportSchemaVersion: REPORT_SCHEMA_VERSION, artifactFlavor: 'standard', phase: 'preflight', config, encryptionCompliance: config.usesNonExemptEncryption === null ? 'publisher-decision-pending' : 'publisher-configured', addressRows: validated.addressRows, phoneData: validated.phoneData };
 }

@@ -1,3 +1,4 @@
+#if IFAKERX_HME_PUBLIC || (DEBUG && IFAKERX_HME_EXPERIMENT)
 import Foundation
 
 struct NativeHmeBridge {
@@ -35,3 +36,4 @@ struct NativeHmeBridge {
         } catch { return failure("settings-unavailable") }
     }
 }
+#endif

@@ -24,10 +24,16 @@ test('native UI harness propagates failures and cleans up only its owned fake de
       assert.match(observed, /simctl --set [^\n]+ delete owned-/);
       assert.match(observed, /CODE_SIGNING_ALLOWED=YES/);
       assert.match(observed, /CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO/);
-      if (flavor === 'debug-hme') assert.match(observed, /SWIFT_ACTIVE_COMPILATION_CONDITIONS=\$\(inherited\) DEBUG IFAKERX_HME_EXPERIMENT/);
-      else if (flavor === 'public-hme') assert.match(observed, /SWIFT_ACTIVE_COMPILATION_CONDITIONS=\$\(inherited\) IFAKERX_HME_PUBLIC/);
-      else assert.doesNotMatch(observed, /IFAKERX_HME/);
-      for (const argument of hmeCompilationArguments(flavor)) assert.ok(observed.includes(argument), `${flavor}: canonical compilation condition`);
+      const builds = observed.split('\n').filter(line => line.startsWith('xcodebuild '));
+      assert.ok(builds.length > 0);
+      for (const build of builds) {
+        assert.match(build, /-scheme iFakerXUITests -configuration Debug -onlyUsePackageVersionsFromResolvedFile /);
+        // The conditions hold a space, and are the last setting, so what follows them must be the first test argument.
+        const selected = hmeCompilationArguments(flavor, 'Debug').join(' ');
+        assert.ok(build.includes(` ${selected} test`), `${flavor}: canonical flavor settings`);
+        if (flavor === 'standard') assert.doesNotMatch(build, /IFAKERX_HME/);
+        assert.doesNotMatch(build, /SWIFT_ACTIVE_COMPILATION_CONDITIONS/, 'package targets keep their own conditions');
+      }
       assert.doesNotMatch(observed, /simctl (?:shutdown|delete) all/);
       assert.match(fs.readFileSync(path.join(output, 'cleanup.log'), 'utf8'), new RegExp(`cleanup_failed=${cleanupFailure}`));
     }

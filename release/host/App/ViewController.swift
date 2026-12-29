@@ -5,16 +5,12 @@ import Combine
 import SafariServices
 import SwiftUI
 import UIKit
-import WebKit
 
 class ViewController: UIViewController {
-    @IBOutlet var webView: WKWebView!
     let appLinks = HostAppLinks()
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        webView.removeFromSuperview()
-        webView = nil
         view.tintColor = UIColor(HostTheme.accent)
         applyAppearance(UserDefaults.standard.string(forKey: "hostAppearance") ?? HostAppearance.system.rawValue)
         let host = UIHostingController(rootView: HostRootView(appLinks: appLinks, onAppearanceChange: { [weak self] value in
@@ -50,6 +46,10 @@ final class HostSafariState: ObservableObject {
     @Published private(set) var status: HostExtensionStatus = .checking
     @Published var showSettingsHelp = false
     private var revision = 0
+    private static var extensionIdentifier: String? {
+        guard let value = Bundle.main.object(forInfoDictionaryKey: "IFakerXExtensionBundleIdentifier") as? String, !value.isEmpty else { return nil }
+        return value
+    }
 
     static var canCheckState: Bool {
         if #available(iOS 26.2, *) { return true }
@@ -60,8 +60,9 @@ final class HostSafariState: ObservableObject {
         revision += 1
         let requestRevision = revision
         guard #available(iOS 26.2, *) else { status = .unknown; return }
+        guard let identifier = Self.extensionIdentifier else { status = .failed; return }
         status = .checking
-        SFSafariExtensionManager.getStateOfExtension(withIdentifier: "__EXTENSION_BUNDLE_IDENTIFIER__") { [weak self] state, error in
+        SFSafariExtensionManager.getStateOfExtension(withIdentifier: identifier) { [weak self] state, error in
             Task { @MainActor [weak self] in
                 guard let self, revision == requestRevision else { return }
                 if error != nil || state == nil { status = .failed }
@@ -71,8 +72,8 @@ final class HostSafariState: ObservableObject {
     }
 
     func openSettings() {
-        guard #available(iOS 26.2, *) else { showSettingsHelp = true; return }
-        SFSafariSettings.openExtensionsSettings(forIdentifiers: ["__EXTENSION_BUNDLE_IDENTIFIER__"]) { [weak self] error in
+        guard #available(iOS 26.2, *), let identifier = Self.extensionIdentifier else { showSettingsHelp = true; return }
+        SFSafariSettings.openExtensionsSettings(forIdentifiers: [identifier]) { [weak self] error in
             Task { @MainActor in if error != nil { self?.showSettingsHelp = true } }
         }
     }

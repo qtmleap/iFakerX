@@ -1,15 +1,16 @@
 import Foundation
 
 #if canImport(UIKit)
+import QuantumLeapAppInfo
 import SwiftUI
 
 struct HostAboutView: View {
     /// The last day, in Japan, on which the built-in phone data is used. It follows `data/phones/metadata.json`.
     private static let phoneDataExpiry = "2027-02-28"
 
-    private var version: String {
-        let info = Bundle.main.infoDictionary ?? [:]
-        return "\(info["CFBundleShortVersionString"] as? String ?? "—") (\(info["CFBundleVersion"] as? String ?? "—"))"
+    private var appVersionText: String {
+        let info = AppInfo()
+        return "\(info.version ?? "—") (\(info.build ?? "—"))"
     }
 
     var body: some View {
@@ -18,7 +19,7 @@ struct HostAboutView: View {
                 VStack(spacing: 4) {
                     HostAppIcon(size: 80).padding(.bottom, 8)
                     Text("iFakerX").font(.title2.bold())
-                    Text(version).monospacedDigit().foregroundStyle(.secondary).accessibilityIdentifier("app-version")
+                    Text(appVersionText).monospacedDigit().foregroundStyle(.secondary).accessibilityIdentifier("app-version")
                     Text(HostStrings.text("about-tagline"))
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)

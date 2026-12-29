@@ -2,19 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import os from 'node:os';
 import crypto from 'node:crypto';
-import { spawnSync } from 'node:child_process';
-import { pathToFileURL } from 'node:url';
-import { validatePng } from '../scripts/release/preflight.mjs';
-import { release, config, write, fixture, nativeRunner, stagedWithModifiedBundles, hmeStrings, archivedStandard } from './helpers/release-fixtures.js';
+import { release, config, write, fixture, nativeRunner, prepare, preparedFixture, archive, archivedFixture, stagedWithModifiedBundles, hmeStrings, archivedStandard } from './helpers/release-fixtures.js';
 
 test('reports carry schema 2 and the standard flavor in every phase', async (context) => {
   const root = await fixture(context);
   const run = nativeRunner(root, []);
   assert.deepEqual([(await release.preflightRelease({ repositoryRoot: root })).artifactFlavor, (await release.preflightRelease({ repositoryRoot: root })).reportSchemaVersion], ['standard', 2]);
-  const prepared = await release.prepareRelease({ repositoryRoot: root, outputDir: path.join(root, 'prepared'), run });
-  const archived = await release.archiveRelease({ preparedDir: path.join(root, 'prepared'), outputDir: path.join(root, 'archived'), run });
+  const prepared = await prepare(root);
+  const archived = await archive(root, run);
   const exported = await release.exportRelease({ archiveDir: path.join(root, 'archived'), outputDir: path.join(root, 'exported'), run });
   assert.deepEqual(JSON.parse(await fs.readFile(path.join(root, 'prepared/report.json'))).artifactFlavor, 'standard');
   for (const report of [prepared, archived, exported]) assert.deepEqual([report.reportSchemaVersion, report.artifactFlavor], [2, 'standard']);
@@ -31,10 +27,7 @@ test('archive and export reject missing unknown experimental or legacy report fl
     ['future schema', (report) => { report.reportSchemaVersion = 3; }],
   ];
   for (const [name, mutate] of variants) {
-    const root = await fixture(context);
-    const run = nativeRunner(root, []);
-    await release.prepareRelease({ repositoryRoot: root, outputDir: path.join(root, 'prepared'), run });
-    await release.archiveRelease({ preparedDir: path.join(root, 'prepared'), outputDir: path.join(root, 'archived'), run });
+    const { root, native: run } = await archivedFixture(context);
     for (const directory of ['prepared', 'archived']) {
       const reportPath = path.join(root, directory, 'report.json');
       const original = await fs.readFile(reportPath, 'utf8');
@@ -44,7 +37,7 @@ test('archive and export reject missing unknown experimental or legacy report fl
       const calls = [];
       const counted = async (command, args, options) => { calls.push(command); return run(command, args, options); };
       const attempt = directory === 'prepared'
-        ? release.archiveRelease({ preparedDir: path.join(root, 'prepared'), outputDir: path.join(root, 'blocked-archive'), run: counted })
+        ? archive(root, counted, 'blocked-archive')
         : release.exportRelease({ archiveDir: path.join(root, 'archived'), outputDir: path.join(root, 'blocked-export'), run: counted });
       await assert.rejects(attempt, /flavor|schema/i, `${name}/${directory}`);
       assert.deepEqual(calls, [], `${name}/${directory}`);
@@ -55,10 +48,11 @@ test('archive and export reject missing unknown experimental or legacy report fl
 });
 
 test('standard artifacts reject experiment content disguised as standard in binaries javascript and resources', async (context) => {
-  for (const mutation of ['app-binary', 'extension-binary', 'extension-js', 'extra-localization', 'extension-localization']) {
-    const root = await fixture(context);
+  for (const [mutation, expected] of Object.entries({ 'app-binary': /Experimental code found in standard artifact: iFakerXBeta$/, 'extension-binary': /Experimental code found .*Extension$/,
+    'extension-js': /Archive resource mismatch: inline\.js/, 'extra-localization': /Unexpected containing app resource/, 'extension-localization': /Unexpected archive extension resource/,
+    'package-localization': /Experimental code found .*QuantumLeapUI\.bundle/ })) {
+    const root = await preparedFixture(context);
     const native = nativeRunner(root, []);
-    await release.prepareRelease({ repositoryRoot: root, outputDir: path.join(root, 'prepared'), run: native });
     const run = async (command, args, options) => {
       const result = await native(command, args, options);
       if (command === 'xcodebuild' && args.includes('archive')) {
@@ -74,11 +68,12 @@ test('standard artifacts reject experiment content disguised as standard in bina
           await fs.writeFile(path.join(root, 'prepared/report.json'), JSON.stringify(report));
         }
         if (mutation === 'extra-localization') for (const language of ['en', 'ja']) await write(path.join(app, `${language}.lproj/ExperimentalHme.strings`), '"hme" = "x";\n');
+        if (mutation === 'package-localization') await write(path.join(app, 'QuantumLeap_QuantumLeapUI.bundle/en.lproj/Localizable.strings'), '"NativeHme" = "x";\n');
         if (mutation === 'extension-localization') await write(path.join(extension, 'en.lproj/ExperimentalHme.strings'), '"hme" = "x";\n');
       }
       return result;
     };
-    await assert.rejects(release.archiveRelease({ preparedDir: path.join(root, 'prepared'), outputDir: path.join(root, 'archived'), run }), undefined, mutation);
+    await assert.rejects(archive(root, run), expected, mutation);
     await assert.rejects(fs.access(path.join(root, 'archived/report.json')), undefined, mutation);
   }
 });

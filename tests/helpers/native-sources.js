@@ -1,6 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { assembleHostSource } from '../../scripts/release/host-assembly.mjs';
+import { flavorConditions } from '../../scripts/release/artifact-flavor.mjs';
 import { HOST_SOURCE_TARGETS, HOST_SWIFT_FILES, POLICY_SOURCES, SETTINGS_SOURCES, APP_SOURCES, EXTENSION_SOURCES } from '../../scripts/release/host-sources.mjs';
 
 export const repositoryRoot = fileURLToPath(new URL('../../', import.meta.url));
@@ -30,4 +32,40 @@ export function writeFakeHostSources(root, write, contents = {}) {
 
 export function readHostFile(name) {
   return fs.readFileSync(path.join(hostRoot, name), 'utf8');
+}
+
+const experiment = names => names.has('DEBUG') && names.has('IFAKERX_HME_EXPERIMENT');
+// Only these may guard flavor code, so an unknown or misspelled condition fails here instead of shipping.
+const FLAVOR_GUARDS = new Map([
+  ['IFAKERX_HME_PUBLIC || (DEBUG && IFAKERX_HME_EXPERIMENT)', names => names.has('IFAKERX_HME_PUBLIC') || experiment(names)],
+  ['IFAKERX_HME_PUBLIC', names => names.has('IFAKERX_HME_PUBLIC')],
+  ['DEBUG && IFAKERX_HME_EXPERIMENT', experiment],
+]);
+
+/** What the Swift compiler sees of a source under the given conditions. Platform conditions stay as they are. */
+export function activeSource(source, conditions) {
+  const names = new Set(conditions), frames = [], kept = [];
+  for (const line of source.split('\n')) {
+    const [, directive, expression] = /^\s*#(if|elseif|else|endif)\b\s*(.*?)\s*$/.exec(line) ?? [];
+    if (directive === 'if') {
+      const flavored = /IFAKERX|DEBUG/.test(expression), guard = FLAVOR_GUARDS.get(expression);
+      if (flavored && !guard) throw new Error(`Unknown flavor condition: ${expression}`);
+      frames.push({ flavored, active: !flavored || guard(names) });
+      if (flavored) continue;
+    } else if (directive && frames.at(-1).flavored) {
+      if (directive === 'elseif') throw new Error('Unsupported flavor branch');
+      if (directive === 'else') frames.at(-1).active = !frames.at(-1).active;
+      else frames.pop();
+      continue;
+    }
+    if (frames.every(frame => frame.active)) kept.push(line);
+    if (directive === 'endif') frames.pop();
+  }
+  if (frames.length) throw new Error('Unterminated compilation condition');
+  return kept.join('\n');
+}
+
+/** The source of a target that a flavor really compiles. */
+export async function compiledSource(target, artifactFlavor, configuration = 'Release') {
+  return activeSource(await assembleHostSource({ repositoryRoot, target, artifactFlavor }), flavorConditions(artifactFlavor, configuration).split(' '));
 }

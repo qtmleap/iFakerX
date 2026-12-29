@@ -137,7 +137,7 @@ test('Swift reader/dataset contract against the real NativeHmeStore writer', { s
   const { outputDir } = await preparedData();
   const work = temp();
   const binary = path.join(work, 'keyboard-contract');
-  const built = spawnSync('swiftc', ['-O', '-o', binary, ...swiftSources], { encoding: 'utf8', timeout: 300000 });
+  const built = spawnSync('swiftc', ['-O', '-D', 'IFAKERX_HME_PUBLIC', '-o', binary, ...swiftSources], { encoding: 'utf8', timeout: 300000 });
   assert.equal(built.status, 0, built.stderr);
   const run = spawnSync(binary, [], { encoding: 'utf8', env: { ...process.env, KEYBOARD_DATA_DIR: outputDir, KEYBOARD_TEST_ROOT: work }, timeout: 120000 });
   assert.equal(run.status, 0, run.stderr);

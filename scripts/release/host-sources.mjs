@@ -13,14 +13,23 @@ export const HOST_SOURCE_TARGETS = Object.freeze({
   extension: Object.freeze([...POLICY_SOURCES, ...EXTENSION_SOURCES]),
 });
 export const STANDALONE_APP_SOURCES = Object.freeze(['SceneDelegate.swift']);
+// App scaffolding outside release/host, by its path in the repository.
+export const SCAFFOLD_SWIFT_FILES = Object.freeze(['iFakerX/App/AppDelegate.swift']);
+// Under experimental/hme/native. Each file compiles to nothing without a flavor condition.
+export const HME_SHARED_SOURCES = Object.freeze(['HmeStore.swift', 'HmeSiteRules.swift', 'HmeBridge.swift']);
+export const HME_SOURCE_TARGETS = Object.freeze({
+  app: Object.freeze([...HME_SHARED_SOURCES, 'HmeSetupState.swift', 'HmeSettingsModel.swift', 'HmeSiteRulesView.swift', 'HmeSettingsView.swift']),
+  extension: HME_SHARED_SOURCES,
+});
 export const HOST_SWIFT_FILES = Object.freeze([...new Set([...HOST_SOURCE_TARGETS.app, ...HOST_SOURCE_TARGETS.extension, ...STANDALONE_APP_SOURCES])].sort());
 export const NO_LOGGING_SOURCES = Object.freeze([...POLICY_SOURCES, ...EXTENSION_SOURCES]);
 
-export function hostSourcePaths(repositoryRoot, target) {
+export function hostSourcePaths(repositoryRoot, target, { hme = false } = {}) {
   if (!Object.hasOwn(HOST_SOURCE_TARGETS, target)) throw new Error('Invalid native source target');
-  return HOST_SOURCE_TARGETS[target].map((filename) => path.join(repositoryRoot, 'release/host', filename));
+  return [...HOST_SOURCE_TARGETS[target].map((filename) => path.join(repositoryRoot, 'release/host', filename)),
+    ...(hme ? HME_SOURCE_TARGETS[target].map((filename) => path.join(repositoryRoot, 'experimental/hme/native', filename)) : [])];
 }
 
-export async function readHostSources(repositoryRoot, target) {
-  return (await Promise.all(hostSourcePaths(repositoryRoot, target).map((filename) => fs.readFile(filename, 'utf8')))).join('\n');
+export async function readHostSources(repositoryRoot, target, options) {
+  return (await Promise.all(hostSourcePaths(repositoryRoot, target, options).map((filename) => fs.readFile(filename, 'utf8')))).join('\n');
 }

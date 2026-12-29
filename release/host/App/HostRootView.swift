@@ -12,6 +12,9 @@ struct HostRootView: View {
     @State private var handledSettingsRequest = 0
     @StateObject private var safari = HostSafariState()
     @StateObject private var model = NativeSettingsModel(store: .appGroup())
+    #if IFAKERX_HME_PUBLIC || (DEBUG && IFAKERX_HME_EXPERIMENT)
+    @StateObject private var hmeModel = HmeSettingsModel(store: .appGroup())
+    #endif
     @State private var showReset = false
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var settingsDestination: HostSettingsDestination? = .siteBehavior
@@ -73,6 +76,9 @@ struct HostRootView: View {
             Button(HostStrings.text("cancel"), role: .cancel) {}
             Button(HostStrings.text("reset"), role: .destructive) { resetAppSettings() }
         } message: { Text(HostStrings.text("reset-warning")) }
+        #if IFAKERX_HME_PUBLIC || (DEBUG && IFAKERX_HME_EXPERIMENT)
+        .modifier(HmeResetFailureAlert(model: hmeModel, retry: { resetAppSettings() }))
+        #endif
     }
 
     private var rootSettingsHelpPresented: Binding<Bool> {
@@ -91,7 +97,16 @@ struct HostRootView: View {
         })
     }
 
-    private func resetAppSettings() { model.reset() }
+    private func resetAppSettings() {
+        #if IFAKERX_HME_PUBLIC || (DEBUG && IFAKERX_HME_EXPERIMENT)
+        // HME first: the app exclusions stay until HME is off and forgotten.
+        Task {
+            if await hmeModel.confirmed({ hmeModel.reset() }) { model.reset() }
+        }
+        #else
+        model.reset()
+        #endif
+    }
 
     private func openSiteBehavior() {
         settingsDestination = .siteBehavior
@@ -136,10 +151,17 @@ struct HostRootView: View {
                 HostAboutView()
             case nil:
                 Text(HostStrings.text("settings")).foregroundStyle(.secondary)
+            #if IFAKERX_HME_PUBLIC || (DEBUG && IFAKERX_HME_EXPERIMENT)
+            case .hme:
+                HmeSettingsView(model: hmeModel)
+            #endif
         }
     }
 
     @ViewBuilder private func settingsSections(split: Bool) -> some View {
+        #if IFAKERX_HME_PUBLIC || (DEBUG && IFAKERX_HME_EXPERIMENT)
+        Section { HmeSettingsLink(model: hmeModel, split: split) }
+        #endif
         NativePolicyNotice(model: model)
         Section {
             if split {

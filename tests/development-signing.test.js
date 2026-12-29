@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import { readProjectTargets } from '../scripts/release/checked-in-project.mjs';
+import { manualSigningArguments } from '../scripts/release/release-io.mjs';
 
 const development = await import('../scripts/release/development.mjs').catch(() => ({}));
 const team = '5Q94QJ7G98';
@@ -15,15 +18,20 @@ const valid = () => ({ bundleId, teamId: team, appGroup: `group.${bundleId}`, de
     devices: [device], expires: '2027-10-01T00:00:00Z', certificateSha1s: [certificate],
     entitlements: structuredClone(entitlement), provisionsAllDevices: false }, now: new Date('2026-10-17T00:00:00Z') });
 
-test('development project disables debug dylibs without relaxing bundle verification', () => {
-  const appName = 'iFakerXBeta';
-  const signing = { certificateSha1: certificate, profiles: { [bundleId]: profileUuid, [`${bundleId}.Extension`]: profileUuid } };
-  const source = [appName, `${appName} Extension`].flatMap((target, targetIndex) => ['Debug', 'Release'].map((configuration, index) =>
-    `${String(targetIndex * 2 + index).padStart(24, '0')} /* ${configuration} configuration for PBXNativeTarget "${target}" */ = {\n\t\t\tisa = XCBuildConfiguration;\n\t\t\tbuildSettings = {\n\t\t\t\tCODE_SIGN_STYLE = Automatic;\n\t\t\t};\n\t\t\tname = ${configuration};\n\t\t};`)).join('\n');
-  const patched = development.patchDevelopmentSigning(source, { appName, bundleId }, signing);
-  assert.equal((patched.match(/ENABLE_DEBUG_DYLIB = NO;/g) || []).length, 4);
-  assert.equal((patched.match(/CODE_SIGN_STYLE = Manual;/g) || []).length, 4);
-  assert.throws(() => development.patchDevelopmentSigning(source.replace('CODE_SIGN_STYLE = Automatic;', 'CODE_SIGN_STYLE = Automatic;\n\t\t\t\tENABLE_DEBUG_DYLIB = YES;'), { appName, bundleId }, signing), /Unexpected inherited development signing/);
+test('manual signing pins each target by its own setting and disables debug dylibs', async () => {
+  const extensionUuid = '66666666-7777-4888-8999-aaaaaaaaaaaa';
+  const signing = { certificateSha1: certificate, profiles: { [bundleId]: profileUuid, [`${bundleId}.Extension`]: extensionUuid } };
+  assert.deepEqual(manualSigningArguments({ bundleId }, signing), ['IFAKERX_CODE_SIGN_STYLE=Manual', `CODE_SIGN_IDENTITY=${certificate}`,
+    `IFAKERX_APP_PROFILE_SPECIFIER=${profileUuid}`, `IFAKERX_EXTENSION_PROFILE_SPECIFIER=${extensionUuid}`, 'ENABLE_DEBUG_DYLIB=NO']);
+  // Those names only work because the project routes the signing of exactly these two targets through them.
+  const targets = readProjectTargets(await fs.readFile(new URL('../iFakerX.xcodeproj/project.pbxproj', import.meta.url), 'utf8'));
+  for (const [name, specifier] of [['iFakerX', 'IFAKERX_APP_PROFILE_SPECIFIER'], ['iFakerX Extension', 'IFAKERX_EXTENSION_PROFILE_SPECIFIER']]) {
+    for (const settings of Object.values(targets[name].configurations)) {
+      assert.deepEqual([settings.CODE_SIGN_STYLE, settings.PROVISIONING_PROFILE_SPECIFIER], ['$(IFAKERX_CODE_SIGN_STYLE)', `$(${specifier})`], name);
+      assert.deepEqual([settings.IFAKERX_CODE_SIGN_STYLE, settings[specifier]], ['Automatic', ''], name);
+      for (const pinned of ['CODE_SIGN_IDENTITY', 'ENABLE_DEBUG_DYLIB']) assert.equal(Object.hasOwn(settings, pinned), false, `${name} ${pinned}`);
+    }
+  }
 });
 
 test('development verifier accepts only the exact group-capable M3 development identity', () => {

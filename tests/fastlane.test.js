@@ -37,33 +37,35 @@ test('fastlane commands use the existing release validator and absolute reposito
     '--output', path.join(root, 'artifacts/space name;not-a-shell'),
   ]);
   assert.deepEqual(evaluate("IfakerxRelease.command('archive', {prepared: 'artifacts/prepared', output: 'artifacts/archive'})").slice(3), [
-    '--prepared', path.join(root, 'artifacts/prepared'), '--output', path.join(root, 'artifacts/archive'),
+    '--root', root, '--prepared', path.join(root, 'artifacts/prepared'), '--output', path.join(root, 'artifacts/archive'),
   ]);
   assert.deepEqual(evaluate("IfakerxRelease.command('export', {archive: 'artifacts/archive', output: 'artifacts/export'})").slice(3), [
-    '--archive', path.join(root, 'artifacts/archive'), '--output', path.join(root, 'artifacts/export'),
+    '--root', root, '--archive', path.join(root, 'artifacts/archive'), '--output', path.join(root, 'artifacts/export'),
   ]);
 });
 
 test('fastlane export forwards an optional signing path as one expanded argument', () => {
   const exportCommand = evaluate("IfakerxRelease.command('export', {archive: 'artifacts/archive', output: 'artifacts/export', signing: 'artifacts/signing with space.json'})");
   assert.deepEqual(exportCommand.slice(3), [
-    '--archive', path.join(root, 'artifacts/archive'), '--output', path.join(root, 'artifacts/export'),
+    '--root', root, '--archive', path.join(root, 'artifacts/archive'), '--output', path.join(root, 'artifacts/export'),
     '--signing', path.join(root, 'artifacts/signing with space.json'),
   ]);
   assert.equal(evaluate("IfakerxRelease.command('export', {'signing' => 'artifacts/signing.json', 'archive' => 'artifacts/archive', 'output' => 'artifacts/export'})").at(-1), path.join(root, 'artifacts/signing.json'));
   assert.equal(evaluate("IfakerxRelease.command('export', {archive: 'artifacts/archive', output: 'artifacts/export'})").includes('--signing'), false);
 });
 
-test('fastlane public HME release flavor is explicit and pins the current source root', () => {
+test('fastlane pins the current source root for every phase and flavor, and passes a flavor only when asked', () => {
   for (const [phase, options] of [
-    ['prepare', "{output: 'artifacts/out', flavor: 'public-hme'}"],
-    ['archive', "{prepared: 'artifacts/in', output: 'artifacts/out', flavor: 'public-hme'}"],
-    ['export', "{archive: 'artifacts/in', output: 'artifacts/out', flavor: 'public-hme'}"],
+    ['prepare', "output: 'artifacts/out'"],
+    ['archive', "prepared: 'artifacts/in', output: 'artifacts/out'"],
+    ['export', "archive: 'artifacts/in', output: 'artifacts/out'"],
   ]) {
-    const command = evaluate(`IfakerxRelease.command('${phase}', ${options})`);
-    assert.equal(command[command.indexOf('--flavor') + 1], 'public-hme');
-    assert.equal(command[command.indexOf('--root') + 1], root);
-    assert.equal(command.filter(argument => argument === '--root').length, 1);
+    for (const flavor of [undefined, 'standard', 'public-hme']) {
+      const command = evaluate(`IfakerxRelease.command('${phase}', {${options}${flavor ? `, flavor: '${flavor}'` : ''}})`);
+      assert.equal(command[command.indexOf('--root') + 1], root);
+      assert.equal(command.filter(argument => argument === '--root').length, 1);
+      assert.equal(command.includes('--flavor') ? command[command.indexOf('--flavor') + 1] : undefined, flavor);
+    }
   }
 });
 
@@ -166,6 +168,8 @@ test('fastlane pins app identity, uses argument arrays and has no upload or sign
   const appfile = await fs.readFile(path.join(root, 'fastlane/Appfile'), 'utf8');
   assert.match(fastfile, /sh\(\*IfakerxRelease\.command/);
   assert.match(fastfile, /opt_out_usage/);
+  // prepare records the checked-in project that archive builds; it generates no project of its own.
+  assert.match(fastfile, /desc 'Check the checked-in Xcode project and stage a fresh release input; requires output'\n {2}lane :prepare do/);
   assert.doesNotMatch(fastfile, /\b(?:pilot|deliver|upload_to_testflight|produce|cert|match|sigh|gym|build_app|app_store_connect_api_key)\b|-allowProvisioningUpdates/);
   assert.equal((fastfile.match(/sh\(\*IfakerxRelease\.command/g) || []).length, 4);
   assert.equal((fastfile.match(/without_credentials do/g) || []).length, 4);

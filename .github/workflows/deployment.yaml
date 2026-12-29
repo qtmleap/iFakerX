@@ -4,27 +4,26 @@
 #   TESTFLIGHT_CERTIFICATES_P12_BASE64 / TESTFLIGHT_CERTIFICATES_P12_PASSWORD       Apple Development + Apple Distribution identities
 #   TESTFLIGHT_DEV_APP_PROFILE_BASE64 / TESTFLIGHT_DEV_EXTENSION_PROFILE_BASE64     development profiles (archive)
 #   TESTFLIGHT_APP_PROFILE_BASE64 / TESTFLIGHT_EXTENSION_PROFILE_BASE64             App Store profiles (export)
-# The version and build number come from release/config.json only.
-# A merge to master releases when that version is newer than every SemVer tag, then creates the tag and GitHub Release.
-# Tag pushes and manual runs always pass the gate and create neither.
+# Repository or environment secrets for the private qtmleap/QuantumLeap package (either form):
+#   QTMLEAP_APP_CLIENT_ID / QTMLEAP_APP_PRIVATE_KEY   GitHub App that may read QuantumLeap
+#   QUANTUMLEAP_READ_TOKEN                            fallback token
+# The version is in VERSION, which must equal release/config.json; the build number comes from release/config.json.
+# A push to develop uploads to TestFlight and creates no tag; a documentation-only push is skipped.
+# A push to master uploads nothing: when VERSION is newer than every SemVer tag, it creates the tag and GitHub Release.
+# A manual run uploads and creates no tag. There is no tag trigger, so a new tag cannot upload a duplicate build.
 name: Deployment
 
 on:
   push:
     branches:
+      - develop
       - master
-    tags:
-      - "v*"
   workflow_dispatch:
     inputs:
       upload:
         description: Upload the validated IPA to TestFlight (off = build and validate only)
         type: boolean
         default: true
-
-concurrency:
-  group: ifakerx-deployment
-  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -35,8 +34,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      should_release: ${{ steps.gate.outputs.should_release }}
-      create_tag: ${{ steps.gate.outputs.create_tag }}
+      should_deploy: ${{ steps.gate.outputs.should_deploy }}
+      should_tag: ${{ steps.gate.outputs.should_tag }}
       tag: ${{ steps.gate.outputs.tag }}
     steps:
       - name: Checkout
@@ -46,39 +45,67 @@ jobs:
           fetch-tags: true
           persist-credentials: false
 
-      - name: Version-advance gate
+      - name: Branch and version gate
         id: gate
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
         run: |
           python3 - <<'PY'
           import json, os, re, subprocess
 
           SEMVER = re.compile(r"v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)")
+          # Documentation is skippable, except inside the source, test and resource directories.
+          DOCS = re.compile(r"\.md$|^docs/|^LICENSE[^/]*$|^\.github/(ISSUE_TEMPLATE/|PULL_REQUEST_TEMPLATE)")
+          CODE = re.compile(r"\.swift$|^(data|experimental|extension|iFakerX|iFakerX\.xcodeproj|probe|release|scripts|tests)/")
 
-          def finish(release, reason, tag=""):
+          def finish(reason, deploy=False, tag=""):
               with open(os.environ["GITHUB_OUTPUT"], "a") as output:
-                  output.write(f"should_release={str(release).lower()}\ncreate_tag={str(bool(tag)).lower()}\ntag={tag}\n")
-              print(f"::notice::{'Releasing' if release else 'Skipping release'}: {reason}")
+                  output.write(f"should_deploy={str(deploy).lower()}\nshould_tag={str(bool(tag)).lower()}\ntag={tag}\n")
+              action = "Uploading to TestFlight" if deploy else f"Tagging {tag}" if tag else "Nothing to do"
+              print(f"::notice::{action}: {reason}")
               raise SystemExit(0)
 
-          if os.environ["GITHUB_EVENT_NAME"] != "push" or os.environ["GITHUB_REF_TYPE"] != "branch":
-              finish(True, "tag push or manual run")
-          with open("release/config.json") as config:
-              version = json.load(config)["version"]
+          def documentation_only():
+              before = os.environ.get("BEFORE_SHA", "")
+              if not before.strip("0"):
+                  return False
+              diff = subprocess.run(["git", "diff", "--no-renames", "--name-only", "-z", before, os.environ["GITHUB_SHA"], "--"],
+                                    capture_output=True, text=True, errors="replace")
+              files = list(filter(None, diff.stdout.split("\0")))
+              # Fails open: an unknown base, a Git error or an empty diff still uploads.
+              return diff.returncode == 0 and bool(files) and all(DOCS.search(name) and not CODE.search(name) for name in files)
+
+          with open("VERSION") as source:
+              version = source.read().strip()
           current = SEMVER.fullmatch(version)
           if not current or version.startswith("v"):
-              raise SystemExit(f"::error::release/config.json version is not MAJOR.MINOR.PATCH: {version!r}")
+              raise SystemExit(f"::error::VERSION is not MAJOR.MINOR.PATCH: {version!r}")
+          with open("release/config.json") as source:
+              configured = json.load(source)["version"]
+          if configured != version:
+              raise SystemExit(f"::error::VERSION {version} differs from release/config.json version {configured!r}")
+
+          if os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch":
+              finish("manual run", deploy=True)
+          branch = os.environ["GITHUB_REF_NAME"]
+          if branch == "develop":
+              if documentation_only():
+                  finish("documentation files only")
+              finish(f"develop push of {version}", deploy=True)
+          if branch != "master":
+              finish(f"{branch} releases nothing")
           tags = subprocess.run(["git", "tag", "--list"], check=True, capture_output=True, text=True).stdout.split()
           numbers = lambda match: tuple(map(int, match.groups()))
           latest = max(filter(None, map(SEMVER.fullmatch, tags)), key=numbers, default=None)
           if latest and numbers(current) <= numbers(latest):
-              finish(False, f"{version} has not advanced past {latest[0]}")
-          finish(True, f"{version} is new", f"v{version}")
+              finish(f"{version} has not advanced past {latest[0]}")
+          finish(f"{version} is new", tag=f"v{version}")
           PY
 
   preflight:
     name: Release Preflight
     needs: check-release
-    if: needs.check-release.outputs.should_release == 'true'
+    if: needs.check-release.outputs.should_deploy == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -103,16 +130,6 @@ jobs:
       - name: Typecheck
         run: bun run typecheck
 
-      - name: Check tag matches the release version
-        run: |
-          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
-            VERSION=$(node -p "require('./release/config.json').version")
-            if [ "$GITHUB_REF_NAME" != "v$VERSION" ]; then
-              echo "::error::Tag $GITHUB_REF_NAME does not match release/config.json version $VERSION"
-              exit 1
-            fi
-          fi
-
       - name: Check source file size
         run: node scripts/check-source-size.mjs
 
@@ -129,6 +146,9 @@ jobs:
   testflight:
     name: TestFlight
     needs: preflight
+    concurrency:
+      group: ifakerx-testflight
+      cancel-in-progress: false
     # The host app uses iOS 26.2 APIs.
     runs-on: macos-15
     environment: testflight
@@ -167,19 +187,26 @@ jobs:
         with:
           persist-credentials: false
 
-      # Xcode 27+ packages a project.xcproj layout that the release scripts cannot patch yet.
-      - name: Select latest Xcode 26
+      # The default Xcode of macos-15 is 16.4, which predates the Swift tools version of the packages.
+      - name: Select latest Xcode
         run: |
-          XCODE_APP=""
-          for candidate in /Applications/Xcode_26*.app; do
-            case "$candidate" in *[Bb]eta*) continue ;; esac
-            if [ -d "$candidate" ]; then XCODE_APP=$(printf '%s\n%s\n' "$XCODE_APP" "$candidate" | sort -V | tail -n 1); fi
-          done
+          set -euo pipefail
+          # Prints the newest non-beta application among its arguments, without ".app". An unmatched glob is not a directory.
+          newest() {
+            local candidate
+            for candidate in "$@"; do
+              case "$candidate" in *[Bb]eta*) continue ;; esac
+              if [ -d "$candidate" ]; then printf '%s\n' "${candidate%.app}"; fi
+            done | sort -V | tail -n 1
+          }
+          XCODE_APP=$(newest /Applications/Xcode_27*.app)
+          if [ -z "$XCODE_APP" ]; then XCODE_APP=$(newest /Applications/Xcode_*.app); fi
+          if [ -z "$XCODE_APP" ]; then XCODE_APP=$(newest /Applications/Xcode.app); fi
           if [ -z "$XCODE_APP" ]; then
-            echo "::error::Release packaging requires Xcode 26.x, but this runner has no non-beta /Applications/Xcode_26*.app"
+            echo "::error::No non-beta Xcode under /Applications"
             exit 1
           fi
-          export DEVELOPER_DIR="$XCODE_APP/Contents/Developer"
+          export DEVELOPER_DIR="$XCODE_APP.app/Contents/Developer"
           echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
           xcodebuild -version
 
@@ -196,6 +223,48 @@ jobs:
 
       - name: Install fastlane
         run: command -v fastlane >/dev/null || brew install fastlane
+
+      - name: Mint QuantumLeap token (GitHub App)
+        id: quantumleap-token
+        if: env.QTMLEAP_APP_CLIENT_ID != '' && env.QTMLEAP_APP_PRIVATE_KEY != ''
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        env:
+          QTMLEAP_APP_CLIENT_ID: ${{ secrets.QTMLEAP_APP_CLIENT_ID }}
+          QTMLEAP_APP_PRIVATE_KEY: ${{ secrets.QTMLEAP_APP_PRIVATE_KEY }}
+        with:
+          client-id: ${{ env.QTMLEAP_APP_CLIENT_ID }}
+          private-key: ${{ env.QTMLEAP_APP_PRIVATE_KEY }}
+          owner: qtmleap
+          repositories: QuantumLeap
+          permission-contents: read
+
+      # Scoped to this job and to the one repository: nothing is written to a Git configuration file.
+      - name: Configure QuantumLeap package access
+        env:
+          QUANTUMLEAP_TOKEN: ${{ steps.quantumleap-token.outputs.token || secrets.QUANTUMLEAP_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "$QUANTUMLEAP_TOKEN" ]; then
+            echo "::error::No credential for the private qtmleap/QuantumLeap package: set QTMLEAP_APP_CLIENT_ID and QTMLEAP_APP_PRIVATE_KEY, or QUANTUMLEAP_READ_TOKEN"
+            exit 1
+          fi
+          AUTH=$(printf 'x-access-token:%s' "$QUANTUMLEAP_TOKEN" | base64 | tr -d '\n')
+          echo "::add-mask::$AUTH"
+          {
+            echo "GIT_CONFIG_COUNT=2"
+            echo "GIT_CONFIG_KEY_0=http.https://github.com/qtmleap/QuantumLeap.git.extraheader"
+            echo "GIT_CONFIG_VALUE_0=AUTHORIZATION: basic $AUTH"
+            echo "GIT_CONFIG_KEY_1=http.https://github.com/qtmleap/QuantumLeap.extraheader"
+            echo "GIT_CONFIG_VALUE_1=AUTHORIZATION: basic $AUTH"
+            echo "GIT_TERMINAL_PROMPT=0"
+          } >> "$GITHUB_ENV"
+
+      - name: Cache Swift packages
+        uses: actions/cache@v6
+        with:
+          path: ~/Library/Caches/org.swift.swiftpm
+          key: spm-${{ runner.os }}-${{ hashFiles('**/Package.resolved') }}
+          restore-keys: spm-${{ runner.os }}-
 
       - name: Import signing identities and profiles
         env:
@@ -322,12 +391,20 @@ jobs:
           fi
           rm -rf "$SIGNING"
 
-  # Only after the upload, so that the next merge retries a failed release. A tag created with GITHUB_TOKEN starts no
-  # further run. An existing tag is never moved.
+      # Fork pull requests can read this repository's caches, and SwiftPM keeps a whole clone of what it fetched.
+      - name: Remove the private package from the SwiftPM cache
+        if: always()
+        run: rm -rf "$HOME"/Library/Caches/org.swift.swiftpm/repositories/QuantumLeap-* "$HOME/Library/Caches/org.swift.swiftpm/manifests"
+
+  # A push to master only: the build of this version was uploaded from develop. A tag created with GITHUB_TOKEN starts no
+  # further run, and an existing tag is never moved. Re-running the failed job retries with the same tag.
   release:
     name: Tag and GitHub Release
-    needs: [check-release, testflight]
-    if: needs.check-release.outputs.create_tag == 'true'
+    needs: check-release
+    if: needs.check-release.outputs.should_tag == 'true'
+    concurrency:
+      group: ifakerx-release
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

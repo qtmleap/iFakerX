@@ -11,8 +11,7 @@ test('native editor model persists shared changes and rejects stale edits withou
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ifakerx-native-model-'));
   try {
     const repositoryRoot = fileURLToPath(new URL('../', import.meta.url));
-    const config = JSON.parse(fs.readFileSync(path.join(repositoryRoot, 'release/config.json'), 'utf8'));
-    fs.writeFileSync(path.join(directory, 'Host.swift'), await assembleHostSource({ repositoryRoot, config, target: 'app' }));
+    fs.writeFileSync(path.join(directory, 'Host.swift'), await assembleHostSource({ repositoryRoot, target: 'app' }));
     fs.copyFileSync(path.join(repositoryRoot, 'scripts/test-native-settings-model.swift'), path.join(directory, 'main.swift'));
     const binary = path.join(directory, 'test-model');
     const compile = spawnSync('xcrun', ['swiftc', path.join(directory, 'Host.swift'), path.join(directory, 'main.swift'), '-o', binary], { encoding: 'utf8', timeout: 45000 });

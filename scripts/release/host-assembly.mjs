@@ -1,19 +1,15 @@
-import fs from 'node:fs/promises';
-import { validateConfig } from './preflight.mjs';
+import { ARTIFACT_FLAVORS } from './artifact-flavor.mjs';
 import { readHostSources } from './host-sources.mjs';
 
-export async function assembleHostSource({ repositoryRoot, config: input, target }) {
-  const config = validateConfig(input);
+/** The Swift that Xcode compiles into a target, as one text for source checks. Nothing builds from it. */
+export async function assembleHostSource({ repositoryRoot, target, artifactFlavor = 'standard' }) {
   if (!['app', 'extension'].includes(target)) throw new Error('Invalid native source target');
-  const source = await readHostSources(repositoryRoot, target);
-  const result = source.replaceAll('__APP_GROUP_IDENTIFIER__', () => `group.${config.bundleId}`)
-    .replaceAll('__EXTENSION_BUNDLE_IDENTIFIER__', () => `${config.bundleId}.Extension`)
-    .replaceAll('__DISPLAY_NAME__', () => config.displayName).replaceAll('__VERSION__', () => config.version);
+  if (!ARTIFACT_FLAVORS.includes(artifactFlavor)) throw new Error('Unknown or missing artifact flavor');
+  const result = await readHostSources(repositoryRoot, target, { hme: artifactFlavor !== 'standard' });
   if (/__[A-Z_]+__/.test(result)) throw new Error('Unresolved native source placeholder');
   return result;
 }
 
-export const HOST_RESOURCE_FILES = ['Base.lproj/Main.html', 'Style.css'];
 export const HOST_LOCALE_FILES = ['en.lproj/Localizable.strings', 'ja.lproj/Localizable.strings'];
 
 export function parseStrings(source) {
@@ -32,9 +28,14 @@ export function parseStrings(source) {
   if (!Object.keys(result).length) throw new Error('Empty localization source');
   return Object.fromEntries(Object.entries(result).sort());
 }
-export const APP_NATIVE_FILES = ['Info.plist', 'embedded.mobileprovision', '_CodeSignature/CodeResources', 'PrivacyInfo.xcprivacy',
-  'PkgInfo', 'Icon.png', 'Assets.car', 'AppIcon60x60@2x.png', 'AppIcon76x76@2x~ipad.png',
-  'Base.lproj/Main.storyboardc/UIViewController-BYZ-38-t0r.nib',
-  'Base.lproj/Main.storyboardc/BYZ-38-t0r-view-8bC-Xf-vdC.nib', 'Base.lproj/Main.storyboardc/Info.plist',
-  'Base.lproj/LaunchScreen.storyboardc/01J-lp-oVM-view-Ze5-6b-2t3.nib',
-  'Base.lproj/LaunchScreen.storyboardc/UIViewController-01J-lp-oVM.nib', 'Base.lproj/LaunchScreen.storyboardc/Info.plist'];
+// What Xcode itself puts into the containing app.
+export const APP_NATIVE_FILES = Object.freeze(['Info.plist', 'embedded.mobileprovision', '_CodeSignature/CodeResources', 'PrivacyInfo.xcprivacy',
+  'PkgInfo', 'Assets.car', 'AppIcon60x60@2x.png', 'AppIcon76x76@2x~ipad.png']);
+export const PACKAGE_BUNDLES = Object.freeze(['Core', 'Logging', 'Metrics', 'UI'].map((name) => `QuantumLeap_QuantumLeap${name}.bundle`));
+const PACKAGE_RESOURCE = /^(?:Info\.plist|PrivacyInfo\.xcprivacy|Assets\.car|[A-Za-z][A-Za-z0-9-]*\.lproj\/[A-Za-z0-9_-]+\.strings)$/;
+
+/** Whether a file of the containing app belongs to a resource bundle of the pinned QuantumLeap package. */
+export function isPackageResource(filename) {
+  const separator = filename.indexOf('/');
+  return PACKAGE_BUNDLES.includes(filename.slice(0, separator)) && PACKAGE_RESOURCE.test(filename.slice(separator + 1));
+}

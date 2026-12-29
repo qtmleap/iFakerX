@@ -21,7 +21,7 @@ fastlane ios export archive:artifacts/fastlane-archive-001 output:artifacts/fast
 
 既存の配布用証明書とプロファイルを固定する場合のみ、`export` に `signing:<JSON のパス>` を追加します（例: `signing:"artifacts/signing.json"`）。JSON のキーは `teamId` / `certificateSha1` / `provisioningProfiles`（アプリと拡張の bundle ID をキーとするプロファイル UUID）のみで、16384 バイト以内の通常ファイルです。証明書 SHA1 と UUID はこの Mac 固有の値で、他環境へは流用できません。省略時は従来の自動署名です。
 
-先頭のexportはfastlaneの起動前に設定し、更新確認と利用統計を止めます。出力ディレクトリは毎回新しいパスを指定します。既存ディレクトリの上書きは拒否します。相対パスは fastlane ディレクトリではなくリポジトリルートから解決します。空白を含む引数はシェルで引用してください。`prepare` はプロジェクト生成、`archive` は既存署名でのアーカイブ、`export` は既存の配布用プロファイルによる IPA 書き出しと中身の検証です。どの lane もアップロードしません。
+先頭のexportはfastlaneの起動前に設定し、更新確認と利用統計を止めます。出力ディレクトリは毎回新しいパスを指定します。既存ディレクトリの上書きは拒否します。相対パスは fastlane ディレクトリではなくリポジトリルートから解決します。空白を含む引数はシェルで引用してください。`prepare` はチェックイン済みの `iFakerX.xcodeproj` 向けの拡張リソースのステージング（プロジェクトは生成しません）、`archive` は既存署名でのアーカイブ、`export` は既存の配布用プロファイルによる IPA 書き出しと中身の検証です。どの lane もアップロードしません。
 
 Nodeの検査結果とエラーはfastlane上にも表示します。秘密鍵はNodeへ読み込ませません。各段階の合否は終了コードで確認し、`prepare` 以降の成果物の詳細は指定した出力先の `report.json` と各ビルドログに残ります。Xcode自体のアカウントや署名処理の通信まで遮断するものではありません。
 

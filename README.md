@@ -79,7 +79,7 @@ node scripts/lan-probe.mjs --address 192.168.1.115 --port 8770
 
 The first command creates a separate extension copy under ignored `artifacts/` restricted to the selected LAN host and port, preserving the loopback source. Package that generated folder for physical devices. The second command prints a per-run entry URL; open that URL on each device to establish the temporary gate cookie. The address is specific to this verification host and must be replaced if its interface changes. Do not ship this generated LAN profile.
 
-For the currently generated Apple projects, build with Xcode scheme `iFakerXProbe (macOS)` or `iFakerXProbe (iOS)`. These old artifacts are historical only. New builds require iOS/iPadOS16.4 or later; iPhone7/iPadAir2 are excluded. The signed LAN variant uses `iFakerXLanProbe (iOS)`. App icons are intentionally absent from this disposable probe; the packager reports icon warnings.
+For the currently generated Apple projects, build with Xcode scheme `iFakerXProbe (macOS)` or `iFakerXProbe (iOS)`. These old artifacts are historical only. New builds require iOS/iPadOS 17.0 or later; iPhone7/iPadAir2 are excluded. The signed LAN variant uses `iFakerXLanProbe (iOS)`. App icons are intentionally absent from this disposable probe; the packager reports icon warnings.
 
 When generating a new LAN profile directory, create a fresh packager project with `--copy-resources`. Rebuilding an existing project may retain its previous profile's resource paths. Verify the built extension resources and all address-shard hashes before installation.
 
@@ -118,7 +118,7 @@ Node tests cover the extension, fixture, corpus and LAN boundary; Python tests c
 
 ## Beta preparation
 
-See `release/config.json` and `scripts/release/` for the permission-scoped HTTPS Release packaging path (version 1.1.1, build 14; minimum iOS/iPadOS16.4). It excludes the LAN debug profile and development tooling and does not upload or invite testers. App Store Connect identity/metadata, final native verification and publisher declarations remain separate gates.
+See `release/config.json` and `scripts/release/` for the permission-scoped HTTPS Release packaging path (version 1.2.0, build 15; minimum iOS/iPadOS 17.0). It builds the checked-in `iFakerX.xcodeproj`. It excludes the LAN debug profile and development tooling and does not upload or invite testers. App Store Connect identity/metadata, final native verification and publisher declarations remain separate gates.
 
 ## Development keyboard
 

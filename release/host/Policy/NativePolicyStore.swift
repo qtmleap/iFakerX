@@ -15,8 +15,8 @@ final class NativePolicyStore {
     }
 
     static func appGroup() -> NativePolicyStore {
-        let identifier = "__APP_GROUP_IDENTIFIER__"
-        guard identifier.hasPrefix("group."),
+        guard let identifier = Bundle.main.object(forInfoDictionaryKey: "IFakerXAppGroupIdentifier") as? String,
+              identifier.hasPrefix("group."),
               let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: identifier)
         else {
             return NativePolicyStore(directory: nil)

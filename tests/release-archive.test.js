@@ -2,12 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import os from 'node:os';
-import crypto from 'node:crypto';
-import { spawnSync } from 'node:child_process';
-import { pathToFileURL } from 'node:url';
-import { validatePng } from '../scripts/release/preflight.mjs';
-import { release, config, privacy, write, fixture, nativeRunner } from './helpers/release-fixtures.js';
+import { release, config, write, fixture, nativeRunner, prepare, preparedFixture, archive, archivedFixture } from './helpers/release-fixtures.js';
+import { edit, settingOf } from './helpers/checked-in-project.js';
+import { projectFingerprint } from '../scripts/release/checked-in-project.mjs';
 
 test('archive and export use Release physical-device local destinations and preserve pending declarations', async (context) => {
   assert.equal(typeof release.archiveRelease, 'function');
@@ -15,8 +12,9 @@ test('archive and export use Release physical-device local destinations and pres
   const root = await fixture(context);
   const calls = [];
   const run = nativeRunner(root, calls);
-  await release.prepareRelease({ repositoryRoot: root, outputDir: path.join(root, 'prepared'), run });
-  const archived = await release.archiveRelease({ preparedDir: path.join(root, 'prepared'), outputDir: path.join(root, 'archived'), run });
+  await prepare(root);
+  assert.deepEqual(calls, [], 'preparing builds nothing');
+  const archived = await archive(root, run);
   assert.equal(archived.phase, 'archived');
   assert.equal(archived.archiveValidated, true);
   assert.equal((await fs.readdir(path.join(root, 'archived'))).some((filename) => filename.startsWith('group-check-')), false);
@@ -24,6 +22,15 @@ test('archive and export use Release physical-device local destinations and pres
   assert.equal(command.args[command.args.indexOf('-configuration') + 1], 'Release');
   assert.equal(command.args[command.args.indexOf('-destination') + 1], 'generic/platform=iOS');
   assert.equal(command.args.includes('-allowProvisioningUpdates'), false);
+  assert.equal(command.args[command.args.indexOf('-project') + 1], path.join(root, 'iFakerX.xcodeproj'));
+  assert.equal(command.options.cwd, root);
+  assert.equal(command.args[command.args.indexOf('-scheme') + 1], config.appName);
+  assert.ok(command.args.includes('-onlyUsePackageVersionsFromResolvedFile'), 'only the pinned package versions are built');
+  assert.equal(settingOf(command.args, 'IFAKERX_EXTENSION_RESOURCES_DIR'), path.join(root, 'prepared/extension'), 'the validated extension is the one that ships');
+  // The project defaults to public-hme, so leaving either setting out would ship HME code.
+  assert.equal(settingOf(command.args, 'IFAKERX_ARTIFACT_FLAVOR'), 'standard');
+  assert.equal(settingOf(command.args, 'IFAKERX_FLAVOR_CONDITIONS'), '');
+  assert.equal(command.args.some((argument) => /IFAKERX_HME|^SWIFT_ACTIVE|CODE_SIGN|PROFILE_SPECIFIER/.test(argument)), false);
   const exported = await release.exportRelease({ archiveDir: path.join(root, 'archived'), outputDir: path.join(root, 'exported'), run });
   assert.equal(exported.phase, 'exported');
   assert.equal(exported.encryptionCompliance, 'publisher-decision-pending');
@@ -46,27 +53,57 @@ test('archive and export use Release physical-device local destinations and pres
 });
 
 test('native command failures and changed prepared resources cannot produce archive success', async (context) => {
-  assert.equal(typeof release.prepareRelease, 'function');
-  const root = await fixture(context);
-  await assert.rejects(release.prepareRelease({ repositoryRoot: root, outputDir: path.join(root, 'failed'), run: async () => ({ code: 23 }) }), /23|failed/i);
+  const root = await preparedFixture(context);
+  await assert.rejects(archive(root, async () => ({ code: 23 }), 'failed'), /exit code 23/);
+  await assert.rejects(fs.access(path.join(root, 'failed/report.json')));
   const calls = [];
-  await release.prepareRelease({ repositoryRoot: root, outputDir: path.join(root, 'prepared'), run: nativeRunner(root, calls) });
-  const report = JSON.parse(await fs.readFile(path.join(root, 'prepared/report.json')));
-  await fs.appendFile(path.join(root, 'prepared', report.projectRelativeDir, `${config.appName} Extension/Resources/inline.js`), '\nchanged');
-  await assert.rejects(release.archiveRelease({ preparedDir: path.join(root, 'prepared'), outputDir: path.join(root, 'archived'), run: nativeRunner(root, calls) }), /changed|hash|fingerprint/i);
-  assert.equal(calls.filter((entry) => entry.command === 'xcodebuild').length, 0);
+  await fs.appendFile(path.join(root, 'prepared/extension/inline.js'), '\nchanged');
+  await assert.rejects(archive(root, nativeRunner(root, calls)), /fingerprint changed/);
+  await assert.rejects(fs.access(path.join(root, 'archived')));
+  assert.deepEqual(calls, []);
+});
+
+test('archive builds only the working tree that was prepared, before and after the build', async (context) => {
+  const root = await preparedFixture(context);
+  const prepared = await projectFingerprint(root);
+  const calls = [];
+  const native = nativeRunner(root, calls);
+  for (const repositoryRoot of [undefined, '', ' ']) {
+    await assert.rejects(release.archiveRelease({ repositoryRoot, preparedDir: path.join(root, 'prepared'), outputDir: path.join(root, 'archived'), run: native }), /source root/i);
+  }
+  for (const filename of ['iFakerX.xcodeproj/project.pbxproj', 'iFakerX.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved',
+    'iFakerX.xcodeproj/xcshareddata/xcschemes/iFakerX.xcscheme', 'iFakerX/App/Info.plist', 'iFakerX/App/AppDelegate.swift', 'release/host/App/HostRootView.swift',
+    'release/host/App.entitlements', 'release/PrivacyInfo.xcprivacy', 'experimental/hme/native/HmeStore.swift', 'experimental/hme/locales/ja.lproj/ExperimentalHme.strings']) {
+    assert.ok(Object.hasOwn(prepared, filename), filename);
+    const original = await fs.readFile(path.join(root, filename));
+    await fs.appendFile(path.join(root, filename), '\n');
+    await assert.rejects(archive(root, native), /project fingerprint changed/, filename);
+    await fs.writeFile(path.join(root, filename), original);
+  }
+  await write(path.join(root, 'iFakerX/App/Added.swift'), 'let added = true\n');
+  await assert.rejects(archive(root, native), /project fingerprint changed/, 'an added file');
+  await fs.rm(path.join(root, 'iFakerX/App/Added.swift'));
+  assert.deepEqual(calls, []);
+  await assert.rejects(fs.access(path.join(root, 'archived')));
+  const changing = async (command, args, options) => {
+    const result = await native(command, args, options);
+    if (args.includes('archive')) await edit(root, 'release/host/App/ViewController.swift', 'ViewController', 'OtherController');
+    return result;
+  };
+  await assert.rejects(archive(root, changing), /project fingerprint changed/);
+  await assert.rejects(fs.access(path.join(root, 'archived/report.json')));
 });
 
 test('archive refuses wrong signed identities versions declarations resource hashes and unlisted native resources', async (context) => {
-  assert.equal(typeof release.archiveRelease, 'function');
-  for (const mutation of ['bundle-id', 'version', 'team', 'implicit-encryption', 'resource', 'extra', 'debug-dylib', 'privacy', 'app-extra', 'host-html']) {
-    const root = await fixture(context);
+  for (const [mutation, expected] of Object.entries({ 'bundle-id': /identity version/, version: /identity version/, team: /signing team/, 'implicit-encryption': /encryption declaration/,
+    resource: /Archive resource mismatch: inline\.js/, extra: /Unexpected archive extension resource/, 'debug-dylib': /Debug dylib/, privacy: /PrivacyInfo/, 'app-extra': /Unexpected containing app resource/,
+    'host-html': /Unexpected containing app resource/, 'host-locale': /Native localization mismatch/, 'package-tool': /Unexpected containing app resource/, 'unknown-package': /Unexpected containing app resource/ })) {
+    const root = await preparedFixture(context);
     const calls = [];
     const native = nativeRunner(root, calls);
-    await release.prepareRelease({ repositoryRoot: root, outputDir: path.join(root, 'prepared'), run: native });
     const run = async (command, args, options) => {
       const result = await native(command, args, options);
-      if (command === 'plutil' && ['bundle-id', 'version', 'implicit-encryption'].includes(mutation)) {
+      if (command === 'plutil' && args.at(-1).endsWith('/Info.plist') && ['bundle-id', 'version', 'implicit-encryption'].includes(mutation)) {
         const info = JSON.parse(result.stdout);
         if (mutation === 'bundle-id') info.CFBundleIdentifier = 'jp.other.publisher';
         if (mutation === 'version') info.CFBundleShortVersionString = '9.9.9';
@@ -75,29 +112,32 @@ test('archive refuses wrong signed identities versions declarations resource has
       }
       if (command === 'codesign' && args.includes('-dv') && mutation === 'team') return { code: 0, stderr: 'TeamIdentifier=OTHERTEAM1\n' };
       if (command === 'xcodebuild' && args.includes('archive')) {
-        const extension = path.join(args[args.indexOf('-archivePath') + 1], `Products/Applications/${config.appName}.app/PlugIns/${config.appName} Extension.appex`);
+        const app = path.join(args[args.indexOf('-archivePath') + 1], `Products/Applications/${config.appName}.app`);
+        const extension = path.join(app, `PlugIns/${config.appName} Extension.appex`);
         if (mutation === 'resource') await fs.appendFile(path.join(extension, 'inline.js'), 'tampered');
         if (mutation === 'extra') await write(path.join(extension, 'hidden-tool.sh'), 'tooling');
         if (mutation === 'debug-dylib') await write(path.join(extension, `${config.appName} Extension.debug.dylib`), 'debug');
         if (mutation === 'privacy') await fs.unlink(path.join(extension, 'PrivacyInfo.xcprivacy'));
-        if (mutation === 'app-extra') await write(path.join(extension, '../../hidden-tool.sh'), 'tooling');
-        if (mutation === 'host-html') await fs.appendFile(path.join(extension, '../../Base.lproj/Main.html'), 'tampered');
+        if (mutation === 'app-extra') await write(path.join(app, 'hidden-tool.sh'), 'tooling');
+        // The web page of the former generated app.
+        if (mutation === 'host-html') await write(path.join(app, 'Base.lproj/Main.html'), '<!doctype html>');
+        if (mutation === 'host-locale') await write(path.join(app, 'ja.lproj/Localizable.strings'), '"test" = "Tampered";\n');
+        if (mutation === 'package-tool') await write(path.join(app, 'QuantumLeap_QuantumLeapUI.bundle/hidden-tool.sh'), 'tooling');
+        if (mutation === 'unknown-package') await write(path.join(app, 'Other_Package.bundle/en.lproj/Localizable.strings'), '"k" = "v";\n');
       }
       return result;
     };
-    await assert.rejects(release.archiveRelease({ preparedDir: path.join(root, 'prepared'), outputDir: path.join(root, 'archived'), run }), undefined, mutation);
+    await assert.rejects(archive(root, run), expected, mutation);
     await assert.rejects(fs.access(path.join(root, 'archived/report.json')), undefined, mutation);
   }
 });
 
 test('export validates the unpacked payload and both distribution signatures and profiles before success', async (context) => {
+  // An export only reads the archive, so every mutation can start from the same one.
+  const { root, native } = await archivedFixture(context);
   for (const mutation of ['wrong-id-app', 'wrong-id-extension', 'development-app', 'development-extension',
     'adhoc-profile', 'enterprise-profile', 'wrong-profile-id', 'wrong-entitlements', 'missing-signed-group', 'missing-profile-group',
     'changed-resource', 'changed-host-html', 'changed-host-locale', 'debug-dylib', 'extra-app', 'zip-traversal', 'non-json-device-key']) {
-    const root = await fixture(context);
-    const native = nativeRunner(root, []);
-    await release.prepareRelease({ repositoryRoot: root, outputDir: path.join(root, 'prepared'), run: native });
-    await release.archiveRelease({ preparedDir: path.join(root, 'prepared'), outputDir: path.join(root, 'archived'), run: native });
     const run = async (command, args, options) => {
       const result = await native(command, args, options);
       const last = args.at(-1);
@@ -105,7 +145,7 @@ test('export validates the unpacked payload and both distribution signatures and
       if (command === 'unzip' && args.includes('-q')) {
         const app = path.join(args[args.indexOf('-d') + 1], `Payload/${config.appName}.app`);
         if (mutation === 'changed-resource') await fs.appendFile(path.join(app, `PlugIns/${config.appName} Extension.appex/inline.js`), 'tampered');
-        if (mutation === 'changed-host-html') await fs.appendFile(path.join(app, 'Base.lproj/Main.html'), 'tampered');
+        if (mutation === 'changed-host-html') await write(path.join(app, 'Base.lproj/Main.html'), '<!doctype html>');
         if (mutation === 'changed-host-locale') await fs.writeFile(path.join(app, 'en.lproj/Localizable.strings'), '"test" = "Tampered";');
         if (mutation === 'debug-dylib') await write(path.join(app, `${config.appName}.debug.dylib`), 'debug-only');
         if (mutation === 'extra-app') await write(path.join(app, 'hidden-tool.sh'), 'tooling');
@@ -143,16 +183,17 @@ test('export validates the unpacked payload and both distribution signatures and
     await assert.rejects(release.exportRelease({ archiveDir: path.join(root, 'archived'), outputDir: path.join(root, 'exported'), run }), undefined, mutation);
     await assert.rejects(fs.access(path.join(root, 'exported/report.json')), undefined, mutation);
     assert.equal((await fs.readdir(path.join(root, 'exported'))).some((filename) => filename.startsWith('profile-check-')), false, mutation);
+    await fs.rm(path.join(root, 'exported'), { recursive: true });
   }
+  assert.equal((await release.exportRelease({ archiveDir: path.join(root, 'archived'), outputDir: path.join(root, 'exported'), run: native })).phase, 'exported', 'the shared archive is still valid');
 });
 
 for (const kind of ['app', 'extension']) for (const source of ['signed', 'profile']) {
   for (const [mutation, groups] of [['missing', undefined], ['wrong', ['group.jp.other.publisher']],
     ['additional', [`group.${config.bundleId}`, 'group.jp.other.publisher']], ['non-array', `group.${config.bundleId}`]]) {
     test(`archive validation rejects ${mutation} shared group in ${kind} ${source} entitlements`, async (context) => {
-      const root = await fixture(context);
+      const root = await preparedFixture(context);
       const native = nativeRunner(root, []);
-      await release.prepareRelease({ repositoryRoot: root, outputDir: path.join(root, 'prepared'), run: native });
       const run = async (command, args, options) => {
         const result = await native(command, args, options);
         const filename = `${kind}-${source === 'signed' ? 'entitlements' : 'profile'}.plist`;
@@ -164,7 +205,7 @@ for (const kind of ['app', 'extension']) for (const source of ['signed', 'profil
         }
         return result;
       };
-      await assert.rejects(release.archiveRelease({ preparedDir: path.join(root, 'prepared'), outputDir: path.join(root, 'archived'), run }), /shared group/i);
+      await assert.rejects(archive(root, run), /shared group/i);
       await assert.rejects(fs.access(path.join(root, 'archived/report.json')));
       assert.equal((await fs.readdir(path.join(root, 'archived'))).some((filename) => filename.startsWith('group-check-')), false);
     });

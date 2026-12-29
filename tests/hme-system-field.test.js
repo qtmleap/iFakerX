@@ -131,7 +131,9 @@ test('setup sheet content scrolls while its toolbar and alert stay outside the s
   assert.doesNotMatch(scroll[2], /maxHeight: \.infinity/);
   assert.match(scroll[3], /^ +\.scrollDismissesKeyboard\(\.never\)/);
   assert.match(scroll[3], /\.toolbar \{[\s\S]*\.alert\(/);
-  assert.match(await native('HmeSettingsModel'), /#available\(iOS 17\.0, \*\)/);
+  // iOS 17 is the deployment target, so nothing in the app needs a check for it.
+  assert.match(await native('HmeSettingsModel'), /static var supported: Bool \{\s*#if os\(iOS\)\s*true\s*#else\s*false\s*#endif\s*\}/);
+  for (const name of ['HmeSettingsModel', 'HmeSettingsView', 'HmeSiteRulesView']) assert.doesNotMatch(await native(name), /available\(iOS 1[0-7]\b/, name);
 });
 
 test('misregistration warnings are localized symmetrically', async () => {

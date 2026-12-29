@@ -1,9 +1,15 @@
+#if IFAKERX_HME_PUBLIC || (DEBUG && IFAKERX_HME_EXPERIMENT)
 import Foundation
 #if canImport(UIKit)
 import SwiftUI
 import UIKit
 
 struct HmeSettingsSection: View {
+    #if IFAKERX_HME_PUBLIC
+    private static let flavorIdentifier = "IFAKERX_HME_PUBLIC_V1"
+    #else
+    private static let flavorIdentifier = "IFAKERX_HME_EXPERIMENT_V1"
+    #endif
     @ObservedObject var model: HmeSettingsModel
     var body: some View {
         Section {
@@ -12,7 +18,7 @@ struct HmeSettingsSection: View {
                 .accessibilityIdentifier("hme-enabled")
         } footer: {
             Text(HmeStrings.text(model.errorCode == nil ? "hme-note" : model.errorCode == "unsupported" ? "hme-unsupported" : "hme-settings-error"))
-                .accessibilityIdentifier("IFAKERX_HME_EXPERIMENT_V1")
+                .accessibilityIdentifier(Self.flavorIdentifier)
                 .foregroundStyle(HostTheme.supportingText)
         }
         .onAppear { model.reload() }
@@ -313,4 +319,5 @@ struct HmeSettingsLink: View {
             .lineLimit(1)
     }
 }
+#endif
 #endif

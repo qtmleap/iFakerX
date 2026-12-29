@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { hostSourceFiles, readHostFile } from './helpers/native-sources.js';
+import { activeSource, hostSourceFiles, readHostFile } from './helpers/native-sources.js';
 
 const read = name => fs.readFileSync(new URL(`../${name}`, import.meta.url), 'utf8');
 const value = (language, key) => new RegExp(`^"${key}" = "(.+)";$`, 'm').exec(read(`release/host/${language}.lproj/Localizable.strings`))?.[1];
@@ -102,7 +102,11 @@ test('rebasing a site draft never restores a removed approval silently', { skip:
 });
 
 test('resetting goes through one hook and says what it removes', () => {
-  assert.ok(root().includes('    private func resetAppSettings() { model.reset() }\n'), 'the HME assembly extends this exact line');
+  const reset = conditions => /private func resetAppSettings\(\) \{\n([\s\S]*?)\n    \}\n/.exec(activeSource(root(), conditions))[1].replace(/\s+/g, ' ').trim();
+  assert.equal(reset([]), 'model.reset()', 'the standard app has nothing else to reset');
+  for (const conditions of [['IFAKERX_HME_PUBLIC'], ['DEBUG', 'IFAKERX_HME_EXPERIMENT']]) {
+    assert.match(reset(conditions), /^\/\/ HME first: [^.]+\. Task \{ if await hmeModel\.confirmed\(\{ hmeModel\.reset\(\) \}\) \{ model\.reset\(\) \} \}$/);
+  }
   assert.match(root(), /role: \.destructive\) \{ resetAppSettings\(\) \}/);
   assert.match(value('en', 'reset-warning'), /Hide My Email.*stay active in iCloud/);
   assert.match(value('ja', 'reset-warning'), /「メールを非公開」.*iCloudで無効になりません/);

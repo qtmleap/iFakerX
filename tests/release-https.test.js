@@ -21,7 +21,7 @@ test('HTTPS product stages exact permission-scoped bootstrap and rejects debug s
   assert.deepEqual(manifest.background, { scripts: ['background-entry.js'], persistent: false });
   assert.equal(report.config.scope, 'permission-scoped-https');
   assert.equal(report.config.bundleId, 'jp.qleap.ifakerx');
-  assert.equal(report.config.minimumOS, '16.4');
+  assert.equal(report.config.minimumOS, '17.0');
   // The location profile is bundled into the scripts, never staged as its own module.
   await assert.rejects(fs.access(path.join(extensionDir, 'location-profile.js')));
   for (const filename of ['inline.js', 'background-entry.js', 'popup.js', 'options.js']) {

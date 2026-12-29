@@ -33,7 +33,7 @@ module IfakerxRelease
     end
     arguments = ['node', File.join(ROOT, 'scripts/release/release.mjs'), phase]
     arguments.concat(['--root', ROOT, '--config', CONFIG_PATH]) if ['preflight', 'prepare'].include?(phase)
-    arguments.concat(['--root', ROOT]) if ['archive', 'export'].include?(phase) && normalized[:flavor] == 'public-hme'
+    arguments.concat(['--root', ROOT]) if ['archive', 'export'].include?(phase)
     required.each do |name|
       value = normalized[name]
       unless value.is_a?(String) && !value.strip.empty? && !value.include?("\0")

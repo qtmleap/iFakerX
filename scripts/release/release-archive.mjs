@@ -1,8 +1,7 @@
-import fs from 'node:fs/promises';
 import path from 'node:path';
-import { fingerprint } from './preflight.mjs';
 import { compileModulesFor, hmeCompilationArguments, validateBuildSettingsOutput, validateCompileLog } from './artifact-flavor.mjs';
-import { reportTo, newOutput, runCommand, execute, readReport, checkFingerprint } from './release-io.mjs';
+import { PACKAGE_ARGUMENTS, PROJECT_FILE, checkProjectFingerprint } from './checked-in-project.mjs';
+import { reportTo, newOutput, runCommand, execute, readReport, checkFingerprint, manualSigningArguments } from './release-io.mjs';
 import { validateNativeBundle } from './release-bundle.mjs';
 import { readSigning } from './release-export.mjs';
 
@@ -12,37 +11,37 @@ export async function archiveRelease({ preparedDir, outputDir, signingPath, run 
   const prepared = path.resolve(preparedDir || '');
   const report = await readReport(preparedDir, 'prepared', [artifactFlavor]);
   const archiveSigning = signingPath === undefined ? null : await readSigning(signingPath, report.config);
-  if (artifactFlavor === 'public-hme') await (await import('./public-hme.mjs')).verifyPublicPrepared({ repositoryRoot, preparedDir: prepared, report });
-  if (!report.privacyIncluded || !report.projectRelativeDir || path.isAbsolute(report.projectRelativeDir) || report.projectRelativeDir.split(path.sep).includes('..')) throw new Error('Invalid prepared project report');
-  const frozenProject = path.join(prepared, report.projectRelativeDir);
-  await checkFingerprint(frozenProject, report.projectFingerprint);
+  if (!report.privacyIncluded) throw new Error('Invalid prepared project report');
+  // The build reads the working tree, so it has to match the prepared report both before and after.
+  const checkInputs = async () => {
+    if (artifactFlavor === 'public-hme') await (await import('./public-hme.mjs')).verifyPublicPrepared({ repositoryRoot, preparedDir: prepared, report });
+    await checkProjectFingerprint(repositoryRoot, report.projectFingerprint);
+    await checkFingerprint(path.join(prepared, 'extension'), report.resources);
+  };
+  await checkInputs();
+  const root = path.resolve(repositoryRoot);
   const destination = await newOutput(outputDir);
   const config = report.config;
-  let project = frozenProject;
-  let archiveProjectFingerprint;
-  if (archiveSigning) {
-    project = path.join(destination, 'project');
-    await fs.cp(frozenProject, project, { recursive: true, errorOnExist: true });
-    const pbxPath = path.join(project, `${config.appName}.xcodeproj/project.pbxproj`);
-    const { patchDevelopmentSigning } = await import('./development.mjs');
-    await fs.writeFile(pbxPath, patchDevelopmentSigning(await fs.readFile(pbxPath, 'utf8'), config, archiveSigning));
-    archiveProjectFingerprint = await fingerprint(project);
-  }
   const archive = path.join(destination, `${config.appName}.xcarchive`);
-  const compilation = [...hmeCompilationArguments(artifactFlavor), ...(artifactFlavor === 'public-hme' ? ['SWIFT_OPTIMIZATION_LEVEL=-O'] : [])];
+  const project = ['-project', path.join(root, PROJECT_FILE)];
+  const settings = [`DEVELOPMENT_TEAM=${config.teamId}`, ...hmeCompilationArguments(artifactFlavor),
+    `IFAKERX_EXTENSION_RESOURCES_DIR=${path.join(prepared, 'extension')}`,
+    ...(artifactFlavor === 'public-hme' ? ['SWIFT_OPTIMIZATION_LEVEL=-O'] : []),
+    ...(archiveSigning ? manualSigningArguments(config, archiveSigning) : [])];
   if (artifactFlavor === 'public-hme') {
-    const settings = await execute(run, 'xcodebuild', ['-project', path.join(project, `${config.appName}.xcodeproj`), '-alltargets',
-      '-configuration', 'Release', '-sdk', 'iphoneos', '-showBuildSettings', ...compilation],
-    { cwd: project, logPath: path.join(destination, 'build-settings.log') });
-    validateBuildSettingsOutput(settings.stdout, { appName: config.appName, flavor: artifactFlavor });
+    const shown = await execute(run, 'xcodebuild', [...project, '-target', config.appName, '-target', `${config.appName} Extension`,
+      '-configuration', 'Release', '-sdk', 'iphoneos', ...PACKAGE_ARGUMENTS, '-showBuildSettings', ...settings],
+    { cwd: root, logPath: path.join(destination, 'build-settings.log') });
+    validateBuildSettingsOutput(shown.stdout, { appName: config.appName, flavor: artifactFlavor });
   }
-  const built = await execute(run, 'xcodebuild', ['-project', path.join(project, `${config.appName}.xcodeproj`), '-scheme', config.appName,
+  const built = await execute(run, 'xcodebuild', [...project, '-scheme', config.appName,
     '-configuration', 'Release', '-destination', 'generic/platform=iOS', '-archivePath', archive,
-    '-derivedDataPath', path.join(destination, 'DerivedData'), 'archive', `DEVELOPMENT_TEAM=${config.teamId}`, ...(archiveSigning ? [] : ['CODE_SIGN_STYLE=Automatic']), ...compilation],
-  { cwd: project, logPath: path.join(destination, 'archive.log') });
+    '-derivedDataPath', path.join(destination, 'DerivedData'), ...PACKAGE_ARGUMENTS, 'archive', ...settings],
+  { cwd: root, logPath: path.join(destination, 'archive.log') });
   if (artifactFlavor === 'public-hme') validateCompileLog(`${built.stdout}\n${built.stderr}`, artifactFlavor, compileModulesFor(config.appName));
+  await checkInputs();
   await validateNativeBundle({ appPath: path.join(archive, `Products/Applications/${config.appName}.app`), report, run, logDir: destination, artifactFlavor });
   return reportTo(destination, { ...report, phase: 'archived', archiveValidated: true,
     ...(artifactFlavor === 'public-hme' ? { publicPreparedDir: prepared } : {}),
-    ...(archiveSigning ? { archiveSigning: { mode: 'manual-existing-development', certificateSha1: archiveSigning.certificateSha1, profiles: archiveSigning.profiles }, archiveProjectFingerprint } : {}) });
+    ...(archiveSigning ? { archiveSigning: { mode: 'manual-existing-development', certificateSha1: archiveSigning.certificateSha1, profiles: archiveSigning.profiles } } : {}) });
 }

@@ -1,3 +1,4 @@
+#if IFAKERX_HME_PUBLIC || (DEBUG && IFAKERX_HME_EXPERIMENT)
 import CoreFoundation
 import CryptoKit
 import Foundation
@@ -142,7 +143,7 @@ final class NativeHmeStore {
     }
 
     static func appGroup() -> NativeHmeStore {
-        let identifier = "__APP_GROUP_IDENTIFIER__"
+        let identifier = Bundle.main.object(forInfoDictionaryKey: "IFakerXAppGroupIdentifier") as? String ?? ""
         let directory = identifier.hasPrefix("group.") ? FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: identifier) : nil
         return NativeHmeStore(directory: directory)
     }
@@ -386,3 +387,4 @@ final class NativeHmeStore {
         }
     }
 }
+#endif

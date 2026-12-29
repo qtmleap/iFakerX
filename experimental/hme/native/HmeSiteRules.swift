@@ -1,3 +1,4 @@
+#if IFAKERX_HME_PUBLIC || (DEBUG && IFAKERX_HME_EXPERIMENT)
 import Foundation
 
 /// Sites where the selected address is never used, although dummy data still is.
@@ -185,3 +186,4 @@ extension NativeHmeStore {
         }
     }
 }
+#endif

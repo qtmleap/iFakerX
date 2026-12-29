@@ -26,7 +26,7 @@ test('onboarding is a two-page swipeable carousel drawn in the brand tint', () =
     assert.match(guide, new RegExp(`${illustration}\\(`));
     assert.match(readHostFile('App/HostGuideIllustrations.swift'), new RegExp(`struct ${illustration}: View`));
   }
-  assert.match(readHostFile('App/HostTheme.swift'), /static let accent = adaptive\(light: [^\n]+, dark: /);
+  assert.match(readHostFile('App/HostTheme.swift'), /static let accent = Color\.adaptive\(light: RGBAColor\([^)]+\), dark: RGBAColor\(/);
   const source = app() + settings();
   assert.doesNotMatch(source, /Color\.(?:blue|accentColor)|\.tint\(\.blue\)|\.systemBlue/, 'no untinted system blue');
   const root = readHostFile('App/HostRootView.swift');
@@ -56,9 +56,8 @@ test('actual containing app implements persistent native navigation and honest S
   try {
     fs.copyFileSync(fileURLToPath(new URL('../scripts/test-native-host.swift', import.meta.url)), path.join(directory, 'main.swift'));
     const repositoryRoot = fileURLToPath(new URL('../', import.meta.url));
-    const config = JSON.parse(fs.readFileSync(path.join(repositoryRoot, 'release/config.json'), 'utf8'));
     const assembled = path.join(directory, 'Host.swift');
-    fs.writeFileSync(assembled, await assembleHostSource({ repositoryRoot, config, target: 'app' }));
+    fs.writeFileSync(assembled, await assembleHostSource({ repositoryRoot, target: 'app' }));
     const compile = spawnSync('xcrun', ['swiftc', assembled, path.join(directory, 'main.swift'), '-o', path.join(directory, 'test-host')], { encoding: 'utf8', timeout: 45000 });
     assert.equal(compile.status, 0, `${compile.stdout}\n${compile.stderr}`);
     const separate = spawnSync('xcrun', ['swiftc', ...hostSourceFiles('app'), path.join(directory, 'main.swift'), '-o', path.join(directory, 'test-host-files')], { encoding: 'utf8', timeout: 90000 });

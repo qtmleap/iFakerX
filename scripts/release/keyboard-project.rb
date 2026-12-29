@@ -8,7 +8,7 @@ config = manifest.fetch('config')
 signing = manifest.fetch('signing')
 keyboard_name = 'iFakerXKeyboard'
 keyboard_id = 'jp.qleap.ifakerx.Keyboard'
-abort 'Pinned keyboard identity required' unless config['bundleId'] == 'jp.qleap.ifakerx' && config['teamId'] == '5Q94QJ7G98' && config['minimumOS'] == '16.4'
+abort 'Pinned keyboard identity required' unless config['bundleId'] == 'jp.qleap.ifakerx' && config['teamId'] == '5Q94QJ7G98' && config['minimumOS'] == '17.0'
 expected_ids = ['jp.qleap.ifakerx', 'jp.qleap.ifakerx.Extension', keyboard_id]
 abort 'Exact three development profiles required' unless signing.fetch('profiles').keys.sort == expected_ids.sort && signing.fetch('certificateSha1').match?(/\A[a-f0-9]{40}\z/)
 project_path = File.join(directory, "#{config.fetch('appName')}.xcodeproj")
@@ -24,16 +24,18 @@ original_copies.each do |identifier, values|
   abort 'Original copy phase has unsupported attributes' unless project.objects_by_uuid.fetch(identifier).to_hash == supported
 end
 names = [config.fetch('appName'), "#{config.fetch('appName')} Extension"]
-abort 'Expected exactly the original app and Safari targets' unless project.targets.map(&:name).sort == names.sort
+ui_tests = "#{config.fetch('appName')}UITests"
+abort 'Expected exactly the original app Safari and UI test targets' unless project.targets.map(&:name).sort == (names + [ui_tests]).sort
 app = project.targets.find { |target| target.name == names.first }
 abort 'Unexpected original target types' unless app.product_type == 'com.apple.product-type.application' && project.targets.find { |target| target.name == names.last }.product_type == 'com.apple.product-type.app-extension'
 abort 'Existing keyboard group refused' if project.main_group.children.any? { |group| group.display_name == keyboard_name }
-project.targets.each do |target|
-  bundle_id = config.fetch('bundleId') + (target.name == names.first ? '' : '.Extension')
+# xcodebuild passes the pinned signing by these names, so nothing in the original targets has to change.
+project.targets.select { |target| names.include?(target.name) }.each do |target|
+  specifier = target.name == names.first ? '$(IFAKERX_APP_PROFILE_SPECIFIER)' : '$(IFAKERX_EXTENSION_PROFILE_SPECIFIER)'
   abort 'Expected Debug and Release original configurations' unless target.build_configurations.map(&:name).sort == %w[Debug Release]
   target.build_configurations.each do |build|
     values = build.build_settings
-    abort 'Original target signing must be patched first' unless values['CODE_SIGN_STYLE'] == 'Manual' && values['ENABLE_DEBUG_DYLIB'] == 'NO' && values['CODE_SIGN_IDENTITY'] == signing.fetch('certificateSha1') && values['PROVISIONING_PROFILE_SPECIFIER'] == signing.fetch('profiles').fetch(bundle_id)
+    abort 'Original target signing must use the IFAKERX settings' unless values['CODE_SIGN_STYLE'] == '$(IFAKERX_CODE_SIGN_STYLE)' && values['PROVISIONING_PROFILE_SPECIFIER'] == specifier
   end
 end
 
@@ -95,6 +97,7 @@ keyboard.build_configurations.each do |build|
     'APPLICATION_EXTENSION_API_ONLY' => 'YES',
     'ENABLE_DEBUG_DYLIB' => 'NO',
     'SWIFT_VERSION' => '5.0',
+    'SWIFT_ACTIVE_COMPILATION_CONDITIONS' => '$(inherited) $(IFAKERX_FLAVOR_CONDITIONS)',
     'SKIP_INSTALL' => 'YES',
     'TARGETED_DEVICE_FAMILY' => '1,2',
     'LD_RUNPATH_SEARCH_PATHS' => ['$(inherited)', '@executable_path/Frameworks', '@executable_path/../../Frameworks']

@@ -3,23 +3,32 @@ import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { fingerprint, validateConfig } from './preflight.mjs';
-import { sha256 } from './preflight.mjs';
-import { patchDevelopmentSigning } from './development.mjs';
+import { fingerprint, sha256, validateConfig } from './preflight.mjs';
+import { PACKAGE_ARGUMENTS, PROJECT_FILE, checkProjectFingerprint } from './checked-in-project.mjs';
 import { hostLocaleFilesFor, hmeCompilationArguments, validateArtifactFlavor, validateCompileLog, compileModulesFor } from './artifact-flavor.mjs';
 import { stageKeyboard } from './keyboard-composition.mjs';
 import { validateKeyboardBuildSettings, validateKeyboardDevelopmentBundle } from './keyboard-bundle.mjs';
 import { KEYBOARD_BUNDLE_ID, KEYBOARD_TARGET, validateKeyboardConfig, validateKeyboardManifest, same } from './keyboard-contract.mjs';
-import { execute, runCommand, reportTo, checkFingerprint } from './release-io.mjs';
+import { execute, runCommand, reportTo, checkFingerprint, manualSigningArguments } from './release-io.mjs';
 
-const repositoryRoot = fileURLToPath(new URL('../../', import.meta.url));
+const defaultRoot = fileURLToPath(new URL('../../', import.meta.url));
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const buildSourceFiles = ['keyboard-development.mjs', 'keyboard-composition.mjs', 'keyboard-contract.mjs', 'keyboard-bundle.mjs',
-  'keyboard-data.mjs', 'keyboard-project.rb', 'development.mjs', 'release-bundle.mjs'];
+  'keyboard-data.mjs', 'keyboard-project.rb', 'development.mjs', 'release-bundle.mjs', 'checked-in-project.mjs'];
+// The keyboard target is injected into a copy of the checked-in project. The copy keeps the repository layout, as the project refers to these paths.
+const PROJECT_COPY = [PROJECT_FILE, 'iFakerX', 'release', 'experimental/hme', 'extension', 'scripts', 'VERSION', 'tsconfig.json', 'package.json'];
+const COPY_EXCLUDED = new Set(['node_modules', 'xcuserdata', '__pycache__', '.DS_Store']);
+
+async function copyProject(repositoryRoot, destination) {
+  for (const entry of PROJECT_COPY) {
+    await fs.cp(path.join(repositoryRoot, entry), path.join(destination, entry), { recursive: true, errorOnExist: true, force: false,
+      filter: (source) => !COPY_EXCLUDED.has(path.basename(source)) });
+  }
+}
 
 async function buildSourceHashes() {
   return Object.fromEntries(await Promise.all(buildSourceFiles.map(async filename => [`scripts/release/${filename}`,
-    sha256(await fs.readFile(path.join(repositoryRoot, 'scripts/release', filename)))])));
+    sha256(await fs.readFile(path.join(defaultRoot, 'scripts/release', filename)))])));
 }
 
 function probeRuby({ command, args }, script, env) {
@@ -108,38 +117,39 @@ export async function resolveKeyboardDerivedDataDir({ derivedDataDir, preparedPr
   return selected;
 }
 
-export async function buildKeyboardDevelopment({ preparedDir, outputDir, signingPath, deviceId, derivedDataDir, run = runCommand }) {
+export async function buildKeyboardDevelopment({ preparedDir, outputDir, signingPath, deviceId, derivedDataDir, run = runCommand, repositoryRoot = defaultRoot }) {
   if (!/^[A-Fa-f0-9]{8}-[A-Fa-f0-9]{16}$/.test(deviceId || '')) throw new Error('Explicit development device UDID required');
   const input = JSON.parse(await fs.readFile(path.join(preparedDir, 'report.json'), 'utf8'));
   validateArtifactFlavor(input, ['debug-hme']);
   if (input.phase !== 'prepared' || input.upload !== 'not-run' || Object.hasOwn(input, 'keyboard')) throw new Error('Prepared debug-hme report without keyboard required');
   const config = validateKeyboardConfig(validateConfig(input.config));
-  const project = path.join(preparedDir, relativeProject(input));
-  const derivedData = await resolveKeyboardDerivedDataDir({ derivedDataDir, preparedProject: project, outputProject: path.join(outputDir, 'project'), outputDir });
-  await checkFingerprint(project, input.projectFingerprint);
+  const extensionDir = path.resolve(preparedDir, 'extension');
+  const derivedData = await resolveKeyboardDerivedDataDir({ derivedDataDir, preparedProject: extensionDir, outputProject: path.join(outputDir, 'project'), outputDir });
+  await checkProjectFingerprint(repositoryRoot, input.projectFingerprint);
+  await checkFingerprint(extensionDir, input.resources);
   if (!input.hostLocalizations || !same(Object.keys(input.hostLocalizations).sort(), hostLocaleFilesFor('debug-hme').sort())) throw new Error('Prepared keyboard localization set mismatch');
   const signing = await readKeyboardSigning(signingPath, config);
   const keyboardBuildSources = await buildSourceHashes();
   const ruby = resolveKeyboardRuby();
   await fs.mkdir(outputDir);
   const copiedProject = path.join(outputDir, 'project');
-  await fs.cp(project, copiedProject, { recursive: true, errorOnExist: true });
-  const pbxPath = path.join(copiedProject, `${config.appName}.xcodeproj/project.pbxproj`);
-  const pairSigning = { certificateSha1: signing.certificateSha1, profiles: Object.fromEntries([config.bundleId, `${config.bundleId}.Extension`].map(id => [id, signing.profiles[id]])) };
-  await fs.writeFile(pbxPath, patchDevelopmentSigning(await fs.readFile(pbxPath, 'utf8'), config, pairSigning));
+  await copyProject(repositoryRoot, copiedProject);
+  await checkProjectFingerprint(copiedProject, input.projectFingerprint);
   const staged = await stageKeyboard({ project: copiedProject, report: input, repositoryRoot });
   const report = { ...input, ...staged, keyboardBuildSources, projectRelativeDir: 'project', derivedDataDir: derivedData };
   validateKeyboardManifest(report);
   const injectionPath = path.join(outputDir, 'keyboard-injection.json');
   await fs.writeFile(injectionPath, JSON.stringify({ config, signing }, null, 2) + '\n');
-  await execute(run, ruby.command, [...ruby.args, path.join(repositoryRoot, 'scripts/release/keyboard-project.rb'), copiedProject, injectionPath], { logPath: path.join(outputDir, 'keyboard-injection.log') });
+  await execute(run, ruby.command, [...ruby.args, path.join(defaultRoot, 'scripts/release/keyboard-project.rb'), copiedProject, injectionPath], { logPath: path.join(outputDir, 'keyboard-injection.log') });
   const finalProjectFingerprint = await fingerprint(copiedProject);
   await reportTo(outputDir, { ...report, phase: 'keyboard-development-prepared', deviceId, signing, finalProjectFingerprint, upload: 'not-run', installed: false });
-  const common = ['-project', path.join(copiedProject, `${config.appName}.xcodeproj`), '-configuration', 'Debug', 'CODE_SIGNING_ALLOWED=YES', ...hmeCompilationArguments('debug-hme')];
-  const settings = await execute(run, 'xcodebuild', [...common, '-alltargets', '-sdk', 'iphoneos', '-showBuildSettings'], { logPath: path.join(outputDir, 'build-settings.log') });
+  const common = ['-project', path.join(copiedProject, PROJECT_FILE), '-configuration', 'Debug', ...PACKAGE_ARGUMENTS];
+  const values = [...hmeCompilationArguments('debug-hme', 'Debug'), `IFAKERX_EXTENSION_RESOURCES_DIR=${extensionDir}`, ...manualSigningArguments(config, signing)];
+  const targets = [config.appName, `${config.appName} Extension`, KEYBOARD_TARGET].flatMap(target => ['-target', target]);
+  const settings = await execute(run, 'xcodebuild', [...common, ...targets, '-sdk', 'iphoneos', '-showBuildSettings', ...values], { logPath: path.join(outputDir, 'build-settings.log') });
   validateKeyboardBuildSettings(settings.stdout || '', { config, signing });
-  const built = await execute(run, 'xcodebuild', [...common, '-scheme', config.appName, '-destination', `platform=iOS,id=${deviceId}`, '-derivedDataPath', derivedData, 'build'], { logPath: path.join(outputDir, 'build.log') });
-  // The command-line HME condition also reaches the keyboard target, so its compile commands are expected.
+  const built = await execute(run, 'xcodebuild', [...common, '-scheme', config.appName, '-destination', `platform=iOS,id=${deviceId}`, '-derivedDataPath', derivedData, 'build', ...values], { logPath: path.join(outputDir, 'build.log') });
+  // The keyboard target takes the same project setting, so its compile commands are expected.
   validateCompileLog(`${built.stdout || ''}${built.stderr || ''}`, 'debug-hme', { ...compileModulesFor(config.appName), additionalModules: [KEYBOARD_TARGET] });
   await checkFingerprint(copiedProject, finalProjectFingerprint);
   if (!same(await buildSourceHashes(), keyboardBuildSources)) throw new Error('Keyboard build implementation changed during build');

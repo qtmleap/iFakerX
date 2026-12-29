@@ -92,25 +92,34 @@ jobs:
     env:
       # A cold Swift module cache on a shared runner is far slower than a developer Mac.
       IFAKERX_SWIFTC_TIMEOUT_MS: "300000"
+      # Secrets are withheld from the pull requests of forks, which therefore cannot build against the private package.
+      PACKAGE_ACCESS: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
         with:
           persist-credentials: false
 
-      # The default Xcode of macos-15 is 16.4, and Xcode 27+ packages a project.xcproj layout that the release scripts cannot patch yet.
-      - name: Select latest Xcode 26
+      # The default Xcode of macos-15 is 16.4, which predates the Swift tools version of the packages.
+      - name: Select latest Xcode
         run: |
-          XCODE_APP=""
-          for candidate in /Applications/Xcode_26*.app; do
-            case "$candidate" in *[Bb]eta*) continue ;; esac
-            if [ -d "$candidate" ]; then XCODE_APP=$(printf '%s\n%s\n' "$XCODE_APP" "$candidate" | sort -V | tail -n 1); fi
-          done
+          set -euo pipefail
+          # Prints the newest non-beta application among its arguments, without ".app". An unmatched glob is not a directory.
+          newest() {
+            local candidate
+            for candidate in "$@"; do
+              case "$candidate" in *[Bb]eta*) continue ;; esac
+              if [ -d "$candidate" ]; then printf '%s\n' "${candidate%.app}"; fi
+            done | sort -V | tail -n 1
+          }
+          XCODE_APP=$(newest /Applications/Xcode_27*.app)
+          if [ -z "$XCODE_APP" ]; then XCODE_APP=$(newest /Applications/Xcode_*.app); fi
+          if [ -z "$XCODE_APP" ]; then XCODE_APP=$(newest /Applications/Xcode.app); fi
           if [ -z "$XCODE_APP" ]; then
-            echo "::error::The native tests require Xcode 26.x"
+            echo "::error::No non-beta Xcode under /Applications"
             exit 1
           fi
-          export DEVELOPER_DIR="$XCODE_APP/Contents/Developer"
+          export DEVELOPER_DIR="$XCODE_APP.app/Contents/Developer"
           echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
           xcodebuild -version
 
@@ -171,9 +180,70 @@ jobs:
           command -v swiftformat >/dev/null 2>&1 || brew install swiftformat
           swiftformat --lint .
 
+      - name: Skip the app build of a fork
+        if: env.PACKAGE_ACCESS != 'true'
+        run: echo "::warning::The app build was skipped, because a fork cannot fetch the private qtmleap/QuantumLeap package"
+
+      # After the tests, so that they never see the package credential.
+      - name: Mint QuantumLeap token (GitHub App)
+        id: quantumleap-token
+        if: env.PACKAGE_ACCESS == 'true' && env.QTMLEAP_APP_CLIENT_ID != '' && env.QTMLEAP_APP_PRIVATE_KEY != ''
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        env:
+          QTMLEAP_APP_CLIENT_ID: ${{ secrets.QTMLEAP_APP_CLIENT_ID }}
+          QTMLEAP_APP_PRIVATE_KEY: ${{ secrets.QTMLEAP_APP_PRIVATE_KEY }}
+        with:
+          client-id: ${{ env.QTMLEAP_APP_CLIENT_ID }}
+          private-key: ${{ env.QTMLEAP_APP_PRIVATE_KEY }}
+          owner: qtmleap
+          repositories: QuantumLeap
+          permission-contents: read
+
+      # Scoped to this job and to the one repository: nothing is written to a Git configuration file.
+      - name: Configure QuantumLeap package access
+        if: env.PACKAGE_ACCESS == 'true'
+        env:
+          QUANTUMLEAP_TOKEN: ${{ steps.quantumleap-token.outputs.token || secrets.QUANTUMLEAP_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "$QUANTUMLEAP_TOKEN" ]; then
+            echo "::error::No credential for the private qtmleap/QuantumLeap package: set QTMLEAP_APP_CLIENT_ID and QTMLEAP_APP_PRIVATE_KEY, or QUANTUMLEAP_READ_TOKEN"
+            exit 1
+          fi
+          AUTH=$(printf 'x-access-token:%s' "$QUANTUMLEAP_TOKEN" | base64 | tr -d '\n')
+          echo "::add-mask::$AUTH"
+          {
+            echo "GIT_CONFIG_COUNT=2"
+            echo "GIT_CONFIG_KEY_0=http.https://github.com/qtmleap/QuantumLeap.git.extraheader"
+            echo "GIT_CONFIG_VALUE_0=AUTHORIZATION: basic $AUTH"
+            echo "GIT_CONFIG_KEY_1=http.https://github.com/qtmleap/QuantumLeap.extraheader"
+            echo "GIT_CONFIG_VALUE_1=AUTHORIZATION: basic $AUTH"
+            echo "GIT_TERMINAL_PROMPT=0"
+          } >> "$GITHUB_ENV"
+
+      - name: Cache Swift packages
+        if: env.PACKAGE_ACCESS == 'true'
+        uses: actions/cache@v6
+        with:
+          path: ~/Library/Caches/org.swift.swiftpm
+          key: spm-${{ runner.os }}-${{ hashFiles('**/Package.resolved') }}
+          restore-keys: spm-${{ runner.os }}-
+
+      - name: Build iOS App & Extension (Simulator)
+        if: env.PACKAGE_ACCESS == 'true'
+        run: |
+          xcodebuild build -project iFakerX.xcodeproj -scheme iFakerX -destination 'generic/platform=iOS Simulator' \
+            -onlyUsePackageVersionsFromResolvedFile -scmProvider system \
+            IFAKERX_ARTIFACT_FLAVOR=public-hme IFAKERX_FLAVOR_CONDITIONS="DEBUG IFAKERX_HME_PUBLIC" CODE_SIGNING_ALLOWED=NO
+
+      # Fork pull requests can read this repository's caches, and SwiftPM keeps a whole clone of what it fetched.
+      - name: Remove the private package from the SwiftPM cache
+        if: always()
+        run: rm -rf "$HOME"/Library/Caches/org.swift.swiftpm/repositories/QuantumLeap-* "$HOME/Library/Caches/org.swift.swiftpm/manifests"
+
   hme:
     name: HME Test
-    # The native HME tests compile macOS binaries with Xcode 26, as the Test job does.
+    # The native HME tests compile macOS binaries, so they need Xcode as the Test job does.
     runs-on: macos-15
     timeout-minutes: 30
     env:
@@ -184,19 +254,26 @@ jobs:
         with:
           persist-credentials: false
 
-      # The default Xcode of macos-15 is 16.4, and Xcode 27+ packages a project.xcproj layout that the release scripts cannot patch yet.
-      - name: Select latest Xcode 26
+      # The default Xcode of macos-15 is 16.4, which predates the Swift tools version of the packages.
+      - name: Select latest Xcode
         run: |
-          XCODE_APP=""
-          for candidate in /Applications/Xcode_26*.app; do
-            case "$candidate" in *[Bb]eta*) continue ;; esac
-            if [ -d "$candidate" ]; then XCODE_APP=$(printf '%s\n%s\n' "$XCODE_APP" "$candidate" | sort -V | tail -n 1); fi
-          done
+          set -euo pipefail
+          # Prints the newest non-beta application among its arguments, without ".app". An unmatched glob is not a directory.
+          newest() {
+            local candidate
+            for candidate in "$@"; do
+              case "$candidate" in *[Bb]eta*) continue ;; esac
+              if [ -d "$candidate" ]; then printf '%s\n' "${candidate%.app}"; fi
+            done | sort -V | tail -n 1
+          }
+          XCODE_APP=$(newest /Applications/Xcode_27*.app)
+          if [ -z "$XCODE_APP" ]; then XCODE_APP=$(newest /Applications/Xcode_*.app); fi
+          if [ -z "$XCODE_APP" ]; then XCODE_APP=$(newest /Applications/Xcode.app); fi
           if [ -z "$XCODE_APP" ]; then
-            echo "::error::The native tests require Xcode 26.x"
+            echo "::error::No non-beta Xcode under /Applications"
             exit 1
           fi
-          export DEVELOPER_DIR="$XCODE_APP/Contents/Developer"
+          export DEVELOPER_DIR="$XCODE_APP.app/Contents/Developer"
           echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
           xcodebuild -version
 
@@ -242,6 +319,53 @@ jobs:
 
       - name: Typecheck
         run: bun run typecheck
+
+      - name: Check Ruby syntax
+        run: |
+          set -euo pipefail
+          # ruby -c reads only the first file it is given.
+          for file in fastlane/Fastfile fastlane/Appfile fastlane/release_support.rb; do
+            ruby -c "$file"
+          done
+
+      - name: Validate Info.plist files
+        run: |
+          python3 - <<'PY'
+          import plistlib
+
+          for path in ("iFakerX/App/Info.plist", "iFakerX/Extension/Info.plist"):
+              with open(path, "rb") as source:
+                  if not isinstance(plistlib.load(source), dict):
+                      raise SystemExit(f"::error::{path} is not a property list dictionary")
+          PY
+
+      # App Store Connect rejects an app icon with an alpha channel.
+      - name: Check the app icon is opaque
+        run: |
+          python3 - <<'PY'
+          import pathlib, struct
+
+          icons = sorted(pathlib.Path("iFakerX/App/Assets.xcassets/AppIcon.appiconset").glob("*.png"))
+          if not icons:
+              raise SystemExit("::error::No PNG in AppIcon.appiconset")
+          for path in icons:
+              data = path.read_bytes()
+              if data[:8] != b"\x89PNG\r\n\x1a\n" or data[12:16] != b"IHDR":
+                  raise SystemExit(f"::error::{path} is not a PNG")
+              offset, chunks = 8, set()
+              while offset + 8 <= len(data):
+                  length, kind = struct.unpack(">I4s", data[offset:offset + 8])
+                  chunks.add(kind)
+                  offset += length + 12
+              # IHDR color types 4 and 6 carry alpha; tRNS adds transparency to the others.
+              if data[25] in (4, 6) or b"tRNS" in chunks:
+                  raise SystemExit(f"::error::{path} has an alpha channel")
+          PY
+
+      - name: Lint workflows
+        run: |
+          docker run --rm -v "$GITHUB_WORKSPACE:/repo:ro" --workdir /repo \
+            rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 -color
 
       # The name data is checked against its tracked sources. The postal archive is not tracked, and Japan Post replaces it every
       # month, so the bundled addresses can only be compared while the published archive is still the one they were made from.
@@ -297,19 +421,26 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
-      # As in the deployment workflow: the release scripts cannot patch the project layout of Xcode 27 yet.
-      - name: Select latest Xcode 26
+      # The default Xcode of macos-15 is 16.4, which predates the Swift tools version of the packages.
+      - name: Select latest Xcode
         run: |
-          XCODE_APP=""
-          for candidate in /Applications/Xcode_26*.app; do
-            case "$candidate" in *[Bb]eta*) continue ;; esac
-            if [ -d "$candidate" ]; then XCODE_APP=$(printf '%s\n%s\n' "$XCODE_APP" "$candidate" | sort -V | tail -n 1); fi
-          done
+          set -euo pipefail
+          # Prints the newest non-beta application among its arguments, without ".app". An unmatched glob is not a directory.
+          newest() {
+            local candidate
+            for candidate in "$@"; do
+              case "$candidate" in *[Bb]eta*) continue ;; esac
+              if [ -d "$candidate" ]; then printf '%s\n' "${candidate%.app}"; fi
+            done | sort -V | tail -n 1
+          }
+          XCODE_APP=$(newest /Applications/Xcode_27*.app)
+          if [ -z "$XCODE_APP" ]; then XCODE_APP=$(newest /Applications/Xcode_*.app); fi
+          if [ -z "$XCODE_APP" ]; then XCODE_APP=$(newest /Applications/Xcode.app); fi
           if [ -z "$XCODE_APP" ]; then
-            echo "::error::The UI test project requires Xcode 26.x"
+            echo "::error::No non-beta Xcode under /Applications"
             exit 1
           fi
-          export DEVELOPER_DIR="$XCODE_APP/Contents/Developer"
+          export DEVELOPER_DIR="$XCODE_APP.app/Contents/Developer"
           echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
           xcodebuild -version
 
@@ -320,24 +451,52 @@ jobs:
             xcodebuild -downloadPlatform iOS -buildVersion 26.5
           fi
 
-      - name: Prepare the UI test project
+      - name: Mint QuantumLeap token (GitHub App)
+        id: quantumleap-token
+        if: env.QTMLEAP_APP_CLIENT_ID != '' && env.QTMLEAP_APP_PRIVATE_KEY != ''
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        env:
+          QTMLEAP_APP_CLIENT_ID: ${{ secrets.QTMLEAP_APP_CLIENT_ID }}
+          QTMLEAP_APP_PRIVATE_KEY: ${{ secrets.QTMLEAP_APP_PRIVATE_KEY }}
+        with:
+          client-id: ${{ env.QTMLEAP_APP_CLIENT_ID }}
+          private-key: ${{ env.QTMLEAP_APP_PRIVATE_KEY }}
+          owner: qtmleap
+          repositories: QuantumLeap
+          permission-contents: read
+
+      # Scoped to this job and to the one repository: nothing is written to a Git configuration file.
+      - name: Configure QuantumLeap package access
+        env:
+          QUANTUMLEAP_TOKEN: ${{ steps.quantumleap-token.outputs.token || secrets.QUANTUMLEAP_READ_TOKEN }}
         run: |
           set -euo pipefail
-          mkdir -p artifacts
-          command -v fastlane >/dev/null || brew install fastlane
-          node scripts/release/release.mjs prepare --root "$GITHUB_WORKSPACE" --output artifacts/ui-prepared --flavor "$IFAKERX_NATIVE_ARTIFACT_FLAVOR" >/dev/null
-          node --input-type=module -e '
-            import { readFileSync } from "node:fs";
-            import { execFileSync } from "node:child_process";
-            import { resolveKeyboardRuby } from "./scripts/release/keyboard-development.mjs";
-            const { command, args } = resolveKeyboardRuby();
-            const { projectRelativeDir } = JSON.parse(readFileSync("artifacts/ui-prepared/report.json", "utf8"));
-            execFileSync(command, [...args, "scripts/native-host-ui-project.rb", "artifacts/ui-prepared/" + projectRelativeDir, "artifacts/ui-project",
-              "scripts/native-host-ui"], { stdio: "inherit" });
-          '
+          if [ -z "$QUANTUMLEAP_TOKEN" ]; then
+            echo "::error::No credential for the private qtmleap/QuantumLeap package: set QTMLEAP_APP_CLIENT_ID and QTMLEAP_APP_PRIVATE_KEY, or QUANTUMLEAP_READ_TOKEN"
+            exit 1
+          fi
+          AUTH=$(printf 'x-access-token:%s' "$QUANTUMLEAP_TOKEN" | base64 | tr -d '\n')
+          echo "::add-mask::$AUTH"
+          {
+            echo "GIT_CONFIG_COUNT=2"
+            echo "GIT_CONFIG_KEY_0=http.https://github.com/qtmleap/QuantumLeap.git.extraheader"
+            echo "GIT_CONFIG_VALUE_0=AUTHORIZATION: basic $AUTH"
+            echo "GIT_CONFIG_KEY_1=http.https://github.com/qtmleap/QuantumLeap.extraheader"
+            echo "GIT_CONFIG_VALUE_1=AUTHORIZATION: basic $AUTH"
+            echo "GIT_TERMINAL_PROMPT=0"
+          } >> "$GITHUB_ENV"
+
+      - name: Cache Swift packages
+        uses: actions/cache@v6
+        with:
+          path: ~/Library/Caches/org.swift.swiftpm
+          key: spm-${{ runner.os }}-${{ hashFiles('**/Package.resolved') }}
+          restore-keys: spm-${{ runner.os }}-
 
       - name: Native UI tests
-        run: bash scripts/test-native-host-ui.sh artifacts/ui-project/iFakerXBeta.xcodeproj artifacts/ui-results
+        run: |
+          mkdir -p artifacts
+          bash scripts/test-native-host-ui.sh iFakerX.xcodeproj artifacts/ui-results
 
       - name: Upload the UI test results
         if: always()
@@ -348,3 +507,8 @@ jobs:
             artifacts/ui-results
             !artifacts/ui-results/DerivedData
           if-no-files-found: ignore
+
+      # Fork pull requests can read this repository's caches, and SwiftPM keeps a whole clone of what it fetched.
+      - name: Remove the private package from the SwiftPM cache
+        if: always()
+        run: rm -rf "$HOME"/Library/Caches/org.swift.swiftpm/repositories/QuantumLeap-* "$HOME/Library/Caches/org.swift.swiftpm/manifests"
