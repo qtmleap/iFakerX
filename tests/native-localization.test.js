@@ -18,7 +18,15 @@ test('shipped Japanese text calls the list 除外サイト and never ホワイ�
   }
 });
 
-test('native English and Japanese resources provide usable application labels', { skip: process.platform !== 'darwin' }, () => {
+test('the official policy and support links are labelled in both languages', () => {
+  for (const [language, policy, support] of [['en', 'Privacy Policy', 'Support'], ['ja', 'プライバシーポリシー', 'サポート']]) {
+    const text = fs.readFileSync(path.join(host, `${language}.lproj/Localizable.strings`), 'utf8');
+    assert.ok(text.includes(`\n"privacy-policy" = "${policy}";\n`), `${language} privacy-policy`);
+    assert.ok(text.includes(`\n"support-site" = "${support}";\n`), `${language} support-site`);
+  }
+});
+
+test('native English and Japanese resources provide usable application labels',{ skip: process.platform !== 'darwin' }, () => {
   for (const language of ['en', 'ja']) {
     assert.ok(fs.existsSync(path.join(host, `${language}.lproj/Localizable.strings`)), `${language} native resources are missing`);
   }

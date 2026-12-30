@@ -72,3 +72,202 @@ func runAdoption() {
         check(bytes(active(d4)) == nil, "tampered adoption writes nothing")
     }
 }
+
+/// The app may be opened before Safari after an upgrade, so it creates defaults before the extension can hand over the old policy.
+func runHostFirstUpgrade() {
+    func prepared(_ io: NativePolicyFileIO = NativePolicySystemIO()) -> (URL, NativePolicyStore, NativePolicySnapshot) {
+        let dir = makeDirectory()
+        let store = NativePolicyStore(directory: dir, io: io)
+        return try! (dir, store, store.prepareForApp())
+    }
+    func send(_ store: NativePolicyStore, _ operation: String, _ policy: NativePolicy? = nil) -> [String: Any] {
+        var request: [String: Any] = ["protocol": 1, "requestId": UUID().uuidString, "operation": operation]
+        if let policy { request["policy"] = jsonObject(policy) }
+        return NativePolicyBridge(store: store).response(to: request, sourceProfile: profileA)
+    }
+    func refusesLegacy(_ dir: URL, _ store: NativePolicyStore, _ name: String) {
+        let before = bytes(active(dir))
+        check(send(store, "stage-import", legacyPolicy)["error"] as? String == "native-already-active", "late legacy candidate refused: \(name)")
+        check(bytes(active(dir)) == before && bytes(pending(dir)) == nil, "refused candidate changes nothing: \(name)")
+        check(outcome { try store.prepareForApp() } == "ok" && send(store, "get-settings")["snapshot"] != nil, "settings stay in use: \(name)")
+    }
+
+    do {
+        let (dir, store, untouched) = prepared()
+        let activeBytes = bytes(active(dir))
+        let wire = send(store, "get-settings")["snapshot"] as? [String: Any]
+        check(wire?["migrationReceipt"] as? [String: String] == ["kind": "fresh"], "untouched defaults look like any fresh settings to the extension")
+        check(send(store, "get-settings")["canStageLegacy"] as? Bool == true, "untouched defaults invite the legacy policy")
+        check(send(store, "stage-import", .defaults)["error"] as? String == "native-already-active", "an empty legacy policy does not pause the app")
+        let staged = send(store, "stage-import", legacyPolicy)
+        let candidate = try? store.readPending()
+        check(candidate != nil && staged["candidateId"] as? String == candidate?.candidateId, "legacy settings are staged over untouched defaults: \(staged)")
+        check(send(store, "stage-import", legacyPolicy)["candidateId"] as? String == candidate?.candidateId, "staging again is idempotent")
+        check(bytes(active(dir)) == activeBytes, "staging leaves the active settings alone")
+        check(outcome { try store.prepareForApp() } == "migration-pending", "the app offers the migration")
+        let offered = try? store.prepareAppState()
+        check(offered == NativeAppState(pending: candidate, legacyRevision: untouched.revision) && offered?.cleanupNeeded == false,
+              "a candidate beside untouched defaults is importable, never a leftover: \(String(describing: offered))")
+        check(bytes(active(dir)) == activeBytes && bytes(pending(dir)) != nil, "offering the migration changes nothing")
+        check(send(store, "get-settings")["error"] as? String == "migration-pending", "sites excluded before the upgrade are not filled while the offer is open")
+        check((try? store.readSnapshot())?.revision == untouched.revision, "adoption can be pinned to the untouched revision")
+        check(outcome { try store.savePolicy(pol(excluded: ["https://new.example.org"]), expectedRevision: untouched.revision) } == "stale-settings", "an edit cannot drop an offer that was never shown")
+        guard let candidate else { return }
+        func adopt(_ revision: String?) -> NativePolicySnapshot? {
+            try? store.adoptPending(candidateId: candidate.candidateId, hash: candidate.hash, sourceProfile: profileA, expectedRevision: revision)
+        }
+        check(adopt(nil) == nil && adopt(UUID().uuidString) == nil, "adoption stays pinned to the observed revision")
+        let adopted = adopt(untouched.revision)
+        check(adopted.map { originsOf($0.policy) } == ["https://legacy.example.org"], "adoption restores the excluded sites")
+        check((try? store.prepareForApp()) == adopted && (try? store.readRuntimeSnapshot()) == adopted, "restored settings are in use")
+        refusesLegacy(dir, store, "after adoption")
+    }
+
+    do {
+        let (dir, store, untouched) = prepared()
+        let edited = try! store.savePolicy(pol(excluded: ["https://mine.example.org"]), expectedRevision: untouched.revision)
+        refusesLegacy(dir, store, "after an edit")
+        check(send(store, "get-settings")["canStageLegacy"] == nil, "edited settings do not ask for the legacy policy")
+        check((try? store.readSnapshot()) == edited, "user edits stay intact")
+        _ = try! store.savePolicy(.defaults, expectedRevision: edited.revision)
+        refusesLegacy(dir, store, "after editing back to the defaults")
+
+        let candidate = try! NativePolicyStore(directory: makeDirectory()).stageImport(legacyPolicy, sourceProfile: profileA)
+        try! JSONEncoder().encode(candidate).write(to: pending(dir))
+        let current = try! store.prepareForApp()
+        let leftover = try? store.prepareAppState()
+        check(leftover == NativeAppState(snapshot: current, pending: candidate) && leftover?.cleanupNeeded == true, "a candidate beside chosen settings is a leftover")
+        check(outcome { try store.adoptPending(candidateId: candidate.candidateId, hash: candidate.hash, sourceProfile: profileA, expectedRevision: current.revision) } == "native-already-active", "a leftover candidate never replaces chosen settings")
+    }
+
+    do {
+        let (resetDir, resetStore, _) = prepared()
+        _ = try! resetStore.resetPolicy()
+        refusesLegacy(resetDir, resetStore, "after a reset")
+
+        let io = FaultIO()
+        let (dir, store, _) = prepared(io)
+        let candidate = try! store.stageImport(legacyPolicy, sourceProfile: profileA)
+        io.failWrite = { $0 == sentinel(dir) }
+        check(outcome { try store.discardPending(candidateId: candidate.candidateId) } == "native-unavailable" && bytes(pending(dir)) != nil, "a refusal that cannot be recorded keeps the offer")
+        io.failWrite = nil
+        check(outcome { try store.discardPending(candidateId: candidate.candidateId) } == "ok", "the offer can be declined")
+        refusesLegacy(dir, store, "after declining")
+
+        for marker in ["{\"initialized\":1}", "garbage", "{\"initialized\":1,\"automaticRevision\":\"\(UUID().uuidString)\"}"] {
+            let (oldDir, oldStore, _) = prepared()
+            try! Data(marker.utf8).write(to: sentinel(oldDir))
+            refusesLegacy(oldDir, oldStore, "marker does not prove untouched defaults: \(marker)")
+        }
+    }
+    runAppStateClassification()
+    runCorruptPending()
+    print("Host-first upgrade checks done")
+}
+
+func runAppStateClassification() {
+    let io = FaultIO()
+    let dir = makeDirectory()
+    let store = NativePolicyStore(directory: dir, io: io)
+    let created = try? store.prepareAppState()
+    check(created?.snapshot?.policy == .defaults && created == NativeAppState(snapshot: try? store.readSnapshot()), "an empty store is initialized with defaults")
+
+    io.log = []
+    io.lockProbe = lockFile(dir)
+    check((try? store.prepareAppState()) == created, "classifying a ready store is a no-op")
+    check(io.lockViolations == 0 && io.log.filter { $0 == "read:settings.v1.json" }.count == 1, "settings and candidate are read once under one lock: \(io.log)")
+    io.lockProbe = nil
+
+    let edited = try! store.savePolicy(pol(excluded: ["https://mine.example.org"]), expectedRevision: created?.snapshot?.revision)
+    io.failRead = { $0 == pending(dir) }
+    check((try? store.prepareAppState()) == NativeAppState(snapshot: edited, pendingErrorCode: "native-unavailable"), "an unreadable leftover is reported beside the settings")
+    io.failRead = nil
+
+    let absent = makeDirectory()
+    let absentStore = NativePolicyStore(directory: absent)
+    let candidate = try! absentStore.stageImport(legacyPolicy, sourceProfile: profileA)
+    check((try? absentStore.prepareAppState()) == NativeAppState(pending: candidate) && bytes(active(absent)) == nil, "a candidate without settings is importable")
+    let old = writeOldFalse(absent)
+    check((try? absentStore.prepareAppState()) == NativeAppState(pending: candidate, legacyRevision: old.revision), "a candidate beside old unconfirmed settings is importable")
+}
+
+/// A damaged candidate only matters to settings that it could still have replaced.
+func runCorruptPending() {
+    let damaged = Data("garbage".utf8)
+    func keepsWorking(_ name: String, _ dir: URL, _ store: NativePolicyStore) {
+        try! damaged.write(to: pending(dir))
+        check(outcome { try store.prepareForApp() } == "ok", "the app opens beside a damaged candidate: \(name)")
+        let state = try? store.prepareAppState()
+        check(state != nil && state == NativeAppState(snapshot: try? store.readSnapshot()) && state?.cleanupNeeded == false, "a damaged leftover is not shown: \(name)")
+        check((try? store.readRuntimeSettings())?.canStageLegacy == false, "the runtime reads beside a damaged candidate: \(name)")
+        let saved = outcome { try store.savePolicy(pol(excluded: ["https://next.example.org"]), expectedRevision: store.readSnapshot().revision) }
+        check(saved == "ok" && (try? store.readRuntimeSnapshot()).map { originsOf($0.policy) } == ["https://next.example.org"], "edits are stored beside a damaged candidate: \(name) \(saved)")
+        check(outcome { try store.readPending() } == "native-invalid-settings" && bytes(pending(dir)) == damaged, "the damaged candidate is still reported and kept: \(name)")
+    }
+    func failsClosed(_ name: String, _ dir: URL, _ store: NativePolicyStore) {
+        try! damaged.write(to: pending(dir))
+        let before = bytes(active(dir)), revision = try? store.readSnapshot().revision
+        check(outcome { try store.prepareForApp() } == "native-invalid-settings", "the app does not open over a damaged offer: \(name)")
+        check(outcome { try store.prepareAppState() } == "native-invalid-settings", "a damaged offer is not classified: \(name)")
+        check(outcome { try store.readRuntimeSettings() } != "ok", "the runtime stays paused by a damaged offer: \(name)")
+        if revision != nil { check(outcome { try store.savePolicy(pol(), expectedRevision: revision) } != "ok", "an edit cannot close a damaged offer: \(name)") }
+        check(bytes(active(dir)) == before && bytes(pending(dir)) == damaged, "a damaged offer changes nothing: \(name)")
+    }
+    func scenario(_ run: (String, URL, NativePolicyStore) -> Void, _ name: String, io: NativePolicyFileIO = NativePolicySystemIO(),
+                  _ arrange: (URL, NativePolicyStore) throws -> Void)
+    {
+        let dir = makeDirectory()
+        let store = NativePolicyStore(directory: dir, io: io)
+        try! arrange(dir, store)
+        run(name, dir, store)
+    }
+
+    scenario(keepsWorking, "edited") { _, store in
+        _ = try store.savePolicy(pol(excluded: ["https://mine.example.org"]), expectedRevision: store.prepareForApp().revision)
+    }
+    scenario(keepsWorking, "edited back to the defaults") { _, store in
+        _ = try store.savePolicy(.defaults, expectedRevision: store.prepareForApp().revision)
+    }
+    scenario(keepsWorking, "reset") { _, store in _ = try store.prepareForApp(); _ = try store.resetPolicy() }
+    scenario(keepsWorking, "adopted") { _, store in
+        let revision = try store.prepareForApp().revision
+        let candidate = try store.stageImport(legacyPolicy, sourceProfile: profileA)
+        _ = try store.adoptPending(candidateId: candidate.candidateId, hash: candidate.hash, sourceProfile: profileA, expectedRevision: revision)
+    }
+    scenario(keepsWorking, "declined") { _, store in
+        _ = try store.prepareForApp()
+        try store.discardPending(candidateId: store.stageImport(legacyPolicy, sourceProfile: profileA).candidateId)
+    }
+    scenario(keepsWorking, "defaults from an older version") { dir, store in
+        _ = try store.prepareForApp()
+        try Data("{\"initialized\":1}".utf8).write(to: sentinel(dir))
+    }
+    scenario(keepsWorking, "unconfirmed settings with a receipt") { dir, _ in
+        let old = NativePolicySnapshot(revision: UUID().uuidString, policy: pol(scope: false), migrationReceipt: .fresh)
+        try JSONEncoder().encode(old).write(to: active(dir))
+    }
+
+    scenario(failsClosed, "untouched defaults") { _, store in _ = try store.prepareForApp() }
+    scenario(failsClosed, "old unconfirmed settings") { dir, _ in writeOldFalse(dir) }
+    scenario(failsClosed, "no settings yet") { _, _ in }
+
+    let io = FaultIO()
+    scenario({ _, dir, store in
+        io.failRead = { $0 == sentinel(dir) }
+        check((try? store.readRuntimeSettings())?.canStageLegacy == false, "an unreadable marker alone does not stop the runtime")
+        try! damaged.write(to: pending(dir))
+        check(outcome { try store.readRuntimeSettings() } != "ok", "an unreadable marker beside a damaged candidate fails closed")
+    }, "unreadable marker", io: io) { _, store in _ = try store.prepareForApp() }
+
+    func marker(_ json: String) -> NativeInitialization? { try? JSONDecoder().decode(NativeInitialization.self, from: Data(json.utf8)) }
+    let id = UUID().uuidString
+    let old = marker("{\"initialized\":1}")
+    check(old != nil && old?.automaticRevision == nil, "markers from older versions still decode")
+    check(marker("{\"initialized\":1,\"automaticRevision\":\"\(id)\"}")?.automaticRevision == id, "a current marker decodes")
+    for json in ["{}", "{\"initialized\":2}", "{\"initialized\":true}", "{\"automaticRevision\":\"\(id)\"}", "{\"initialized\":1,\"automaticRevision\":\"x\"}",
+                 "{\"initialized\":1,\"automaticRevision\":null}", "{\"initialized\":1,\"extra\":1}"]
+    {
+        check(marker(json) == nil, "malformed marker rejected: \(json)")
+    }
+    print("Corrupt pending checks done")
+}

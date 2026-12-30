@@ -30,6 +30,8 @@
 "reload-needed" = "Reload the Safari page to use your changes.";
 "about-tagline" = "Don’t share personal information unnecessarily.";
 "privacy" = "Privacy";
+"privacy-policy" = "Privacy Policy";
+"support-site" = "Support";
 "privacy-no-storage" = "No data sent to the developer.";
 "privacy-generated" = "Generated names, addresses and passwords are not stored or sent to the developer. The website can read filled values.";
 "privacy-settings" = "Settings and your selected anonymous email address are stored on your device. Use your password manager to save passwords.";

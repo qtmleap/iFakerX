@@ -7,7 +7,7 @@ import { JSDOM } from 'jsdom';
 import * as analyzer from '../extension/src/analyzer.ts';
 import * as builder from '../extension/build.ts';
 import { buildHmeScripts } from '../experimental/hme/build.ts';
-import { NAME_POOLS } from '../extension/src/generator.ts';
+import { NAME_DATA, NAME_POOLS } from '../extension/src/generator.ts';
 import { nameReply } from './helpers/name-reply.js';
 
 test('pure inline inspection returns target references without consuming popup scan', () => {
@@ -124,13 +124,14 @@ for (const acceptance of [false, true, 'invalidated']) test(`bundled native conf
   } finally { dom.window.close(); }
 });
 
-test('page scripts stay small and carry no name pools', () => {
+test('the scripts stay small and carry no name pools', () => {
   const production = { kind: 'permission-scoped-https' };
   const tuple = /\["[^"]+",\s*"[ァ-ヶヷ-ヺー]+",\s*"[a-z]+"\]/;
-  assert.match(builder.buildBackgroundScript(), tuple, 'the pattern recognizes a pool entry');
+  assert.match(JSON.stringify(NAME_DATA), tuple, 'the pattern recognizes a pool entry');
   // The HME script adds the parts of the anonymous address, so its budget is larger.
   for (const [script, limit] of [[builder.buildInlineScript(), 125_000], [fs.readFileSync(new URL('../extension/inline.js', import.meta.url), 'utf8'), 125_000],
-    [builder.buildInlineScript({ profile: production }), 125_000], [buildHmeScripts({ profile: production }).inline, 140_000]]) {
+    [builder.buildInlineScript({ profile: production }), 125_000], [buildHmeScripts({ profile: production }).inline, 140_000],
+    [builder.buildBackgroundScript(), 40_000], [builder.buildBackgroundScript({ profile: production }), 40_000], [buildHmeScripts({ profile: production }).background, 60_000]]) {
     assert.ok(Buffer.byteLength(script) < limit, `${Buffer.byteLength(script)} bytes`);
     assert.doesNotMatch(script, tuple);
     assert.doesNotMatch(script, /NAME_DATA|NAME_POOLS|pickName/);
@@ -160,7 +161,13 @@ test('the built page and background scripts fill one linked name, kana and usern
     tabs: { get: async id => ({ id, url: origin + '/signup', active: true }), onUpdated: channel(), onRemoved: channel() },
     scripting: { getRegisteredContentScripts: async () => [], unregisterContentScripts: async () => {} } };
   const { crypto, URL, setTimeout, clearTimeout } = globalThis;
-  vm.runInNewContext(builder.buildBackgroundScript(), { browser, crypto, URL, setTimeout, clearTimeout });
+  const fetched = [];
+  const fetch = async url => {
+    fetched.push(url);
+    return { ok: true, json: async () => JSON.parse(fs.readFileSync(new URL('../extension/data/names.json', import.meta.url), 'utf8')) };
+  };
+  vm.runInNewContext(builder.buildBackgroundScript(), { browser, crypto, fetch, URL, setTimeout, clearTimeout });
+  assert.deepEqual(fetched, [], 'the background starts without reading the names');
   const requests = [];
   const replies = [];
   dom.window.browser = { runtime: { id: 'unit', getURL: runtime.getURL, onMessage: channel(), connect({ name }) {
@@ -180,6 +187,7 @@ test('the built page and background scripts fill one linked name, kana and usern
   const given = NAME_POOLS.female.find(([name, kana, romaji]) => name === values.given && kana === values.givenKana && values.username.startsWith(`${romaji}-`));
   assert.ok(surname && given, JSON.stringify(values));
   assert.match(values.username, /^[a-z]+-[a-z0-9]{6}$/);
+  assert.equal(fetched.filter(url => url === 'safari-web-extension://unit/data/names.json').length, 1);
   const asked = requests.filter(message => message.type === 'name');
   assert.deepEqual(asked, [{ protocol: 4, type: 'name', requestId: asked[0].requestId, nameStyle: 'female' }]);
   assert.deepEqual(Object.keys(replies.find(reply => reply.name).name).sort(), ['family', 'familyKana', 'given', 'givenKana', 'romaji']);

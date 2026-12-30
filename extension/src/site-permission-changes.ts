@@ -1,9 +1,11 @@
 import { defaultSettings, normalizeOrigin, validateSettings } from './site-settings.ts';
-import type { MessageSenderLike, RuntimeLike, Untrusted } from './browser-types.ts';
+import type { BrowserLike, MessageSenderLike, RuntimeLike, Untrusted } from './browser-types.ts';
 import type { AddressRecord, LocationProfile, NativeFailure, PersonProfile, SettingsCommandBody, SettingsCommandType, SiteBehavior, SiteSettings,
   StopOutcome, StopSummary, StoredSettings } from './types.ts';
 
 type Profile = LocationProfile | null;
+
+const OLD_SCRIPT_PREFIX = 'ifakerx-v2-';
 
 export const COMMAND_KEYS: Readonly<Record<SettingsCommandType, readonly string[]>> = {
   reset: [], 'exclude-add': ['origin'], 'exclude-remove': ['origin'],
@@ -88,6 +90,19 @@ export function isSenderPage(runtime: RuntimeLike | undefined, sender: MessageSe
       return actual.protocol === expected.protocol && actual.host === expected.host && actual.pathname === expected.pathname &&
         !actual.username && !actual.password;
     });
+  } catch { return false; }
+}
+
+/** Removes the content scripts that version 2 registered, and tells whether none is left. */
+export async function retireOldRegistrations(browserApi: BrowserLike): Promise<boolean> {
+  try {
+    const scripting = browserApi?.scripting;
+    if (!scripting?.getRegisteredContentScripts || !scripting?.unregisterContentScripts) return false;
+    const owned = (script: { id: string }) => typeof script?.id === 'string' && script.id.startsWith(OLD_SCRIPT_PREFIX);
+    const stale = (await scripting.getRegisteredContentScripts()).filter(owned).map(script => script.id);
+    if (!stale.length) return true;
+    await scripting.unregisterContentScripts({ ids: stale });
+    return !(await scripting.getRegisteredContentScripts()).some(owned);
   } catch { return false; }
 }
 

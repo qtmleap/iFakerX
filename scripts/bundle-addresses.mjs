@@ -39,8 +39,9 @@ export function buildAddressBundle({ sourcePath, metadataPath, outDir }) {
   const source = JSON.parse(fs.readFileSync(sourcePath, 'utf8'));
   const metadata = JSON.parse(fs.readFileSync(metadataPath, 'utf8'));
   const shards = buildShards(source);
-  fs.rmSync(outDir, { recursive: true, force: true });
   fs.mkdirSync(outDir, { recursive: true });
+  // The names are kept in the same directory.
+  for (const name of fs.readdirSync(outDir)) if (/^(?:index|addresses-\d{2})\.json$/.test(name)) fs.rmSync(path.join(outDir, name));
   for (const shard of shards) {
     const body = JSON.stringify({ prefecture: shard.prefecture, rows: shard.rows });
     const bytes = Buffer.from(`${body}\n`);

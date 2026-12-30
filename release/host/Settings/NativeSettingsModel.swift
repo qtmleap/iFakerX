@@ -26,6 +26,8 @@ final class NativeSettingsModel: ObservableObject {
     private var settled = State()
     private var lastTicket = 0
     private var lastJobSucceeded = true
+    /// The failure of an edit that no reload issued after it was shown has answered yet.
+    private var unansweredFailure: String?
     /// A rejected entry in an editor. The loaded settings stay valid and editable.
     @Published private(set) var inputErrorCode: String?
     @Published private(set) var reloadNeeded = false
@@ -54,15 +56,24 @@ final class NativeSettingsModel: ObservableObject {
 
     func dismissReloadNotice() { reloadNeeded = false }
 
+    #if DEBUG
+    /// The first read of the process fails, so UI tests can see a store error and recover from it.
+    nonisolated static let failsFirstLoad = ProcessInfo.processInfo.arguments.contains("-IFakerXDebugInitialStoreError")
+    #endif
+
     /// Outcomes arrive in the order the jobs were issued. One that a newer job has overtaken is only recorded, so it
     /// cannot replace a later edit on screen.
-    private func submit(showing preview: ((inout State) -> Void)? = nil, changesPages: Bool = false, _ job: @escaping () -> Change) -> Bool {
+    private func submit(showing preview: ((inout State) -> Void)? = nil, changesPages: Bool = false, isReload: Bool = false,
+                        _ job: @escaping () -> Change) -> Bool
+    {
         lastTicket += 1
         let ticket = lastTicket
         preview?(&shown)
         return worker.run(job) { [weak self] change in
             guard let self else { return false }
             lastJobSucceeded = change(&settled)
+            if !isReload { unansweredFailure = lastJobSucceeded ? nil : settled.errorCode }
+            else if settled.errorCode == nil { settled.errorCode = unansweredFailure }
             if lastJobSucceeded, changesPages { reloadNeeded = true }
             if ticket == lastTicket, shown != settled { shown = settled }
             return lastJobSucceeded
@@ -81,11 +92,19 @@ final class NativeSettingsModel: ObservableObject {
         }
     }
 
-    /// The previous settings stay on screen until the new ones are read.
+    /// The previous settings stay on screen until the new ones are read. Only a failure that is already on screen is
+    /// answered: an edit that fails while a reload is queued stays reported until the next reload or stored edit.
     func reload() {
         inputErrorCode = nil
+        if shown.errorCode != nil { unansweredFailure = nil }
+        #if DEBUG
+        if Self.failsFirstLoad, lastTicket == 0 {
+            _ = submit(isReload: true) { { $0 = State(errorCode: "native-unavailable", isLoaded: true); return false } }
+            return
+        }
+        #endif
         let store = store
-        _ = submit {
+        _ = submit(isReload: true) {
             let loaded = Self.load(store)
             return { $0 = loaded; return loaded.errorCode == nil }
         }
@@ -93,19 +112,15 @@ final class NativeSettingsModel: ObservableObject {
 
     private nonisolated static func load(_ store: NativePolicyStore) -> State {
         var state = State(isLoaded: true)
-        do { state.snapshot = try store.prepareForApp() }
-        catch let error as NativePolicyError {
-            switch error.code {
-                case "native-settings-absent": state.isMissing = true
-                case "migration-pending": state.legacyRevision = try? store.readSnapshot().revision
-                default: state.errorCode = error.code
-            }
-        } catch { state.errorCode = code(error) }
-        guard state.errorCode == nil else { return state }
         do {
-            state.pending = try store.readPending()
-            state.cleanupNeeded = state.snapshot != nil && state.pending != nil
-        } catch let error as NativePolicyError where error.code == "native-invalid-settings" && state.snapshot != nil {
+            let loaded = try store.prepareAppState()
+            state.snapshot = loaded.snapshot
+            state.pending = loaded.pending
+            state.cleanupNeeded = loaded.cleanupNeeded
+            state.legacyRevision = loaded.legacyRevision
+            state.errorCode = loaded.pendingErrorCode
+        } catch let error as NativePolicyError where error.code == "native-settings-absent" {
+            state.isMissing = true
         } catch { state.errorCode = code(error) }
         return state
     }
@@ -144,6 +159,7 @@ final class NativeSettingsModel: ObservableObject {
 
     /// Stops editing without asking the store.
     private func refuse(_ code: String) -> Bool {
+        unansweredFailure = code
         settled.errorCode = code
         shown.errorCode = code
         return false

@@ -76,6 +76,22 @@ test('an approved fill that is refused before writing says so, one the user inte
   assert.deepEqual([typed.run.counts.fill, typed.notices.shown], [0, []]);
 });
 
+test('data that cannot be prepared is reported only while the attempt is current', async () => {
+  const unprepared = noticeMessageFor('unprepared', 'ja');
+  const failed = await fill({ generate: () => Promise.reject(new Error('Private detail')) });
+  assert.deepEqual([failed.run.counts.confirm, failed.run.counts.fill, failed.notices.shown], [0, 0, [unprepared]]);
+  for (const interrupt of ['input', 'settings', 'hidden', 'route']) {
+    const { run, notices } = await fill({ generate: async current => {
+      if (interrupt === 'input') current.document.querySelector('#given').dispatchEvent(current.event('input'));
+      if (interrupt === 'settings') current.notifySettings();
+      if (interrupt === 'hidden') await current.visibility('hidden');
+      if (interrupt === 'route') current.dom.window.history.pushState({}, '', '/other');
+      throw new Error('late');
+    } });
+    assert.deepEqual([run.counts.fill, notices.shown], [0, []], interrupt);
+  }
+});
+
 test('a notice is closed to the page, blocks nothing, exposes no value and changes no form', async () => {
   const run = fixture({ markup: POSTAL, address: () => Promise.reject(new Error('unavailable')) }), notices = recordNotices(run.dom.window);
   await run.controller.start(); await run.touch();
@@ -107,6 +123,23 @@ test('notices leave by themselves or with the page, and stack while both are cur
   showNotice(document, 'third', 'en');
   window.dispatchEvent(new window.Event('pagehide'));
   assert.deepEqual([notices.shown, document.documentElement.childElementCount, clock.pending], [[], children, 0]);
+});
+
+test('a text that is still shown stays longer instead of being stacked again', async () => {
+  const run = fixture(), clock = loadClock(run), notices = recordNotices(run.dom.window), { document } = run;
+  showNotice(document, 'same', 'en');
+  showNotice(document, 'other', 'en');
+  await clock.advance(5000);
+  showNotice(document, 'same', 'en');
+  assert.deepEqual([notices.shown, clock.pending], [['same', 'other'], 2]);
+  await clock.advance(3000);
+  assert.deepEqual(notices.shown, ['same']);
+  await clock.advance(4999);
+  assert.deepEqual(notices.shown, ['same']);
+  await clock.advance(1);
+  assert.deepEqual([notices.shown, clock.pending], [[], 0]);
+  showNotice(document, 'same', 'en');
+  assert.deepEqual(notices.shown, ['same'], 'a text that has left is shown anew');
 });
 
 test('a hidden, detached or hostile document gets no notice and raises nothing', async () => {

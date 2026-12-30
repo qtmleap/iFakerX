@@ -1,7 +1,6 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
 
 const SHARD_PATH = /^data\/addresses-[0-9]{2}\.json$/;
 const SHARD_COUNT = 47;
@@ -14,13 +13,12 @@ function readRegular(file) {
   return fs.readFileSync(file);
 }
 
-async function loadNames(repositoryRoot) {
-  const file = path.join(repositoryRoot, 'extension/name-data.js');
-  const source = readRegular(file);
-  const { NAME_DATA } = await import(`${pathToFileURL(file).href}?sha=${sha256(source)}`);
+function loadNames(repositoryRoot) {
+  const source = readRegular(path.join(repositoryRoot, 'extension/data/names.json'));
+  const pools = JSON.parse(source.toString('utf8'));
   const names = {};
   for (const group of NAME_GROUPS) {
-    const entries = NAME_DATA?.[group];
+    const entries = pools?.[group];
     if (!Array.isArray(entries) || entries.length === 0) throw new Error(`Name group ${group} is missing or empty`);
     if (!entries.every(entry => Array.isArray(entry) && typeof entry[0] === 'string' && entry[0])) {
       throw new Error(`Name group ${group} has malformed entries`);
@@ -51,7 +49,7 @@ export async function prepareKeyboardData({ repositoryRoot, outputDir }) {
   if (!Array.isArray(index.files) || index.files.length !== SHARD_COUNT) {
     throw new Error(`Canonical index must list ${SHARD_COUNT} shards`);
   }
-  const { names, sourceSha256 } = await loadNames(root);
+  const { names, sourceSha256 } = loadNames(root);
   const files = new Map();
   let total = 0;
   for (const item of index.files) {

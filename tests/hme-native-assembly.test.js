@@ -54,6 +54,6 @@ test('the reader of compilation conditions follows branches and refuses unknown 
   const source = 'a\n#if IFAKERX_HME_PUBLIC\nb\n#if os(iOS)\nc\n#else\nd\n#endif\n#else\ne\n#endif\nf';
   assert.equal(activeSource(source, []), 'a\ne\nf');
   assert.equal(activeSource(source, ['IFAKERX_HME_PUBLIC']), 'a\nb\n#if os(iOS)\nc\n#else\nd\n#endif\nf');
-  for (const guard of ['IFAKERX_HME_PUBLlC', '!IFAKERX_HME_PUBLIC', 'IFAKERX_HME_EXPERIMENT', 'DEBUG']) assert.throws(() => activeSource(`#if ${guard}\n#endif`, []), /Unknown flavor condition/, guard);
+  for (const guard of ['IFAKERX_HME_PUBLlC', '!IFAKERX_HME_PUBLIC', 'IFAKERX_HME_EXPERIMENT', '!DEBUG']) assert.throws(() => activeSource(`#if ${guard}\n#endif`, []), /Unknown flavor condition/, guard);
   assert.throws(() => activeSource('#if IFAKERX_HME_PUBLIC\na', []), /Unterminated/);
 });

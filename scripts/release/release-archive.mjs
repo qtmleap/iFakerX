@@ -6,19 +6,32 @@ import { reportTo, newOutput, runCommand, execute, readReport, checkFingerprint,
 import { validateNativeBundle } from './release-bundle.mjs';
 import { readSigning } from './release-export.mjs';
 
-/** Xcode may rewrite Package.resolved while it builds. An unchanged set of pins is accepted, and the checked-in bytes always come back. */
+/**
+ * Xcode may rewrite Package.resolved while it builds. Only its recognized alias rewrite is replaced by the checked-in bytes.
+ * Anything else was not written by an accepted build, so it stays on disk and the archive fails.
+ */
 async function preservingPackageResolved(root, build) {
   const filename = path.join(root, PACKAGE_RESOLVED);
   const original = await fs.readFile(filename);
+  const restore = async () => {
+    try {
+      const current = await fs.readFile(filename);
+      if (current.equals(original)) return;
+      validateRewrittenPackageResolved(original.toString('utf8'), current.toString('utf8'));
+    } catch (error) {
+      throw new Error(`Package.resolved conflict, left as it is (not restored): ${error.message}`, { cause: error });
+    }
+    await fs.writeFile(filename, original);
+  };
+  let result;
   try {
-    const result = await build();
-    const current = await fs.readFile(filename);
-    if (!current.equals(original)) validateRewrittenPackageResolved(original.toString('utf8'), current.toString('utf8'));
-    return result;
-  } finally {
-    const current = await fs.readFile(filename).catch(() => null);
-    if (!current?.equals(original)) await fs.writeFile(filename, original);
+    result = await build();
+  } catch (failure) {
+    await restore().catch((conflict) => { throw new Error(`${conflict.message}\nThe build also failed: ${failure.message}`, { cause: failure }); });
+    throw failure;
   }
+  await restore();
+  return result;
 }
 
 export async function archiveRelease({ preparedDir, outputDir, signingPath, run = runCommand, artifactFlavor = 'standard', repositoryRoot } = {}) {

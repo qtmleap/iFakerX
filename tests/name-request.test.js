@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { generatePageCandidate } from '../extension/src/candidate.ts';
 import { settle, basePolicy, connectedPage, install, trustedPageTouch } from './helpers/page-controller.js';
 import { nameReply } from './helpers/name-reply.js';
+import { recordNotices } from './helpers/notices.js';
 import { fixture as authorityFixture, confirmed, origin } from './helpers/site-permissions.js';
 
 const NAME = { family: '山田', given: '花子', familyKana: 'ヤマダ', givenKana: 'ハナコ', romaji: 'hanako' };
@@ -16,8 +17,10 @@ const show = async (page, state) => {
   await settle();
 };
 
-async function mounted(context, { hold = false, ...options } = {}) {
+async function mounted(context, { hold = false, language, ...options } = {}) {
   const page = connectedPage(context, options);
+  page.notices = recordNotices(page.dom.window);
+  if (language) page.browserApi.i18n = { getUILanguage: () => language };
   if (hold) page.port.holdRequest = message => message.type === 'name';
   const { result } = await Promise.race([install(page, { generateCandidate: generatePageCandidate }), settle().then(() => ({}))]);
   context.after(() => result?.destroy());
@@ -105,6 +108,32 @@ test('a refused name asks nothing, fills nothing and is reported to the popup', 
   refuse(manual);
   assert.deepEqual(await generation, { ok: false, reason: 'operation-unavailable' });
 });
+
+for (const [language, notice] of [['en-US', "iFakerX: Couldn't prepare dummy data. Try again."], ['ja-JP', 'iFakerX：ダミーデータを準備できませんでした。もう一度お試しください。']]) {
+  for (const trigger of ['load', 'focus']) test(`a refused name is reported in ${language} and the next gesture fills after ${trigger}`, async context => {
+    const page = await mounted(context, { hold: true, language, policy: basePolicy({ trigger }) });
+    const refuse = async () => {
+      page.emit({ protocol: 4, type: 'response', requestId: page.port.held.shift().requestId, ok: false, reason: 'request-denied' });
+      await settle();
+    };
+    if (trigger === 'focus') await trustedPageTouch(page, '#family');
+    assert.deepEqual(page.notices.shown, []);
+    await refuse();
+    assert.deepEqual(page.notices.shown, [notice]);
+    assert.deepEqual([page.writes, page.log.includes('confirm'), page.log.includes('disconnect'), names(page).length], [[], false, false, 1]);
+    await trustedPageTouch(page, '#family');
+    await refuse();
+    assert.deepEqual([page.notices.shown, page.writes, names(page).length], [[notice], [], 2], 'a repeated failure keeps the one notice');
+    page.port.holdRequest = undefined;
+    await trustedPageTouch(page, '#username');
+    assert.equal(names(page).length, 3);
+    assert.equal(page.log.filter(entry => entry === 'confirm').length, 1);
+    assert.notEqual(value(page, 'family'), '');
+    assert.notEqual(value(page, 'username'), '');
+    await trustedPageTouch(page, '#family');
+    assert.equal(names(page).length, 3, 'a completed fill is final');
+  });
+}
 
 test('the popup name style is requested and its candidate is filled', async context => {
   const page = await mounted(context, { policy: basePolicy() });

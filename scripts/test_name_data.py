@@ -83,7 +83,7 @@ class NameDataTests(unittest.TestCase):
     def test_actual_data_counts_hashes_and_check_mode(self):
         root = SCRIPT.parent.parent
         with tempfile.TemporaryDirectory() as directory:
-            output = Path(directory) / "name-data.js"
+            output = Path(directory) / "names.json"
             metadata = Path(directory) / "metadata.json"
             report = name_data.prepare(root / "data/names/source", output, metadata)
             self.assertEqual(report["counts"]["family"], 5000)
@@ -91,6 +91,11 @@ class NameDataTests(unittest.TestCase):
             self.assertEqual(report["counts"]["female"], 5000)
             self.assertEqual(report["counts"]["neutral"], 1000)
             self.assertEqual(report, json.loads(metadata.read_text()))
+            pools = json.loads(output.read_text(encoding="utf-8"))
+            self.assertEqual(list(pools), ["family", "male", "female", "neutral"])
+            self.assertEqual({style: len(rows) for style, rows in pools.items()}, report["counts"])
+            canonical = json.dumps(pools, ensure_ascii=False, separators=(",", ":")) + "\n"
+            self.assertEqual(output.read_bytes(), canonical.encode())
             self.assertEqual(name_data.prepare(root / "data/names/source", output, metadata, check=True), report)
             output.write_text("changed")
             with self.assertRaises(ValueError):

@@ -113,16 +113,20 @@ final class NativePolicyStore {
     }
 
     func readRuntimeSnapshot() throws -> NativePolicySnapshot {
+        try readRuntimeSettings().snapshot
+    }
+
+    /// `canStageLegacy` marks untouched defaults, the only settings in use that the extension may offer its old policy over.
+    /// It is read under the same lock as the snapshot. A marker that cannot be read withholds the offer and nothing else.
+    func readRuntimeSettings() throws -> (snapshot: NativePolicySnapshot, canStageLegacy: Bool) {
         try locked(exclusive: false) {
             let state = try loadActive()
             switch state {
                 case .absent: throw NativePolicyError("native-settings-absent")
                 case .invalid: throw NativePolicyError("native-invalid-settings")
                 case let .valid(snapshot):
-                    if !snapshot.policy.scopeConfirmed, try unadoptedPending(state) != nil {
-                        throw NativePolicyError("migration-pending")
-                    }
-                    return snapshot
+                    if try awaitsMigration(snapshot) { throw NativePolicyError("migration-pending") }
+                    return (snapshot, (try? isUntouched(snapshot)) ?? false)
             }
         }
     }
@@ -143,7 +147,11 @@ final class NativePolicyStore {
         let validated = try Self.storedPolicy(policy)
         return try locked(exclusive: true) {
             let current = try checkRevision(loadActive(), expected: expectedRevision)
-            if let current, !current.policy.scopeConfirmed { throw NativePolicyError("stale-settings") }
+            if let current {
+                guard current.policy.scopeConfirmed else { throw NativePolicyError("stale-settings") }
+                // A candidate staged while the defaults were on screen has to be offered before an edit can close it.
+                if try awaitsMigration(current) { throw NativePolicyError("stale-settings") }
+            }
             let snapshot = NativePolicySnapshot(revision: revision, policy: validated,
                                                 migrationReceipt: current?.migrationReceipt ?? NativeMigrationReceipt.fresh)
             try markInitialized()
@@ -158,36 +166,77 @@ final class NativePolicyStore {
         try readDocument(Self.initializedName) != nil
     }
 
-    private func markInitialized() throws {
+    private func markInitialized(automaticRevision: String? = nil) throws {
         guard try !isInitialized() else { return }
-        try writeDocument(["initialized": 1], name: Self.initializedName)
+        try writeDocument(NativeInitialization(automaticRevision: automaticRevision), name: Self.initializedName)
+    }
+
+    /// Defaults that `prepareForApp` created and nobody has edited, reset or decided a migration for since.
+    /// A marker that cannot be understood proves nothing, so its settings count as chosen.
+    private func isUntouched(_ snapshot: NativePolicySnapshot) throws -> Bool {
+        guard snapshot.policy == .defaults, snapshot.migrationReceipt == .fresh, let data = try readDocument(Self.initializedName),
+              let marker = try? decodeDocument(NativeInitialization.self, data) else { return false }
+        return marker.automaticRevision == snapshot.revision
+    }
+
+    /// Whether a legacy candidate may still replace `snapshot`.
+    private func acceptsMigration(_ snapshot: NativePolicySnapshot) throws -> Bool {
+        if !snapshot.policy.scopeConfirmed && snapshot.migrationReceipt == nil { return true }
+        return try isUntouched(snapshot)
+    }
+
+    /// Whether `snapshot` is paused until its legacy candidate is decided. Settings that no candidate may replace never read
+    /// it, so a damaged leftover cannot stop them. An unreadable marker only counts beside a candidate.
+    private func awaitsMigration(_ snapshot: NativePolicySnapshot) throws -> Bool {
+        let eligible = Result { try acceptsMigration(snapshot) }
+        if case .success(false) = eligible { return false }
+        guard try unadoptedPending(.valid(snapshot)) != nil else { return false }
+        return try eligible.get()
     }
 
     func prepareForApp() throws -> NativePolicySnapshot {
+        try locked(exclusive: true) { try prepareLocked() }
+    }
+
+    /// Prepares the settings and classifies the candidate beside them under one lock. With two, a candidate staged in
+    /// between would look like a leftover of the settings it may still replace.
+    func prepareAppState() throws -> NativeAppState {
         try locked(exclusive: true) {
-            let state = try loadActive()
-            switch state {
-                case .invalid:
-                    throw NativePolicyError("native-invalid-settings")
-                case let .valid(snapshot):
-                    if snapshot.policy.scopeConfirmed {
-                        try markInitialized()
-                        return snapshot
-                    }
-                    if try unadoptedPending(state) != nil { throw NativePolicyError("migration-pending") }
-                    let upgraded = try NativePolicySnapshot(revision: UUID().uuidString, policy: snapshot.policy.importSanitized(),
-                                                            migrationReceipt: snapshot.migrationReceipt ?? NativeMigrationReceipt.fresh)
-                    try markInitialized()
-                    try writeDocument(upgraded, name: "settings.v1.json")
-                    return upgraded
-                case .absent:
-                    if try unadoptedPending(state) != nil { throw NativePolicyError("migration-pending") }
-                    if try isInitialized() { throw NativePolicyError("native-settings-absent") }
-                    try markInitialized()
-                    let fresh = NativePolicySnapshot(revision: UUID().uuidString, policy: .defaults, migrationReceipt: .fresh)
-                    try writeDocument(fresh, name: "settings.v1.json")
-                    return fresh
+            let snapshot: NativePolicySnapshot
+            do { snapshot = try prepareLocked() } catch let error as NativePolicyError where error.code == "migration-pending" {
+                let state = try loadActive()
+                var revision: String?
+                if case let .valid(replaceable) = state { revision = replaceable.revision }
+                return try NativeAppState(pending: unadoptedPending(state), legacyRevision: revision)
             }
+            do { return try NativeAppState(snapshot: snapshot, pending: unadoptedPending(.valid(snapshot))) } catch let error as NativePolicyError {
+                // Nothing can be done about a damaged leftover, so it is not reported.
+                return NativeAppState(snapshot: snapshot, pendingErrorCode: error.code == "native-invalid-settings" ? nil : error.code)
+            }
+        }
+    }
+
+    private func prepareLocked() throws -> NativePolicySnapshot {
+        let state = try loadActive()
+        switch state {
+            case .invalid:
+                throw NativePolicyError("native-invalid-settings")
+            case let .valid(snapshot):
+                if snapshot.policy.scopeConfirmed { try markInitialized() }
+                if try awaitsMigration(snapshot) { throw NativePolicyError("migration-pending") }
+                if snapshot.policy.scopeConfirmed { return snapshot }
+                let upgraded = try NativePolicySnapshot(revision: UUID().uuidString, policy: snapshot.policy.importSanitized(),
+                                                        migrationReceipt: snapshot.migrationReceipt ?? NativeMigrationReceipt.fresh)
+                try markInitialized()
+                try writeDocument(upgraded, name: "settings.v1.json")
+                return upgraded
+            case .absent:
+                if try unadoptedPending(state) != nil { throw NativePolicyError("migration-pending") }
+                if try isInitialized() { throw NativePolicyError("native-settings-absent") }
+                let fresh = NativePolicySnapshot(revision: UUID().uuidString, policy: .defaults, migrationReceipt: .fresh)
+                try markInitialized(automaticRevision: fresh.revision)
+                try writeDocument(fresh, name: "settings.v1.json")
+                return fresh
         }
     }
 
@@ -212,7 +261,9 @@ final class NativePolicyStore {
             switch try loadActive() {
                 case .invalid: throw NativePolicyError("native-invalid-settings")
                 case let .valid(snapshot):
-                    if snapshot.policy.scopeConfirmed || snapshot.migrationReceipt != nil { throw NativePolicyError("native-already-active") }
+                    guard try acceptsMigration(snapshot) else { throw NativePolicyError("native-already-active") }
+                    // Defaults over defaults would pause filling with nothing to import.
+                    if snapshot.policy == .defaults, try validated.importSanitized() == .defaults { throw NativePolicyError("native-already-active") }
                 case .absent: break
             }
             if let existing = try loadPending() {
@@ -234,7 +285,7 @@ final class NativePolicyStore {
                 throw NativePolicyError("migration-stale")
             }
             let current = try checkRevision(loadActive(), expected: expectedRevision)
-            if let current, current.policy.scopeConfirmed || current.migrationReceipt != nil {
+            if let current, try !acceptsMigration(current) {
                 throw NativePolicyError("native-already-active")
             }
             let receipt = NativeMigrationReceipt(kind: "imported", candidateId: candidate.candidateId,
@@ -251,6 +302,10 @@ final class NativePolicyStore {
         try locked(exclusive: true) {
             guard let candidate = try loadPending() else { throw NativePolicyError("migration-missing") }
             guard candidate.candidateId == candidateId else { throw NativePolicyError("migration-stale") }
+            // Declining the import is a decision for the current settings, recorded before the candidate is gone.
+            if case let .valid(snapshot) = try loadActive(), try isUntouched(snapshot) {
+                try writeDocument(NativeInitialization(), name: Self.initializedName)
+            }
             try removePending()
         }
     }

@@ -7,6 +7,9 @@ import SwiftUI
 struct HostAboutView: View {
     /// The last day, in Japan, on which the built-in phone data is used. It follows `data/phones/metadata.json`.
     private static let phoneDataExpiry = "2027-02-28"
+    /// Both pages must stay identical to the URLs registered in App Store Connect.
+    private static let privacyPolicyURL = URL(string: "https://qleap.jp/term/privacy_policy")
+    private static let supportURL = URL(string: "https://qleap.jp/support")
 
     private var appVersionText: String {
         let info = AppInfo()
@@ -42,11 +45,30 @@ struct HostAboutView: View {
                     HostRowLabel(title: HostStrings.text("privacy"), symbol: "hand.raised")
                 }
                 .accessibilityIdentifier("privacy-link")
+                externalLink(Self.privacyPolicyURL, title: HostStrings.text("privacy-policy"), symbol: "doc.text")
+                    .accessibilityIdentifier("privacy-policy-link")
+                externalLink(Self.supportURL, title: HostStrings.text("support-site"), symbol: "questionmark.circle")
+                    .accessibilityIdentifier("support-link")
             }
         }
         .listStyle(.insetGrouped)
         .navigationTitle(HostStrings.text("about"))
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    @ViewBuilder private func externalLink(_ url: URL?, title: String, symbol: String) -> some View {
+        if let url {
+            Link(destination: url) {
+                HStack {
+                    HostRowLabel(title: title, symbol: symbol)
+                    Spacer()
+                    Image(systemName: "arrow.up.right")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Color.secondary)
+                        .accessibilityHidden(true)
+                }
+            }
+        }
     }
 
     private func sourceRow(_ title: String, detail: String) -> some View {

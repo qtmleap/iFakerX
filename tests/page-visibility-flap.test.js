@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { buildInlineScript } from '../extension/build.ts';
 import { installBackground } from '../extension/src/background.ts';
+import { loadShippedName } from './helpers/name-reply.js';
 
 // The page side is the production bundle of the real page-controller and page-session sources; the other end of its port
 // is the real background and site authority, reading a native snapshot that each test can replace.
@@ -76,7 +77,7 @@ async function connected(context, { visibility = 'visible', siteOverrides = [] }
   const getURL = name => `safari-web-extension://unit/${name}`;
   const runtime = { id: 'unit', getURL, onConnect: channel(), onMessage: channel(), onInstalled: channel(), onStartup: channel(),
     sendNativeMessage: async (_application, request) => ({ protocol: 1, requestId: request.requestId, snapshot: structuredClone(snapshot) }) };
-  const authority = installBackground({ profile: production,
+  const authority = installBackground({ profile: production, loadNameCandidate: loadShippedName,
     loadAddressCandidate: async () => ({ postalCode: '1000001', prefecture: '東京都', city: '千代田区', town: '千代田' }),
     browserApi: { runtime, storage: { local: { get: async () => ({}) } }, permissions: { contains: async () => true },
       tabs: { get: async id => { tabReads += 1; await gate; return { id, url: PAGE_URL, active: true }; } },

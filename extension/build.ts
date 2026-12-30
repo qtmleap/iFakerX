@@ -50,7 +50,7 @@ function inputState(directory: string): string[] {
     const location = path.join(directory, folder);
     return fs.existsSync(location) ? fs.readdirSync(location).filter(name => name.endsWith('.ts')).sort().map(name => path.join(location, name)) : [];
   });
-  return [...listed, ...['build.ts', 'bun-worker.ts', 'name-data.js', 'phone-data.js'].map(name => path.join(directory, name)), path.join(root, 'tsconfig.json')].map(filename => {
+  return [...listed, ...['build.ts', 'bun-worker.ts', 'phone-data.js'].map(name => path.join(directory, name)), path.join(root, 'tsconfig.json')].map(filename => {
     const stat = fs.statSync(filename, { bigint: true, throwIfNoEntry: false });
     return stat ? [filename, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join(':') : filename;
   });
@@ -82,8 +82,7 @@ export function buildInlineScript({ profile = PROFILE }: BuildOptions = {}): str
 }
 
 export function buildBackgroundScript({ profile = PROFILE }: BuildOptions = {}): string {
-  return bundle({ entry: 'src/__background.ts', files: { 'src/__background.ts': BACKGROUND }, format: 'iife', minify: true,
-    profile: checkProfile(profile), lazyNames: true });
+  return bundle({ entry: 'src/__background.ts', files: { 'src/__background.ts': BACKGROUND }, format: 'iife', minify: true, profile: checkProfile(profile) });
 }
 
 export function buildContentScript(): string {

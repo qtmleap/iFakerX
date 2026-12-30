@@ -140,21 +140,39 @@ export function validatePackageResolved(source) {
   `Package.resolved must pin QuantumLeap ${QUANTUMLEAP_VERSION} (${QUANTUMLEAP_REVISION}) from ${QUANTUMLEAP_REPOSITORY}`);
 }
 
+/** JSON with its keys in one order, so only values are compared. */
+const canonical = (value) => JSON.stringify(value, (key, item) => (item && typeof item === 'object' && !Array.isArray(item)
+  ? Object.fromEntries(Object.entries(item).sort(([left], [right]) => (left < right ? -1 : 1))) : item));
+
 /**
- * Accepts a Package.resolved that Xcode rewrote during a build only when every checked-in pin is unchanged. The one addition
- * allowed is the former name of swift-issue-reporting, which Xcode 26 resolves as a package of its own.
+ * Accepts only the rewrite that Xcode 26 makes during a build: it adds the former name of swift-issue-reporting as a package
+ * of its own, at exactly the checked-in kind and state of swift-issue-reporting, which it may replace. originHash may follow.
+ * Every other difference, also one that leaves the pins alone, is rejected.
  */
 export function validateRewrittenPackageResolved(original, rewritten) {
   validatePackageResolved(rewritten);
-  const rewrittenPins = JSON.parse(rewritten).pins;
-  const isOverlayAlias = ({ identity, location }) => identity === 'xctest-dynamic-overlay' && /^https:\/\/github\.com\/pointfreeco\/xctest-dynamic-overlay(?:\.git)?$/.test(location);
-  const hasOverlayAlias = rewrittenPins.some(isOverlayAlias);
-  const pinsOf = (source) => new Map(JSON.parse(source).pins.map(({ identity, kind, location, state }) => [identity, JSON.stringify([kind, location, state?.version, state?.revision])]));
-  const before = pinsOf(original);
-  const after = pinsOf(rewritten);
-  const changed = [...before.keys()].filter((identity) => after.get(identity) !== before.get(identity) && !(identity === 'swift-issue-reporting' && !after.has(identity) && hasOverlayAlias));
-  const added = rewrittenPins.filter((pin) => !before.has(pin.identity) && !isOverlayAlias(pin)).map(({ identity }) => identity);
+  const before = JSON.parse(original);
+  const after = JSON.parse(rewritten);
+  // Pins are compared by identity below, so a second entry would hide the first one.
+  const repeated = after.pins.map(({ identity }) => identity).filter((identity, index, all) => all.indexOf(identity) !== index);
+  requireCondition(!repeated.length, `xcodebuild repeated pinned packages in Package.resolved: ${repeated.join(', ')}`);
+  requireCondition(after.version === before.version, 'xcodebuild changed the version of Package.resolved');
+  const unknown = Object.keys(after).filter((key) => !['version', 'pins', 'originHash'].includes(key));
+  requireCondition(!unknown.length, `xcodebuild added unexpected keys to Package.resolved: ${unknown.join(', ')}`);
+  requireCondition(!Object.hasOwn(after, 'originHash') || (typeof after.originHash === 'string' && after.originHash !== ''),
+    'xcodebuild wrote an invalid originHash in Package.resolved');
+  const reporting = before.pins.find(({ identity }) => identity === 'swift-issue-reporting');
+  const isOverlayAlias = (pin) => pin.identity === 'xctest-dynamic-overlay' &&
+    /^https:\/\/github\.com\/pointfreeco\/xctest-dynamic-overlay(?:\.git)?$/.test(pin.location) && reporting?.kind === 'remoteSourceControl' &&
+    canonical(pin) === canonical({ identity: pin.identity, kind: reporting.kind, location: pin.location, state: reporting.state });
+  const pinsOf = (pins) => new Map(pins.map((pin) => [pin.identity, canonical(pin)]));
+  const was = pinsOf(before.pins);
+  const now = pinsOf(after.pins);
+  const aliasAdded = !was.has('xctest-dynamic-overlay') && after.pins.some(isOverlayAlias);
+  const changed = [...was.keys()].filter((identity) => now.get(identity) !== was.get(identity) && !(identity === 'swift-issue-reporting' && !now.has(identity) && aliasAdded));
+  const added = after.pins.filter((pin) => !was.has(pin.identity) && !isOverlayAlias(pin)).map(({ identity }) => identity);
   requireCondition(!changed.length && !added.length, `xcodebuild changed the pinned packages in Package.resolved: ${[...changed, ...added].join(', ')}`);
+  requireCondition(aliasAdded, 'Package.resolved changed without the xctest-dynamic-overlay alias that xcodebuild adds');
 }
 
 function validateInfo(info, kind, settings, config) {

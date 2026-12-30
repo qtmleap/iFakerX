@@ -130,7 +130,7 @@ test('NativePolicy.swift initializes without consent, fails closed on known loss
   assert.match(source, /settings\.initialized\.v1/);
   assert.match(source, /init\(version: Int = 3, scopeConfirmed: Bool = true/, 'defaults carry the compatibility flag as true');
   const prepare = source.slice(source.indexOf('func prepareForApp()'), source.indexOf('private func unadoptedPending'));
-  assert.ok(prepare.indexOf('try markInitialized()') < prepare.indexOf('writeDocument(fresh'), 'sentinel is written before the first snapshot');
+  assert.ok(/try markInitialized\(automaticRevision: fresh\.revision\)\s+try writeDocument\(fresh,/.test(prepare), 'sentinel is written before the first snapshot');
   assert.match(prepare, /isInitialized\(\) \{ throw NativePolicyError\("native-settings-absent"\)/, 'sentinel + absent settings fails closed');
   assert.match(prepare, /case \.invalid:\s+throw NativePolicyError\("native-invalid-settings"\)/);
   assert.match(prepare, /unadoptedPending\(state\) != nil \{ throw NativePolicyError\("migration-pending"\)/, 'a pending legacy candidate is preserved, never adopted or deleted here');
@@ -158,6 +158,8 @@ test('native policy Swift tests compile and pass with real swiftc', {
     assert.equal(compile.status, 0, `${compile.stdout}\n${compile.stderr}`);
     const run = spawnSync(binary, [expandedFixture], { encoding: 'utf8', timeout: 120000 });
     assert.equal(run.status, 0, `${run.stdout}\n${run.stderr}`);
+    assert.match(run.stdout, /Corrupt pending checks done/);
+    assert.match(run.stdout, /Host-first upgrade checks done/);
     assert.match(run.stdout, /Native policy tests passed \(\d+ checks\)/);
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });

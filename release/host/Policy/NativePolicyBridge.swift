@@ -11,9 +11,11 @@ struct NativePolicyBridge {
             switch operation {
                 case "get-settings":
                     guard keys == ["protocol", "requestId", "operation"] else { throw NativePolicyError("native-invalid-request") }
-                    let snapshot = try store.readRuntimeSnapshot()
-                    let object = try JSONSerialization.jsonObject(with: nativeEncode(snapshot))
-                    return identifiers.merging(["snapshot": object]) { $1 }
+                    let settings = try store.readRuntimeSettings()
+                    let object = try JSONSerialization.jsonObject(with: nativeEncode(settings.snapshot))
+                    var reply = identifiers.merging(["snapshot": object]) { $1 }
+                    if settings.canStageLegacy { reply["canStageLegacy"] = true }
+                    return reply
                 case "stage-import":
                     guard keys == ["protocol", "requestId", "operation", "policy"], let raw = request["policy"],
                           JSONSerialization.isValidJSONObject(raw),

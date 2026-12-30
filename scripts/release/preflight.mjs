@@ -14,18 +14,18 @@ export const PRODUCT_FILES = Object.freeze(['background-entry.js', 'inline.js', 
 const SOURCE_MODULES = ['address-data', 'analyzer-dom', 'analyzer-heading-patterns', 'analyzer-headings', 'analyzer-ownership', 'analyzer-patterns', 'analyzer-roles',
   'analyzer-signup', 'analyzer-split', 'analyzer-types', 'analyzer-values', 'analyzer', 'background', 'browser-types', 'candidate', 'generator-core',
   'generator', 'gesture-intent', 'i18n', 'inline-controller', 'inline-support', 'location-profile', 'name-candidate', 'native-settings', 'options',
-  'page-controller', 'page-notice', 'page-session', 'page-types', 'password-characters', 'password-form', 'password-pattern', 'password-rules', 'phone', 'popup',
+  'page-controller', 'page-notice', 'page-route', 'page-session', 'page-types', 'password-characters', 'password-form', 'password-pattern', 'password-rules', 'phone', 'popup',
   'site-permission-changes', 'site-permissions', 'site-settings', 'types'];
 export const ICON_SIZES = Object.freeze([48, 96, 128, 1024]);
 export const HOST_FILES = Object.freeze([...HOST_SWIFT_FILES,
   'en.lproj/Localizable.strings', 'ja.lproj/Localizable.strings', 'App.entitlements', 'Extension.entitlements']);
 const HOSTS = ['http://localhost/*', 'http://127.0.0.1/*'];
 const PHONE_WARN_DAYS = 14;
-export const DATA_FILES = ['data/index.json', ...Array.from({ length: 47 }, (_, index) => `data/addresses-${String(index + 1).padStart(2, '0')}.json`)];
+export const DATA_FILES = ['data/index.json', ...Array.from({ length: 47 }, (_, index) => `data/addresses-${String(index + 1).padStart(2, '0')}.json`), 'data/names.json'];
 export const ICON_FILES = Object.freeze(ICON_SIZES.map((size) => `icons/icon-${size}.png`));
 // All that the source directory may hold. The generated content.js is inert and never shipped.
 export const EXTENSION_SOURCE_FILES = Object.freeze([...PRODUCT_FILES, ...DATA_FILES, ...SOURCE_MODULES.map((name) => `src/${name}.ts`), 'build.ts', 'bun-worker.ts',
-  'content.js', 'globals.d.ts', 'name-data.js', 'name-data.d.ts', 'phone-data.js', 'phone-data.d.ts'].sort());
+  'content.js', 'globals.d.ts', 'phone-data.js', 'phone-data.d.ts'].sort());
 export const STAGED_RESOURCE_FILES = Object.freeze([...PRODUCT_FILES, ...DATA_FILES, ...ICON_FILES].sort());
 const VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 const PRIVATE_ADDRESS = /\b(?:10\.(?:\d{1,3}\.){2}\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}|169\.254\.\d{1,3}\.\d{1,3}|0\.0\.0\.0)\b/;
@@ -177,11 +177,9 @@ async function validateData(extensionDir) {
   return total;
 }
 
-async function validateNames(extensionDir) {
-  const source = await fs.readFile(path.join(extensionDir, 'name-data.js'), 'utf8');
-  const match = source.match(/^export const NAME_DATA = (\{[\s\S]*\});\n$/);
-  requireCondition(match, 'Invalid name data module');
-  const pools = JSON.parse(match[1]);
+async function validateNames(extensionDir, sourceDir) {
+  const bytes = await fs.readFile(path.join(extensionDir, 'data/names.json'));
+  const pools = JSON.parse(bytes);
   requireCondition(pools && typeof pools === 'object' && !Array.isArray(pools), 'Invalid name pools');
   equal(Object.keys(pools).sort(), ['family', 'female', 'male', 'neutral'], 'Unexpected name pools');
   for (const [style, rows] of Object.entries(pools)) {
@@ -195,10 +193,10 @@ async function validateNames(extensionDir) {
       writings.add(tuple[0]);
     }
   }
-  const metadataPath = path.join(path.dirname(extensionDir), 'data/names/metadata.json');
+  const metadataPath = path.join(path.dirname(sourceDir), 'data/names/metadata.json');
   const metadata = JSON.parse(await fs.readFile(metadataPath, 'utf8'));
-  requireCondition(metadata.version === 1 && metadata.output?.sha256 === sha256(Buffer.from(source)) &&
-    metadata.output?.bytes === Buffer.byteLength(source), 'Name data hash differs from prepared metadata');
+  requireCondition(metadata.version === 1 && metadata.output?.sha256 === sha256(bytes) &&
+    metadata.output?.bytes === bytes.length, 'Name data hash differs from prepared metadata');
   for (const [style, rows] of Object.entries(pools)) requireCondition(metadata.counts?.[style] === rows.length, `Name metadata count mismatch: ${style}`);
 }
 
@@ -267,7 +265,7 @@ export async function validateExtensionWithBuilder({ extensionDir, sourceDir, co
       if (RELEASE_UI_FILES.includes(filename)) requireCondition(sha256(bytes) === RELEASE_UI_SHA256[filename], `Unaudited app launcher: ${filename}`);
     }
   }
-  await validateNames(sources);
+  await validateNames(extensionDir, sources);
   const phoneData = await validatePhones(sources, { now });
   const profile = { kind: staged ? 'permission-scoped-https' : 'debug-local' };
   if (!staged) {

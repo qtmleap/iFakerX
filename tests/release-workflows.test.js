@@ -109,16 +109,46 @@ test('only branch pushes and manual runs start a deployment, and each job depend
   assert.doesNotMatch(deployment, /git tag -f|--force|--clobber/);
 });
 
-test('the required checks keep their names, and UI tests run only when a manual run asks for them', () => {
+test('the required checks keep their names, and UI tests run only weekly or when a manual run asks for them', () => {
   for (const [id, name] of [['commitlint', 'Commit Lint'], ['test', 'Test'], ['hme', 'HME Test'], ['preflight', 'Release Preflight']]) {
     assert.ok(job(integration, id).startsWith(`  ${id}:\n    name: ${name}\n`), name);
   }
   const ui = job(integration, 'ui');
-  assert.match(ui, /if: github\.event_name == 'workflow_dispatch' && inputs\.run_ui_tests\n/);
+  assert.match(ui, /\n {4}if: \(github\.event_name == 'workflow_dispatch' && inputs\.run_ui_tests\) \|\| github\.event_name == 'schedule'\n/);
+  assert.match(integration, /\n {2}schedule:\n {4}- cron: '0 3 \* \* 1'\n {2}workflow_dispatch:\n/);
   assert.match(integration, /run_ui_tests:\n[^\n]+\n {8}type: boolean\n {8}default: false/);
   assert.equal(integration.split('bash scripts/test-native-host-ui.sh').length, 2);
   assert.match(script(step(ui, 'Native UI tests')), /^mkdir -p artifacts\nbash scripts\/test-native-host-ui\.sh iFakerX\.xcodeproj artifacts\/ui-results\n/);
   assert.doesNotMatch(ui, /release\.mjs|native-host-ui-project/);
+  assert.match(ui, /\n {6}IFAKERX_NATIVE_ARTIFACT_FLAVOR: public-hme\n/);
+  assert.match(ui, /\n {6}IFAKERX_TEST_DEVICE: \$\{\{ inputs\.ui_test_device \}\}\n/);
+  const upload = step(ui, 'Upload the UI test results');
+  assert.match(upload, /\n {8}if: always\(\)\n/);
+  assert.match(upload, /name: native-ui-tests-\$\{\{ inputs\.ui_test_device \|\| 'matrix' \}\}\n/);
+  assert.match(upload, /\n {12}artifacts\/ui-results\n/);
+});
+
+test('the UI job installs the older runtime only when every device runs', () => {
+  const install = script(step(job(integration, 'ui'), 'Install the iOS Simulator runtimes'));
+  const tools = path.join(temporary, 'runtimes'), downloads = path.join(tools, 'downloads');
+  write(path.join(tools, 'xcrun'), '#!/bin/sh\necho "$INSTALLED"\n');
+  write(path.join(tools, 'xcodebuild'), '#!/bin/sh\necho "$*" >> "$DOWNLOADS"\n');
+  for (const name of ['xcrun', 'xcodebuild']) fs.chmodSync(path.join(tools, name), 0o755);
+  for (const [device, installed, expected] of [['', '', ['26.5', '17.5']], ['iphone', '', ['26.5']], ['ipad', '', ['26.5']],
+    ['', 'com.apple.CoreSimulator.SimRuntime.iOS-26-5', ['17.5']]]) {
+    fs.rmSync(downloads, { force: true });
+    const result = spawnSync('bash', ['-e', '-c', install], { encoding: 'utf8',
+      env: { ...process.env, PATH: `${tools}:${process.env.PATH}`, DOWNLOADS: downloads, INSTALLED: installed, IFAKERX_TEST_DEVICE: device } });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(fs.readFileSync(downloads, 'utf8'), expected.map(version => `-downloadPlatform iOS -buildVersion ${version}\n`).join(''));
+  }
+});
+
+// The Test job has no actionlint; Release Preflight runs the pinned image there.
+const actionlintMissing = spawnSync('actionlint', ['-version']).error?.code === 'ENOENT';
+test('actionlint accepts the workflows', { skip: actionlintMissing && 'actionlint is not installed' }, () => {
+  const result = spawnSync('actionlint', [], { cwd: root, encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
 });
 
 test('the app build of the Test job compiles the checked-in project against the pinned packages, unsigned', () => {
@@ -126,6 +156,19 @@ test('the app build of the Test job compiles the checked-in project against the 
   assert.equal(build.trim(), "xcodebuild build -project iFakerX.xcodeproj -scheme iFakerX -destination 'generic/platform=iOS Simulator' " +
     '-scmProvider system IFAKERX_ARTIFACT_FLAVOR=public-hme ' +
     'IFAKERX_FLAVOR_CONDITIONS="DEBUG IFAKERX_HME_PUBLIC" CODE_SIGNING_ALLOWED=NO');
+});
+
+test('the Test job installs the full Chromium and does not let the browser test skip', () => {
+  const part = job(integration, 'test');
+  assert.match(part, /\n {6}PLAYWRIGHT_VERSION: "\d+\.\d+\.\d+"\n/);
+  assert.match(step(part, 'Cache Chromium'), /uses: actions\/cache@v6\n[\s\S]*path: ~\/Library\/Caches\/ms-playwright\n {10}key: [^\n]*\$\{\{ env\.PLAYWRIGHT_VERSION \}\}\n/);
+  assert.match(step(part, 'Install Chromium'),
+    /run: PLAYWRIGHT_BROWSERS_PATH="\$HOME\/Library\/Caches\/ms-playwright" bunx "playwright@\$PLAYWRIGHT_VERSION" install chromium --no-shell\n/);
+  assert.match(step(part, 'Unit tests'), /\n {8}env:\n {10}IFAKERX_REQUIRE_BROWSER_E2E: '1'\n {8}run: \|\n/);
+  const names = steps(part).map(text => text.match(/ {6}- name: ([^\n]+)/)[1]);
+  assert.ok(names.indexOf('Cache Chromium') < names.indexOf('Install Chromium') && names.indexOf('Install Chromium') < names.indexOf('Unit tests'));
+  assert.equal(JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).scripts['test:e2e:browser'],
+    'IFAKERX_REQUIRE_BROWSER_E2E=1 node --test tests/e2e-real-browser-bridge.test.js');
 });
 
 const macJobs = [['test', integration], ['ui', integration], ['testflight', deployment]].map(([name, source]) => job(source, name));

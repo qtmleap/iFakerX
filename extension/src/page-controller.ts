@@ -1,9 +1,10 @@
 import { createPageSession } from './page-session.ts';
 import { createGestureIntentRecorder } from './gesture-intent.ts';
+import { watchRoute } from './page-route.ts';
 import type { AnalyzerSession, FillOptions, FillResult, FillValues, ScanResult } from './analyzer-types.ts';
 import type { MessageSenderLike, Untrusted } from './browser-types.ts';
 import type { InlineController, InstalledPage, InstallPageOptions, PageFeatures, PageSession, RequestOptions } from './page-types.ts';
-import type { AuthorizationResult, Candidate, Denied, GenerateResponse, PageActionArguments, PageOperation, PageStateResponse } from './types.ts';
+import type { Authorization, AuthorizationResult, Candidate, Denied, GenerateResponse, PageActionArguments, PageOperation, PageStateResponse } from './types.ts';
 
 const PROTOCOL = 4;
 const ACTION_KEYS = ['protocol', 'type', 'action', 'args', 'documentEpoch'];
@@ -13,6 +14,8 @@ const DENIAL_REASONS = ['site-excluded', 'settings-unavailable', 'stale-document
 
 const hasExactKeys = (message: Untrusted, keys: readonly string[]) => !!message && typeof message === 'object' && !Array.isArray(message) &&
   Object.keys(message).length === keys.length && keys.every(key => Object.hasOwn(message, key));
+// Differs also when the page has left its address and returned, which without the Navigation API only the background sees.
+const workKey = ({ revision, routeGeneration }: Authorization) => `${revision}|${routeGeneration}`;
 const denial = (reason: string): Denied => ({ ok: false, reason: DENIAL_REASONS.includes(reason) ? reason : 'site-not-allowed' });
 
 export async function installPage({ document, browserApi, isAllowedLocation, createSession = createPageSession, loadFeatures,
@@ -28,11 +31,13 @@ export async function installPage({ document, browserApi, isAllowedLocation, cre
   let epoch: string | null = null;
   let manualCandidate: Candidate | null = null;
   let manualPhone: string | null = null;
-  let candidateRevision: string | null = null;
+  let candidateKey: string | null = null;
   let candidateHref: string | null = null;
   let candidateEvidenceKey: string | null = null;
-  let scanRevision: string | null = null;
+  let scanKey: string | null = null;
   let scanHref: string | null = null;
+  let routeHref = document.location.href;
+  let unwatchRoute: (() => void) | null = null;
   let busy = false;
   let workRevision = 0;
   let startupRevision = 0;
@@ -61,9 +66,16 @@ export async function installPage({ document, browserApi, isAllowedLocation, cre
     manualRequests.clear();
     manualCandidate = null;
     manualPhone = null;
-    candidateRevision = null;
+    candidateKey = null;
     candidateEvidenceKey = null;
-    scanRevision = null;
+    scanKey = null;
+  }
+
+  // Whatever was prepared for the popup belongs to the address it was prepared at. The inline controller follows the route by itself.
+  function routeChanged() {
+    if (document.location.href === routeHref) return;
+    routeHref = document.location.href;
+    clearManual();
   }
 
   function stop() {
@@ -74,6 +86,7 @@ export async function installPage({ document, browserApi, isAllowedLocation, cre
     controller?.destroy();
     gestureRecorder.destroy();
     session?.close();
+    unwatchRoute?.();
     window.removeEventListener('pagehide', stop);
     document.removeEventListener('visibilitychange', visibility);
     browserApi?.runtime?.onMessage?.removeListener(manualAction);
@@ -160,9 +173,9 @@ export async function installPage({ document, browserApi, isAllowedLocation, cre
         } finally { manualRequests.delete(cancellation); }
         if (generation !== workRevision) return { ok: false, reason: 'stale' };
         const fresh = await authorizeOwned('generate', manualRequests);
-        if (!fresh.ok || fresh.revision !== approved.revision || generation !== workRevision || !evidenceCurrent(evidenceKey)) return { ok: false, reason: 'stale' };
+        if (!fresh.ok || workKey(fresh) !== workKey(approved) || generation !== workRevision || !evidenceCurrent(evidenceKey)) return { ok: false, reason: 'stale' };
         manualCandidate = candidate!;
-        candidateRevision = fresh.revision;
+        candidateKey = workKey(fresh);
         candidateHref = document.location.href;
         candidateEvidenceKey = evidenceKey;
         return { ok: true, candidate: { ...candidate! }, policy: fresh.policy, addressWarning };
@@ -171,17 +184,17 @@ export async function installPage({ document, browserApi, isAllowedLocation, cre
       const allows = (key: 'fillPassword' | 'fillTel') => approved.policy[key] === true && (action === 'scan' || args[key] === true);
       const options = { fillPassword: allows('fillPassword'), fillTel: allows('fillTel') };
       if (action === 'scan') {
-        scanRevision = null;
+        scanKey = null;
         if (manualCandidate && options.fillTel) try { manualPhone ??= await features!.generatePhoneCandidate(); } catch {}
         if (captured !== workRevision) return denial('stale-document');
         if (!evidenceCurrent(candidateEvidenceKey) ||
-          (manualCandidate && (candidateRevision !== approved.revision || candidateHref !== document.location.href))) return { ok: false, reason: 'stale' };
+          (manualCandidate && (candidateKey !== workKey(approved) || candidateHref !== document.location.href))) return { ok: false, reason: 'stale' };
         const result = manualAnalyzer!.scanDocument(document, manualCandidate && { values: manualValues(options), options });
-        scanRevision = result.ok ? approved.revision : null;
+        scanKey = result.ok ? workKey(approved) : null;
         scanHref = document.location.href;
         return result;
       }
-      if (!manualCandidate || scanRevision !== approved.revision || candidateRevision !== approved.revision ||
+      if (!manualCandidate || scanKey !== workKey(approved) || candidateKey !== workKey(approved) ||
         scanHref !== document.location.href || candidateHref !== document.location.href ||
         !evidenceCurrent(candidateEvidenceKey)) return { ok: false, reason: 'stale' };
       const values = manualValues(options);
@@ -210,6 +223,12 @@ export async function installPage({ document, browserApi, isAllowedLocation, cre
       return;
     }
     epoch = initial.documentEpoch;
+    // A gesture counts only if it was made after the last change of the address. Any change beyond the one that led here may have followed it.
+    const expectedChanges = document.location.href === routeHref ? 0 : 1;
+    if (initial.routeGeneration > expectedChanges) gestureRecorder.clear();
+    let startGeneration: number | null = Math.max(initial.routeGeneration, expectedChanges);
+    routeHref = document.location.href;
+    unwatchRoute = watchRoute(window, routeChanged);
     try {
       features = loadFeatures();
       manualAnalyzer = typeof features.analyzer.createAnalyzerSession === 'function' ? features.analyzer.createAnalyzerSession() : features.analyzer;
@@ -222,7 +241,11 @@ export async function installPage({ document, browserApi, isAllowedLocation, cre
         language: (() => { try { return browserApi.i18n?.getUILanguage?.() ?? window.navigator?.language; } catch { return undefined; } })(),
         readPolicy: async options => {
           const result = await authorize('fill', options);
-          return result.ok ? { ...result.policy, authorityRevision: result.revision, pageHref: document.location.href } : null;
+          if (!result.ok) return null;
+          const { policy, revision, routeGeneration, routeMoved } = result;
+          if (startGeneration !== null && startGeneration !== routeGeneration) gestureRecorder.clear();
+          startGeneration = null;
+          return { ...policy, authorityRevision: revision, pageHref: document.location.href, routeGeneration, routeMoved };
         },
         subscribeSettings: listener => { listeners.add(listener); return () => listeners.delete(listener); } });
       await controller.start();

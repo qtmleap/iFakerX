@@ -35,6 +35,15 @@ test('onboarding is a two-page swipeable carousel drawn in the brand tint', () =
   assert.match(readHostFile('App/ViewController.swift'), /view\.tintColor = UIColor\(HostTheme\.accent\)/);
 });
 
+test('UI test launch hooks exist only inside plain DEBUG blocks', () => {
+  const source = ['policy', 'settings', 'app', 'extension'].map(readHostGroup).join('\n'), block = /^ *#if DEBUG\n([\s\S]*?)^ *#endif$/gm;
+  const debug = text => [...text.matchAll(block)].map(match => match[1]).join('');
+  assert.doesNotMatch(debug(source), /^ *#/m, 'a nested or #else branch could reach Release');
+  for (const [file, hook] of [['App/ViewController.swift', '"-IFakerXDebugExtensionStatus"'], ['App/HostRootView.swift', 'NativeSettingsModel.failsFirstLoad'], ['Settings/NativeSettingsModel.swift', '"-IFakerXDebugInitialStoreError"']]) assert.ok(source.includes(readHostFile(file)) && debug(readHostFile(file)).includes(hook), file);
+  assert.doesNotMatch(source.replace(block, ''), /IFakerXDebug|failsFirstLoad|debug(?:Status|Background)/);
+  assert.match(readHostFile('App/HostRootView.swift'), /var homeState: HostHomeState \{\s*HostHomeState\(extensionStatus: safari\.status, settingsState: model\.settingsState\)\s*\}/, 'Home shows the real Safari state');
+});
+
 test('settings explanations are section footers rather than list rows', () => {
   const source = settings();
   const defaults = readHostFile('Settings/NativeDefaultsEditor.swift').slice(readHostFile('Settings/NativeDefaultsEditor.swift').indexOf('struct NativeDefaultsEditor:'));
@@ -83,6 +92,19 @@ test('About shows the version, tagline and privacy route, and the privacy copy s
   assert.match(value('ja', 'privacy-generated'), /開発者に送信せず保存もしません。入力先のサイトは値を読み取れます。/);
   assert.match(value('en', 'privacy-generated'), /not stored or sent to the developer\. The website can read filled values\./);
   assert.match(value('ja', 'privacy-uses'), /登録ボタンは自動で押しません/);
+});
+
+test('About links to the official privacy policy and support pages registered in App Store Connect', () => {
+  const about = readHostFile('App/HostAboutView.swift').split('private struct HostPrivacyView:')[0];
+  for (const [property, url, key, symbol, identifier] of [
+    ['privacyPolicyURL', 'https://qleap.jp/term/privacy_policy', 'privacy-policy', 'doc.text', 'privacy-policy-link'],
+    ['supportURL', 'https://qleap.jp/support', 'support-site', 'questionmark.circle', 'support-link'],
+  ]) {
+    assert.ok(about.includes(`private static let ${property} = URL(string: "${url}")\n`), url);
+    assert.ok(about.includes(`externalLink(Self.${property}, title: HostStrings.text("${key}"), symbol: "${symbol}")\n                    .accessibilityIdentifier("${identifier}")`), identifier);
+  }
+  assert.deepEqual(about.match(/https?:\/\/[^"]+/g), ['https://qleap.jp/term/privacy_policy', 'https://qleap.jp/support']);
+  assert.match(about, /if let url \{\s*Link\(destination: url\) \{[\s\S]*?HostRowLabel\(title: title, symbol: symbol\)[\s\S]*?"arrow\.up\.right"[\s\S]*?\.accessibilityHidden\(true\)/);
 });
 
 test('release launch controller hosts native screens instead of the static guide', () => {

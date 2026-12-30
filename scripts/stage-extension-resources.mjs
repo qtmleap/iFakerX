@@ -10,7 +10,7 @@ import { RELEASE_UI_FILES } from './release/app-links.mjs';
 
 const PROFILE = Object.freeze({ kind: 'permission-scoped-https' });
 // Any name that a staged file has now or had in an earlier version. Nothing native in an .appex looks like this.
-const WEB_EXTENSION_FILE = /^(?:_locales\/[A-Za-z_]+\/messages\.json|data\/(?:index|addresses-\d{2})\.json|icons\/icon-\d+\.png)$/;
+const WEB_EXTENSION_FILE = /^(?:_locales\/[A-Za-z_]+\/messages\.json|data\/(?:index|names|addresses-\d{2})\.json|icons\/icon-\d+\.png)$/;
 const isWebExtensionFile = (filename) => STAGED_RESOURCE_FILES.includes(filename) || WEB_EXTENSION_FILE.test(filename);
 const same = (left, right) => JSON.stringify(left) === JSON.stringify(right);
 
@@ -41,7 +41,7 @@ async function clearStaging(outputDir) {
   await fs.rm(outputDir, { recursive: true, force: true });
 }
 
-/** Writes and validates the 63 files of the shipped web extension. The standard scripts and the HME scripts are the only difference between flavors. */
+/** Writes and validates the 64 files of the shipped web extension. The standard scripts and the HME scripts are the only difference between flavors. */
 export async function stageExtensionResources({ repositoryRoot, outputDir, artifactFlavor, config: input } = {}) {
   for (const [name, value] of Object.entries({ repositoryRoot, outputDir })) if (typeof value !== 'string' || !value.trim()) throw new Error(`Explicit ${name} is required`);
   if (!ARTIFACT_FLAVORS.includes(artifactFlavor)) throw new Error('Unknown or missing artifact flavor');

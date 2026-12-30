@@ -64,7 +64,7 @@ test('confirmed unlisted permitted site supports manual flow without passwords o
   assert.equal(page.controls[2].value, '');
 });
 
-for (const method of ['pushState', 'replaceState']) test(`real authority permanently revokes startup after ${method} away and back`, async context => {
+for (const observed of [true, false]) for (const method of ['pushState', 'replaceState']) test(`${method} away and back drops the startup gesture but keeps the document (Navigation API ${observed})`, async context => {
   let release;
   const authorizationGate = new Promise(resolve => { release = resolve; });
   const settings = defaults();
@@ -72,19 +72,25 @@ for (const method of ['pushState', 'replaceState']) test(`real authority permane
     fillPassword: false, fillTel: false, nameStyle: 'any' });
   const page = await fixture(context, { settings, authorizationGate });
   const trusted = event => event?.testTrusted === true;
+  const navigation = new page.dom.window.EventTarget();
+  if (observed) Object.defineProperty(page.dom.window, 'navigation', { value: navigation });
   const installing = installPage({ document: page.document, browserApi: page.dom.window.browser,
     isAllowedLocation: analyzer.isAllowedLocation, isTrusted: trusted,
     loadFeatures: () => ({ analyzer, NAME_STYLES, generateCandidate: options => generateCandidate({ ...options, crypto: page.dom.window.crypto }),
       createController: options => createInlineController({ ...options, isTrusted: trusted }) }) });
   await page.initialAuthorization;
-  for (const type of ['pointerdown', 'focusin']) {
-    const event = new page.dom.window.Event(type, { bubbles: true });
-    Object.defineProperty(event, 'testTrusted', { value: true });
-    page.controls[0].dispatchEvent(event);
-    if (type === 'pointerdown') page.controls[0].focus();
-  }
+  const touch = () => {
+    for (const type of ['pointerdown', 'focusin']) {
+      const event = new page.dom.window.Event(type, { bubbles: true });
+      Object.defineProperty(event, 'testTrusted', { value: true });
+      page.controls[0].dispatchEvent(event);
+      if (type === 'pointerdown') page.controls[0].focus();
+    }
+  };
+  touch();
   for (const pathname of ['/other', '/signup']) {
     page.dom.window.history[method]({}, '', pathname);
+    navigation.dispatchEvent(new page.dom.window.Event('currententrychange'));
     const tab = { id: 1, url: page.document.location.href };
     page.setTab(tab);
     page.browserApi.tabs.onUpdated.emit(1, { url: tab.url }, tab);
@@ -92,13 +98,62 @@ for (const method of ['pushState', 'replaceState']) test(`real authority permane
   assert.equal(page.document.location.href, origin + '/signup');
   release();
   await page.settle();
-  assert.equal(await installing, undefined);
-  assert.equal((await page.action('generate')).ok, false);
+  const installed = await installing;
+  context.after(() => installed.destroy());
+  await nextTurn();
   assert.equal(page.metrics.randomCalls, 0);
   assert.equal(page.metrics.broker, 0);
   assert.equal(page.metrics.writes, 0);
+  touch();
+  for (let turn = 0; turn < 20; turn += 1) await nextTurn();
+  assert.notEqual(page.controls[0].value, '', 'a gesture made at the address that is shown still fills');
   assert.ok(page.boundary.events.every(event => event.removed));
   assert.equal(page.boundary.observers[0].disconnected, true);
+});
+
+for (const returned of [true, false]) test(`a startup gesture at another route ${returned ? 'is dropped once the page leaves that route and returns' : 'counts while the page stays there'} without the Navigation API`, async context => {
+  let release, confirmations = 0;
+  const authorizationGate = new Promise(resolve => { release = resolve; });
+  const settings = { ...defaults(), siteOverrides: [{ origin, trigger: 'focus', mode: 'confirm', autoApproved: false, fillPassword: false, fillTel: false, nameStyle: 'any' }] };
+  const page = await fixture(context, { settings, authorizationGate });
+  page.dom.window.confirm = () => { confirmations += 1; return true; };
+  assert.equal(page.dom.window.navigation, undefined);
+  const isTrusted = event => event?.testTrusted === true;
+  const installing = installPage({ document: page.document, browserApi: page.dom.window.browser, isAllowedLocation: analyzer.isAllowedLocation, isTrusted,
+    loadFeatures: () => ({ analyzer, NAME_STYLES, generateCandidate: options => generateCandidate({ ...options, crypto: page.dom.window.crypto }),
+      createController: options => createInlineController({ ...options, isTrusted }) }) });
+  await page.initialAuthorization;
+  const navigate = pathname => {
+    page.dom.window.history.pushState({}, '', pathname);
+    const tab = { id: 1, url: origin + pathname };
+    page.setTab(tab);
+    page.browserApi.tabs.onUpdated.emit(1, { url: tab.url }, tab);
+  };
+  const touch = () => {
+    for (const type of ['pointerdown', 'focusin']) {
+      const event = new page.dom.window.Event(type, { bubbles: true });
+      Object.defineProperty(event, 'testTrusted', { value: true });
+      page.controls[0].dispatchEvent(event);
+      if (type === 'pointerdown') page.controls[0].focus();
+    }
+  };
+  const turns = async () => { for (let turn = 0; turn < 25; turn += 1) await nextTurn(); };
+  navigate('/join');
+  touch();
+  if (returned) for (const pathname of ['/other', '/join']) navigate(pathname);
+  assert.equal(page.document.activeElement, page.controls[0]);
+  release();
+  const installed = await installing;
+  context.after(() => installed.destroy());
+  await turns();
+  if (returned) {
+    const { randomCalls, broker, writes } = page.metrics;
+    assert.deepEqual({ randomCalls, broker, writes, confirmations }, { randomCalls: 0, broker: 0, writes: 0, confirmations: 0 });
+    touch();
+    await turns();
+  }
+  assert.equal(confirmations, 1);
+  assert.notEqual(page.controls[0].value, '');
 });
 
 test('live exclusion acknowledges teardown, preserves values and removal cannot revive document', async context => {
