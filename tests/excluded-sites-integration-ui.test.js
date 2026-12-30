@@ -6,8 +6,8 @@ import { initializeOptions } from '../extension/src/options.ts';
 import { catalogs } from './fixtures/locales.js';
 import { origin, defaults, nextTurn, fixture } from './helpers/excluded-sites-integration.js';
 
-test('permission expiry without event and same-tab navigation cannot reuse manual candidate', async context => {
-  for (const condition of ['expiry', 'navigation']) {
+test('permission expiry without event, a new route and same-tab navigation to another origin cannot reuse manual candidate', async context => {
+  for (const condition of ['expiry', 'route', 'navigation']) {
     const page = await fixture(context);
     page.evaluate();
     await page.settle();
@@ -15,7 +15,12 @@ test('permission expiry without event and same-tab navigation cannot reuse manua
     assert.equal((await page.action('generate')).ok, true);
     assert.equal((await page.action('scan')).ok, true);
     if (condition === 'expiry') page.setGrant(false);
-    else page.setTab({ id: 1, url: origin + '/other' });
+    else if (condition === 'navigation') page.setTab({ id: 1, url: 'http://127.0.0.1/signup' });
+    else {
+      page.dom.window.history.pushState({}, '', '/other');
+      page.setTab({ id: 1, url: origin + '/other' });
+      page.browserApi.tabs.onUpdated.emit(1, { url: origin + '/other' });
+    }
     const writes = page.metrics.writes;
     assert.equal((await page.action('fill', {}, target.documentEpoch)).ok, false);
     assert.equal(page.metrics.writes, writes);

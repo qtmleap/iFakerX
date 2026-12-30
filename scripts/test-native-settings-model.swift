@@ -365,4 +365,33 @@ func exerciseMarkerFailure() throws {
     print("Native settings marker failure passed")
 }
 
-try await MainActor.run { try exerciseNativeModel(); try exerciseInputErrors(); try exerciseOriginApproval(); try exerciseMarkerFailure() }
+/// Outcomes reach the main actor only when it is free, so everything queued in one turn is concurrent.
+@MainActor
+func exerciseSaveFailureDuringReload() async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = NativePolicyStore(directory: directory), worker = NativeStoreWorker(label: "save-failure")
+    let model = NativeSettingsModel(store: store, worker: worker)
+    func drain() async { await withCheckedContinuation { done in _ = worker.run {} completion: { done.resume(); return true } } }
+    model.reload()
+    await drain()
+    for reloadsAgain in [false, true] {
+        let peer = try store.savePolicy(.defaults, expectedRevision: model.snapshot!.revision)
+        requireModel(model.addExcluded("https://lost.example.org", expectedRevision: model.snapshot?.revision), "The conflict is not known yet")
+        // The second pass reloads once more after the failure arrived but before it could be shown.
+        if reloadsAgain { _ = worker.run {} completion: { model.reload(); return true } }
+        model.reload()
+        await drain()
+        await drain()
+        requireModel(model.errorCode == "stale-settings" && !model.canEdit && model.settingsState == .reloadNeeded, "A concurrent reload must not hide a failed save")
+        requireModel(model.snapshot == peer, "The reloaded settings are shown beside the failure")
+        model.reload()
+        await drain()
+        requireModel(model.errorCode == nil && model.canEdit && model.snapshot == peer, "A reload after the failure clears it")
+    }
+    print("Native settings save failure during reload passed")
+}
+
+try await MainActor.run { try exerciseNativeModel(); try exerciseInputErrors(); try exerciseOriginApproval(); try exerciseMarkerFailure(); try exerciseHostFirstMigration() }
+try await exerciseSaveFailureDuringReload()

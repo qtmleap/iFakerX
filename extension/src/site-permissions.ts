@@ -1,14 +1,13 @@
 import { PROFILE, isProfileLocation } from './location-profile.ts';
 import { normalizeOrigin, readSettings, resolvePolicy, saveSettings, validateSettings } from './site-settings.ts';
 import { createNativeSettings } from './native-settings.ts';
-import { checkAddress, checkCommand, checkName, documentUrl, hostPattern, isSenderPage, isUsable, nativeReason, nextSettings, settingsReason,
-  settingsSnapshot, signature, summarizeStops } from './site-permission-changes.ts';
+import { checkAddress, checkCommand, checkName, documentUrl, hostPattern, isSenderPage, isUsable, nativeReason, nextSettings, retireOldRegistrations,
+  settingsReason, settingsSnapshot, signature, summarizeStops } from './site-permission-changes.ts';
 import type { BrowserLike, MessageSenderLike, PortLike, StorageChangesLike, TabChangeLike, Untrusted } from './browser-types.ts';
 import type { AddressRecord, AuthorizationResult, Denied, DocumentContext, LocationProfile, NameStyle, PersonProfile, PopupTargetResponse,
   SettingsChange, SettingsCommand, SettingsState, SiteAuthority, SiteSettings, StopOutcome, StopSummary, StoredSettings } from './types.ts';
 
 const POLICY_KEY = 'ifakerxSitePolicyV3';
-const OLD_SCRIPT_PREFIX = 'ifakerx-v2-';
 const PAGE_PORT = 'ifakerx-page-v4';
 const PROTOCOL = 4;
 const PRODUCTION = 'permission-scoped-https';
@@ -16,6 +15,9 @@ const OPERATIONS = ['scan', 'generate', 'fill'];
 const ALL_ORIGINS = '*';
 const CLOSING_TYPES = ['exclude-add', 'override-set', 'override-remove'];
 const UNREADABLE: StoredSettings = Object.freeze({ state: 'unreadable', settings: null, legacyPresent: false });
+// Native failures that say nothing about the stored policy. They deny one request and leave every document as it is.
+const TRANSIENT_ERRORS = ['native-timeout', 'native-busy'];
+type FreshSettings = StoredSettings & { readonly transient?: boolean };
 
 export interface SiteAuthorityOptions {
   browserApi: BrowserLike;
@@ -31,15 +33,19 @@ export function createSiteAuthority({ browserApi, profile = PROFILE, loadAddress
   crypto = globalThis.crypto, stopTimeoutMs = 2000, nativeTimeoutMs }: SiteAuthorityOptions): SiteAuthority {
   const production = profile?.kind === PRODUCTION;
   const native = production ? createNativeSettings({ browserApi, profile, ...(nativeTimeoutMs === undefined ? {} : { timeoutMs: nativeTimeoutMs }) }) : null;
+  // Set once nothing is left to stage. `paused` marks that a candidate now waits beside a store that was in use.
   let stageAttempted = false;
+  let paused = false;
   const epoch = crypto.randomUUID();
   let counter = 0;
   let stopCounter = 0;
   let queue: Promise<unknown> = Promise.resolve();
-  let initialized = false;
+  // Whether `state` comes from a read that says something about the stored policy.
+  let established = false;
   let cleanupComplete = false;
   let activeMutations = 0;
   let state = UNREADABLE;
+  let latest: FreshSettings = UNREADABLE;
   let expectedWrite: string | null = null;
   const stopTotals: StopSummary = { acknowledged: 0, reloadNeeded: 0 };
   const contexts = new Set<DocumentContext>();
@@ -47,6 +53,11 @@ export function createSiteAuthority({ browserApi, profile = PROFILE, loadAddress
   const closing = new Map<string, number>();
   const revision = () => `${epoch}:${counter}`;
   const originOf = (url: unknown) => normalizeOrigin(url, profile);
+  // A page that changes its own address stays the same document. A replaced one closes its port, or loses it to the next one.
+  // Addresses that the profile does not allow, or that are none, have no origin and so belong to another document.
+  const staysOn = (context: DocumentContext, url: string | undefined) => {
+    try { return originOf(documentUrl(url)) === context.origin; } catch { return false; }
+  };
   const isClosed = (origin: string) => closing.has(ALL_ORIGINS) || closing.has(origin);
   const usable = (stored: StoredSettings) => isUsable(stored, production);
 
@@ -119,56 +130,65 @@ export function createSiteAuthority({ browserApi, profile = PROFILE, loadAddress
     return summarizeStops(await stopContexts(context => context.origin === origin));
   }
 
-  async function readNative(): Promise<StoredSettings> {
-    const closed = (reason: string): StoredSettings => ({ state: nativeReason(reason), settings: null, nativeRevision: null, legacyPresent: false });
+  const closed = (reason: string): FreshSettings => ({ state: reason === 'migration-pending' ? reason : nativeReason(reason), settings: null,
+    nativeRevision: null, legacyPresent: false, transient: TRANSIENT_ERRORS.includes(reason) });
+
+  async function readNative(): Promise<FreshSettings> {
     try {
       const result = await native!.read();
-      if (result.state === 'ok') return { state: 'ok', settings: result.settings, nativeRevision: result.nativeRevision, legacyPresent: false };
-      return closed(result.state);
+      if (result.state !== 'ok') return closed(result.state);
+      return { ...result, legacyPresent: false, canStageLegacy: result.canStageLegacy === true };
     } catch { return closed('native-unavailable'); }
   }
 
-  async function readFresh() {
-    if (production) return readNative();
+  async function readFresh(): Promise<FreshSettings> {
+    if (production) return stageLegacy(await readNative());
     try { return await readSettings(browserApi?.storage?.local, profile); }
     catch { return UNREADABLE; }
   }
 
-  async function stageLegacy(current: StoredSettings) {
-    if (!production || stageAttempted || current.state !== 'native-settings-absent') return;
-    stageAttempted = true;
+  /** A read that is offered the old policy only counts once that policy is staged, or there is none to stage. */
+  async function stageLegacy(current: FreshSettings): Promise<FreshSettings> {
+    // Beside a store that somebody has chosen, browser storage is never read.
+    const beside = current.state === 'ok' && current.canStageLegacy === true;
+    if (!beside && current.state !== 'native-settings-absent') return current;
+    // Such a read is older than the candidate.
+    if (paused && beside) return closed('migration-pending');
+    if (stageAttempted) return current;
+    // An absent store denies everything already. A failure to stage says nothing about the stored policy.
+    const failed = (reason: string): FreshSettings => beside ? { ...closed(reason), transient: true } : current;
     try {
       const stored = await browserApi.storage.local.get(POLICY_KEY);
-      if (!stored || typeof stored !== 'object' || !Object.hasOwn(stored, POLICY_KEY)) return;
-      await native!.stageImport(validateSettings(stored[POLICY_KEY], profile));
-    } catch {}
+      if (!stored || typeof stored !== 'object' || !Object.hasOwn(stored, POLICY_KEY)) { stageAttempted = true; return current; }
+      // An old policy that cannot be validated cannot be staged either, and may hold exclusions.
+      const { state: outcome } = await native!.stageImport(validateSettings(stored[POLICY_KEY], profile));
+      if (outcome !== 'ok' && outcome !== 'migration-pending' && outcome !== 'native-already-active') return failed(outcome);
+      stageAttempted = true;
+      // The store was chosen since it was read, or the old policy adds nothing to it.
+      if (outcome === 'native-already-active') return beside ? await readNative() : current;
+      paused ||= beside;
+      return beside ? closed('migration-pending') : current;
+    } catch { return failed('native-unavailable'); }
+  }
+
+  // A transient read neither becomes nor replaces the state that documents work under.
+  function adopt(next: FreshSettings) {
+    if (next.transient) return false;
+    const changed = established && settingsSnapshot(next) !== settingsSnapshot(state);
+    state = next;
+    established = true;
+    return changed;
   }
 
   async function refresh() {
-    const next = await readFresh();
-    const changed = initialized && settingsSnapshot(next) !== settingsSnapshot(state);
-    state = next;
-    if (changed) invalidateAll();
-    return next;
-  }
-
-  async function retireOldRegistrations() {
-    try {
-      const scripting = browserApi?.scripting;
-      if (!scripting?.getRegisteredContentScripts || !scripting?.unregisterContentScripts) return false;
-      const owned = (script: { id: string }) => typeof script?.id === 'string' && script.id.startsWith(OLD_SCRIPT_PREFIX);
-      const stale = (await scripting.getRegisteredContentScripts()).filter(owned).map(script => script.id);
-      if (!stale.length) return true;
-      await scripting.unregisterContentScripts({ ids: stale });
-      return !(await scripting.getRegisteredContentScripts()).some(owned);
-    } catch { return false; }
+    latest = await readFresh();
+    if (adopt(latest)) invalidateAll();
+    return latest;
   }
 
   async function reconcileInternal() {
     await refresh();
-    cleanupComplete = await retireOldRegistrations();
-    initialized = true;
-    await stageLegacy(state);
+    cleanupComplete = await retireOldRegistrations(browserApi);
     return cleanupComplete;
   }
 
@@ -187,11 +207,11 @@ export function createSiteAuthority({ browserApi, profile = PROFILE, loadAddress
     try {
       if (!isProfileLocation(new URL(sender.url!), profile)) return null;
       origin = originOf(sender.url);
-      url = documentUrl(sender.url);
+      url = new URL(sender.url!).href;
     } catch { return null; }
     const previous = documents.get(tabId);
     if (previous) void invalidateDocument(previous);
-    const context: DocumentContext = { port, tabId, origin, url, live: true, revoked: false, documentEpoch: crypto.randomUUID(),
+    const context: DocumentContext = { port, tabId, origin, url, routeGeneration: 0, live: true, revoked: false, documentEpoch: crypto.randomUUID(),
       documentId: sender.documentId ?? null, stops: new Map() };
     contexts.add(context);
     documents.set(context.tabId, context);
@@ -205,6 +225,7 @@ export function createSiteAuthority({ browserApi, profile = PROFILE, loadAddress
   async function authorize(context: DocumentContext, operation: unknown): Promise<AuthorizationResult> {
     const denied = (reason: string): Denied => ({ ok: false, reason });
     const revoked = (reason: string) => { context.revoked = true; return denied(reason); };
+    const askedAt = context.routeGeneration;
     try {
       await ready;
       if (!contexts.has(context) || !context.live || context.revoked || !OPERATIONS.includes(operation as string)) return denied('invalid-document');
@@ -214,10 +235,12 @@ export function createSiteAuthority({ browserApi, profile = PROFILE, loadAddress
       if (!contexts.has(context) || !context.live) return denied('invalid-document');
       if (isClosed(context.origin) || activeMutations > 0) return denied('policy-changing');
       const captured = revision();
-      const current = () => contexts.has(context) && context.live && documents.get(context.tabId) === context &&
+      const current = () => contexts.has(context) && context.live && !context.revoked && documents.get(context.tabId) === context &&
         captured === revision() && !isClosed(context.origin);
       const stored = await readFresh();
       if (!current()) return denied('stale');
+      if (stored.transient) return denied(stored.state);
+      if (!established) adopt(stored);
       if (settingsSnapshot(stored) !== settingsSnapshot(state)) {
         if (activeMutations > 0) return denied('policy-changing');
         invalidateAll();
@@ -230,11 +253,12 @@ export function createSiteAuthority({ browserApi, profile = PROFILE, loadAddress
       if (!policy.enabled || policy.origin !== context.origin) return denied('site-not-allowed');
       const tab = await browserApi.tabs.get(context.tabId);
       if (!current()) return denied('stale');
-      if (tab?.id !== context.tabId || documentUrl(tab.url) !== context.url) return revoked('stale-document');
+      if (tab?.id !== context.tabId || !staysOn(context, tab.url)) return revoked('stale-document');
       const permitted = await granted(hostPattern(context.origin));
       if (!current()) return denied('stale');
       if (!permitted) return revoked('needs-permission');
-      return { ok: true, revision: captured, origin: context.origin, documentEpoch: context.documentEpoch, policy: { ...policy } };
+      const { origin, documentEpoch, routeGeneration } = context;
+      return { ok: true, revision: captured, origin, documentEpoch, routeGeneration, routeMoved: routeGeneration !== askedAt, policy: { ...policy } };
     } catch { return denied('authorization-unavailable'); }
   }
 
@@ -256,7 +280,8 @@ export function createSiteAuthority({ browserApi, profile = PROFILE, loadAddress
       const context = documents.get(tabId);
       if (!context?.live) return denied(await explainMissing(tabId));
       const tab = await browserApi.tabs.get(tabId);
-      if (tab?.id !== tabId || tab.active === false || documentUrl(tab.url) !== context.url) return denied('stale-document');
+      if (tab?.id !== tabId || tab.active === false) return denied('stale-document');
+      if (!staysOn(context, tab.url)) { context.revoked = true; return denied('stale-document'); }
       const approved = await authorize(context, 'scan');
       if (!approved.ok) return denied(approved.reason);
       return contexts.has(context) && context.live ? { ok: true, documentEpoch: context.documentEpoch } : denied('stale-document');
@@ -325,11 +350,13 @@ export function createSiteAuthority({ browserApi, profile = PROFILE, loadAddress
 
   async function getState(): Promise<SettingsState> {
     await enqueue(reconcileInternal);
-    const reported = !production || state.state === 'ok' ? state.state : state.state === 'native-settings-absent' ? 'absent' : 'unreadable';
+    // The latest read is reported, also when it was transient and left the state as it is.
+    const read = latest;
+    const reported = !production || read.state === 'ok' ? read.state : read.state === 'native-settings-absent' ? 'absent' : 'unreadable';
     return { revision: revision(), state: reported as SettingsState['state'], readOnly: production, source: production ? 'native' : 'local',
-      ...(production && state.state !== 'ok' ? { nativeError: state.state } : {}),
-      settings: state.settings ? validateSettings(state.settings, profile) : null,
-      legacyPresent: state.legacyPresent === true, stops: { ...stopTotals } };
+      ...(production && read.state !== 'ok' ? { nativeError: read.state } : {}),
+      settings: read.settings ? validateSettings(read.settings, profile) : null,
+      legacyPresent: read.legacyPresent === true, stops: { ...stopTotals } };
   }
 
   function storageChanged(changes: StorageChangesLike, area?: string) {
@@ -350,9 +377,11 @@ export function createSiteAuthority({ browserApi, profile = PROFILE, loadAddress
   function tabChanged(tabId: number, changeInfo: TabChangeLike) {
     const context = documents.get(tabId);
     if (!context || typeof changeInfo?.url !== 'string') return;
-    let same = false;
-    try { same = documentUrl(changeInfo.url) === context.url; } catch {}
-    if (!same) void invalidateDocument(context);
+    if (!staysOn(context, changeInfo.url)) { void invalidateDocument(context); return; }
+    const { href } = new URL(changeInfo.url);
+    if (href === context.url) return;
+    context.url = href;
+    context.routeGeneration += 1;
   }
 
   function tabRemoved(tabId: number) {

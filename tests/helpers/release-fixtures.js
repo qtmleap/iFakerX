@@ -117,6 +117,7 @@ async function writeTemplate() {
   await write(path.join(root, 'package.json'), '{"type":"module"}');
   // The sources and what they generate. The fixture writes its own address data.
   for (const filename of EXTENSION_SOURCE_FILES.filter(name => !DATA_FILES.includes(name))) await write(path.join(root, 'extension', filename), await fs.readFile(path.join(repository, 'extension', filename)));
+  await write(path.join(root, 'extension/data/names.json'), await fs.readFile(path.join(repository, 'extension/data/names.json')));
   await write(path.join(root, 'data/names/metadata.json'), await fs.readFile(path.join(repository, 'data/names/metadata.json')));
   await writeCurrentPhoneData(root);
   const fixtureImport = nextImport();

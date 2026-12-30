@@ -6,6 +6,8 @@ on:
     branches:
       - master
       - develop
+  schedule:
+    - cron: '0 3 * * 1'
   workflow_dispatch:
     inputs:
       run_ui_tests:
@@ -92,6 +94,7 @@ jobs:
     env:
       # A cold Swift module cache on a shared runner is far slower than a developer Mac.
       IFAKERX_SWIFTC_TIMEOUT_MS: "300000"
+      PLAYWRIGHT_VERSION: "1.66.1"
       # Secrets are withheld from the pull requests of forks, which therefore cannot build against the private package.
       PACKAGE_ACCESS: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
     steps:
@@ -159,7 +162,19 @@ jobs:
           command -v swiftlint >/dev/null || brew install swiftlint
           swiftlint lint --strict
 
+      - name: Cache Chromium
+        uses: actions/cache@v6
+        with:
+          path: ~/Library/Caches/ms-playwright
+          key: playwright-chromium-${{ runner.os }}-${{ runner.arch }}-${{ env.PLAYWRIGHT_VERSION }}
+
+      # The browser test loads the extension, which the headless shell cannot do, so this is the full build.
+      - name: Install Chromium
+        run: PLAYWRIGHT_BROWSERS_PATH="$HOME/Library/Caches/ms-playwright" bunx "playwright@$PLAYWRIGHT_VERSION" install chromium --no-shell
+
       - name: Unit tests
+        env:
+          IFAKERX_REQUIRE_BROWSER_E2E: '1'
         run: |
           mkdir -p artifacts
           files=()
@@ -393,14 +408,15 @@ jobs:
       - name: Release preflight
         run: node scripts/release/release.mjs preflight --root "$GITHUB_WORKSPACE"
 
-  # Never part of a pull request or push: a manual run asks for it.
+  # Never part of a pull request or push: a manual run asks for it, and the weekly schedule runs every device.
   ui:
     name: Native UI Test
-    if: github.event_name == 'workflow_dispatch' && inputs.run_ui_tests
+    if: (github.event_name == 'workflow_dispatch' && inputs.run_ui_tests) || github.event_name == 'schedule'
     runs-on: macos-15
-    timeout-minutes: 120
+    timeout-minutes: 180
     env:
       IFAKERX_NATIVE_ARTIFACT_FLAVOR: public-hme
+      # A schedule has no inputs, and the empty value selects every device.
       IFAKERX_TEST_DEVICE: ${{ inputs.ui_test_device }}
     steps:
       - name: Checkout
@@ -444,12 +460,17 @@ jobs:
           echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
           xcodebuild -version
 
-      # scripts/test-native-host-ui.sh creates its devices with this runtime.
-      - name: Install the iOS 26.5 Simulator runtime
+      # scripts/test-native-host-ui.sh creates its devices with these runtimes; only the older iPhone, part of the full run, needs 17.5.
+      - name: Install the iOS Simulator runtimes
         run: |
-          if ! grep -q 'SimRuntime.iOS-26-5' <<<"$(xcrun simctl list runtimes)"; then
-            xcodebuild -downloadPlatform iOS -buildVersion 26.5
-          fi
+          set -euo pipefail
+          versions=(26.5)
+          if [ -z "$IFAKERX_TEST_DEVICE" ]; then versions+=(17.5); fi
+          for version in "${versions[@]}"; do
+            if ! grep -q "SimRuntime.iOS-${version//./-}" <<<"$(xcrun simctl list runtimes)"; then
+              xcodebuild -downloadPlatform iOS -buildVersion "$version"
+            fi
+          done
 
       - name: Mint QuantumLeap token (GitHub App)
         id: quantumleap-token
@@ -502,7 +523,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: native-ui-tests-${{ inputs.ui_test_device }}
+          name: native-ui-tests-${{ inputs.ui_test_device || 'matrix' }}
           path: |
             artifacts/ui-results
             !artifacts/ui-results/DerivedData

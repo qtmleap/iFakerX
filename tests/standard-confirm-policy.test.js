@@ -16,13 +16,13 @@ test('addresses load only as needed; failures keep safe fields usable', async ()
   assert.equal(run.counts.fill, 1); assert.equal(run.document.querySelector('#postal').value, '');
 });
 
-test('generation, final policy and partial write failures do not retry', async () => {
+test('final policy and partial write failures do not retry, and a failed generation only by another gesture', async () => {
   for (const failure of ['generate', 'policy', 'fill']) {
     const run = fixture({ ...(failure === 'generate' ? { generate: () => { throw new Error('failed'); } } : {}),
       ...(failure === 'policy' ? { readPolicy: current => current.counts.confirm ? Promise.reject(new Error('denied')) : POLICY } : {}),
       ...(failure === 'fill' ? { fill: () => ({ ok: false, reason: 'stale', filled: [] }) } : {}) });
-    await run.controller.start(); await run.touch(); await run.touch('#given');
-    assert.equal(run.counts.generate, 1); assert.equal(run.counts.fill, failure === 'fill' ? 1 : 0);
+    await run.controller.start(); await run.touch(); assert.equal(run.counts.generate, 1); await run.touch('#given');
+    assert.equal(run.counts.generate, failure === 'generate' ? 2 : 1); assert.equal(run.counts.fill, failure === 'fill' ? 1 : 0);
   }
 });
 

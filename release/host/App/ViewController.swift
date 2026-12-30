@@ -46,6 +46,18 @@ final class HostSafariState: ObservableObject {
     @Published private(set) var status: HostExtensionStatus = .checking
     @Published var showSettingsHelp = false
     private var revision = 0
+    #if DEBUG
+    /// UI tests cannot switch the extension, so they list the states that Safari reports, one per foreground session.
+    private static let debugStatuses: [HostExtensionStatus] = {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let flag = arguments.firstIndex(of: "-IFakerXDebugExtensionStatus"), let value = arguments.dropFirst(flag + 1).first else { return [] }
+        let known: [Substring: HostExtensionStatus] = ["disabled": .disabled, "enabled": .enabled]
+        return value.split(separator: ",").compactMap { known[$0] }
+    }()
+
+    private var debugStatusIndex = 0
+    private var debugBackgroundObserver: AnyCancellable?
+    #endif
     private static var extensionIdentifier: String? {
         guard let value = Bundle.main.object(forInfoDictionaryKey: "IFakerXExtensionBundleIdentifier") as? String, !value.isEmpty else { return nil }
         return value
@@ -59,6 +71,17 @@ final class HostSafariState: ObservableObject {
     func refresh() {
         revision += 1
         let requestRevision = revision
+        #if DEBUG
+        if !Self.debugStatuses.isEmpty {
+            // Not counted per refresh: one launch refreshes on appearance and again on activation.
+            if debugBackgroundObserver == nil {
+                debugBackgroundObserver = NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)
+                    .sink { [weak self] _ in self?.debugStatusIndex += 1 }
+            }
+            status = Self.debugStatuses[min(debugStatusIndex, Self.debugStatuses.count - 1)]
+            return
+        }
+        #endif
         guard #available(iOS 26.2, *) else { status = .unknown; return }
         guard let identifier = Self.extensionIdentifier else { status = .failed; return }
         status = .checking

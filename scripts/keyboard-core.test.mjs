@@ -20,7 +20,7 @@ test.after(() => {
   for (const directory of ownedTemporaryDirectories) fs.rmSync(directory, { recursive: true, force: true });
 });
 const { prepareKeyboardData } = await import('./release/keyboard-data.mjs');
-const { NAME_DATA } = await import('../extension/name-data.js');
+const NAME_DATA = JSON.parse(fs.readFileSync(path.join(root, 'extension/data/names.json'), 'utf8'));
 const canonicalIndex = JSON.parse(fs.readFileSync(path.join(root, 'extension/data/index.json'), 'utf8'));
 
 let prepared;
@@ -34,8 +34,6 @@ async function preparedData() {
 
 function fakeRepository() {
   const repo = temp();
-  fs.mkdirSync(path.join(repo, 'extension'), { recursive: true });
-  fs.copyFileSync(path.join(root, 'extension/name-data.js'), path.join(repo, 'extension/name-data.js'));
   fs.cpSync(path.join(root, 'extension/data'), path.join(repo, 'extension/data'), { recursive: true });
   return repo;
 }
@@ -54,7 +52,7 @@ test('resources map exactly names, index and the 47 canonical shards to their SH
   assert.equal(onDisk.length, expected.length);
   assert.equal(provenance.total, canonicalIndex.total);
   assert.equal(provenance.shardCount, 47);
-  assert.equal(provenance.nameDataSha256, sha(fs.readFileSync(path.join(root, 'extension/name-data.js'))));
+  assert.equal(provenance.nameDataSha256, sha(fs.readFileSync(path.join(root, 'extension/data/names.json'))));
   assert.equal(provenance.indexSha256, sha(fs.readFileSync(path.join(root, 'extension/data/index.json'))));
 });
 
@@ -97,7 +95,7 @@ test('refuses a tampered shard, count, name file or unsafe path', async () => {
   await mutate(repo => {
     const file = path.join(repo, 'extension/data/index.json');
     const index = JSON.parse(fs.readFileSync(file, 'utf8'));
-    index.files[0].path = '../name-data.js';
+    index.files[0].path = '../names.json';
     fs.writeFileSync(file, JSON.stringify(index));
   }, /unsafe|path/i);
   await mutate(repo => {
@@ -113,7 +111,7 @@ test('refuses a tampered shard, count, name file or unsafe path', async () => {
     fs.writeFileSync(path.join(repo, 'elsewhere.json'), bytes);
     fs.symlinkSync(path.join(repo, 'elsewhere.json'), target);
   }, /symlink|regular/i);
-  await mutate(repo => fs.writeFileSync(path.join(repo, 'extension/name-data.js'), 'export const NAME_DATA = { family: [] };'), /name/i);
+  await mutate(repo => fs.writeFileSync(path.join(repo, 'extension/data/names.json'), '{"family":[]}'), /name/i);
 });
 
 test('refuses a non-empty output directory', async () => {

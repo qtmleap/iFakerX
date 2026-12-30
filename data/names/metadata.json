@@ -1,9 +1,9 @@
 {
   "version": 1,
   "provenance": {
-    "source": "user-supplied",
+    "source": "first-party",
     "declaredFictional": true,
-    "license": "not-supplied"
+    "license": "not-applicable"
   },
   "sources": {
     "given_names.csv": {
@@ -54,7 +54,7 @@
     }
   },
   "output": {
-    "sha256": "17a2274b972f33c2c49b5221ca444921f3a5bd8cb1cadcac6256fffb30bf0c67",
-    "bytes": 621175
+    "sha256": "3e39aeeed5054a4e43b5fc0ec23ae231444740e5baa41a3fde60127e7420064e",
+    "bytes": 541120
   }
 }

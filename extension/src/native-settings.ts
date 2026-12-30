@@ -62,20 +62,23 @@ export function createNativeSettings({ browserApi, profile, crypto = globalThis.
     finally { try { clearTimeout(timer); } catch {} }
   }
 
-  function failureOf(requestId: string, reply: Untrusted, successKeys: readonly string[]): NativeFailure | null {
+  function failureOf(requestId: string, reply: Untrusted, successKeys: readonly string[], optionalKeys: readonly string[] = []): NativeFailure | null {
     if (!isRecord(reply) || reply.protocol !== PROTOCOL || reply.requestId !== requestId) return 'native-invalid-settings';
     if (Object.hasOwn(reply, 'error')) {
       return hasExactKeys(reply, ['protocol', 'requestId', 'error']) && NATIVE_ERRORS.includes(reply.error as NativeError) ? reply.error as NativeError : 'native-invalid-settings';
     }
-    return hasExactKeys(reply, ['protocol', 'requestId', ...successKeys]) ? null : 'native-invalid-settings';
+    const present = optionalKeys.filter((key) => Object.hasOwn(reply, key));
+    return hasExactKeys(reply, ['protocol', 'requestId', ...successKeys, ...present]) ? null : 'native-invalid-settings';
   }
 
   async function read(): Promise<NativeReadResult> {
     const { outcome, requestId, reply } = await exchange({ operation: 'get-settings' });
     if (outcome) return failure(outcome);
-    const rejected = failureOf(requestId, reply, ['snapshot']);
+    const rejected = failureOf(requestId, reply, ['snapshot'], ['canStageLegacy']);
     if (rejected) return failure(rejected);
-    try { return { state: 'ok', ...validateSnapshot(reply!.snapshot, profile) }; }
+    const offer = Object.hasOwn(reply!, 'canStageLegacy') ? reply!.canStageLegacy : false;
+    if (typeof offer !== 'boolean') return failure('native-invalid-settings');
+    try { return { state: 'ok', ...validateSnapshot(reply!.snapshot, profile), ...(offer ? { canStageLegacy: true } : {}) }; }
     catch { return failure('native-invalid-settings'); }
   }
 

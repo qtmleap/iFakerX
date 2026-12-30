@@ -1,19 +1,20 @@
 import { normalizePasswordPolicy } from './generator-core.ts';
 import { localized, type LocalizedText } from './page-notice.ts';
 import type { AddressRole, FieldRole, FillResult, NameRole } from './analyzer-types.ts';
-import type { InlinePolicy } from './page-types.ts';
+import type { GestureIntent, InlinePolicy, LoadWait } from './page-types.ts';
 
 export const INLINE_ADDRESS_ROLES: readonly FieldRole[] = ['postal', 'prefecture', 'city', 'town'];
 export const INLINE_NAME_ROLES: readonly FieldRole[] = ['family', 'given', 'fullName', 'familyKana', 'givenKana', 'fullKana', 'username'];
 export const INLINE_VALUE_KEYS = { postal: 'postalCode', prefecture: 'prefecture', city: 'city', town: 'town' } as const satisfies Record<AddressRole, string>;
 export const INLINE_CANDIDATE_KEYS = ['family', 'given', 'fullName', 'familyKana', 'givenKana', 'fullKana', 'username', 'password', 'birthday'] as const satisfies readonly (NameRole | 'password' | 'birthday')[];
 
-// The page script cannot load the catalogs, so this is the wording of confirm_fill and inline_notice_* in _locales.
+// The page script cannot load the catalogs, so this is the wording of confirm_fill, inline_notice_partial and inline_notice_unfilled in _locales.
 const CONFIRM_MESSAGES: LocalizedText = { en: 'iFakerX: Fill the empty fields of this form with dummy data?', ja: 'iFakerX：このフォームの空欄にダミーデータを入力しますか？' };
 const NOTICE_MESSAGES = {
   partial: { en: 'iFakerX: Some fields could not be filled. Check the form before you continue.', ja: 'iFakerX：入力できなかった項目があります。続ける前にフォームを確認してください。' },
   unfilled: { en: 'iFakerX: Nothing was filled because the page changed or does not accept the data. Reload the page to try again.',
     ja: 'iFakerX：ページが変化したか、データを受け付けないため、何も入力しませんでした。再試行するにはページを再読み込みしてください。' },
+  unprepared: { en: "iFakerX: Couldn't prepare dummy data. Try again.", ja: 'iFakerX：ダミーデータを準備できませんでした。もう一度お試しください。' },
 } as const satisfies Record<string, LocalizedText>;
 export type FillNotice = keyof typeof NOTICE_MESSAGES;
 
@@ -26,11 +27,14 @@ export function noticeForFill(result: FillResult): FillNotice | null {
   return result.filled?.length ? 'partial' : 'unfilled';
 }
 
-export function inlinePolicyKey(value: unknown): string {
+function stableKey(value: unknown): string {
   if (!value || typeof value !== 'object') return JSON.stringify(value);
-  if (Array.isArray(value)) return `[${value.map(inlinePolicyKey).join(',')}]`;
-  return JSON.stringify(Object.keys(value).sort().map((key) => [key, inlinePolicyKey((value as Record<string, unknown>)[key])]));
+  if (Array.isArray(value)) return `[${value.map(stableKey).join(',')}]`;
+  return JSON.stringify(Object.keys(value).sort().map((key) => [key, stableKey((value as Record<string, unknown>)[key])]));
 }
+
+/** Tells policies apart. The route is left out, as leaving an address and returning ends the pending work but not the permission. */
+export const inlinePolicyKey = ({ routeGeneration, routeMoved, ...policy }: InlinePolicy): string => stableKey(policy);
 
 // What the signup analysis reads besides the form itself: its headings, labels, title, and what may cover or hide it.
 const FORM_EVIDENCE = 'form,input,select,textarea,label,h1,h2,h3,[role=heading],title,dialog,style';
@@ -49,6 +53,62 @@ export function mayRevealForm(document: Document, { type, target, attributeName,
 // The root elements carry the state of the whole page, so their first change is worth one more look.
 export function changesPageState(document: Document, { type, target }: MutationRecord): boolean {
   return type === 'attributes' && (target === document.documentElement || target === document.body);
+}
+
+const LOAD_WAIT_MS = 5000;
+const LOAD_RETRY_MS = 500;
+const LOAD_MAX_RETRIES = 10;
+
+/** Repeats an attempt while a page still builds its form, until the attempt stops the wait or the wait expires. */
+export function createLoadWait({ document, idle, attempt, expire }: { document: Document; idle(): boolean; attempt(): Promise<void>; expire(): void }) {
+  const window = document.defaultView!;
+  let current: LoadWait | null = null;
+
+  function stop() {
+    if (!current) return;
+    const waiting = current;
+    current = null;
+    waiting.observer.disconnect();
+    window.clearTimeout(waiting.timer);
+    if (waiting.retryTimer !== null) window.clearTimeout(waiting.retryTimer);
+  }
+
+  async function retry(waiting: LoadWait) {
+    waiting.retryTimer = null;
+    if (current !== waiting) return;
+    if (window.performance.now() >= waiting.deadline || waiting.retries >= LOAD_MAX_RETRIES) { expire(); return; }
+    waiting.dirty = false;
+    waiting.retries++;
+    try { await attempt(); } catch { expire(); return; }
+    if (current !== waiting) return;
+    if (waiting.retries >= LOAD_MAX_RETRIES) { expire(); return; }
+    if (waiting.dirty) queue();
+  }
+
+  function queue() {
+    const waiting = current;
+    if (!waiting) return;
+    waiting.dirty = true;
+    if (waiting.retryTimer !== null || !idle()) return;
+    waiting.retryTimer = window.setTimeout(() => { void retry(waiting); }, LOAD_RETRY_MS);
+  }
+
+  // Every retry costs a native policy read, so unrelated page activity must not cause one.
+  function onMutations(records: MutationRecord[]) {
+    if (!current || current.dirty) return;
+    const pageState = !current.pageStateSeen && records.some(record => changesPageState(document, record));
+    if (pageState) current.pageStateSeen = true;
+    if (pageState || records.some(record => mayRevealForm(document, record))) queue();
+  }
+
+  function start() {
+    const observer = new window.MutationObserver(onMutations);
+    current = { observer, deadline: window.performance.now() + LOAD_WAIT_MS, retries: 0, dirty: false, pageStateSeen: false,
+      retryTimer: null, timer: window.setTimeout(expire, LOAD_WAIT_MS) };
+    observer.observe(document, { childList: true, subtree: true, attributes: true, characterData: true });
+  }
+
+  return { start, stop, active: () => current !== null };
 }
 
 export function validPasswordPolicy(value: unknown): boolean {
@@ -95,4 +155,14 @@ export function nextFocusable(document: Document, previous: EventTarget | null, 
     .sort((left, right) => left.priority - right.priority || left.index - right.index).map((entry) => entry.element);
   const previousIndex = ordered.indexOf(previous as HTMLElement);
   return previousIndex >= 0 ? ordered[previousIndex + (backwards ? -1 : 1)] || null : null;
+}
+
+/** The control that a gesture was meant for, once it has the focus. */
+export function intendedTarget(document: Document, intent: GestureIntent | null): EventTarget | null {
+  if (!intent) return null;
+  const target = intent.kind === 'tab' ? nextFocusable(document, intent.target, intent.shiftKey) :
+    (intent.target as Element | null)?.closest?.('label')?.control || intent.target;
+  if (!target || document.activeElement !== target || (intent.focusTarget && intent.focusTarget !== target) ||
+    (intent.kind === 'tab' && intent.focusTarget !== target)) return null;
+  return target;
 }

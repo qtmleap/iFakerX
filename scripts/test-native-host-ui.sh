@@ -5,7 +5,7 @@ set -euo pipefail
 project="$1"
 output="$2"
 shift 2
-flavor="${IFAKERX_NATIVE_ARTIFACT_FLAVOR:-standard}"
+flavor="${IFAKERX_NATIVE_ARTIFACT_FLAVOR:-public-hme}"
 # The tests run the Debug configuration, whose conditions the project does not add on its own once they are passed here.
 case "$flavor" in
     standard) flavor_conditions="" ;;
@@ -57,12 +57,14 @@ printf '%s\n' "$device_set" > "$output/device-set.txt"
 simctl list devices booted --json > "$output/booted-before.json"
 ps -axo pid,command | grep '[S]imulator.app/Contents/MacOS/Simulator' > "$output/simulator-processes-before.txt" || true
 
+matched_devices=0
 for specification in \
     'iphone|com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro|com.apple.CoreSimulator.SimRuntime.iOS-26-5' \
     'ipad|com.apple.CoreSimulator.SimDeviceType.iPad-Air-11-inch-M3|com.apple.CoreSimulator.SimRuntime.iOS-26-5' \
     'older-iphone|com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation|com.apple.CoreSimulator.SimRuntime.iOS-17-5'; do
     IFS='|' read -r label device_type runtime <<< "$specification"
     if [ -n "${IFAKERX_TEST_DEVICE:-}" ] && [ "$label" != "$IFAKERX_TEST_DEVICE" ]; then continue; fi
+    matched_devices=$((matched_devices + 1))
     device=$(simctl create "iFakerX-owned-${label}-$$" "$device_type" "$runtime")
     if [ -z "$device" ]; then printf 'Device creation returned no identifier\n' >&2; exit 1; fi
     owned_devices+=("$device")
@@ -82,7 +84,14 @@ for specification in \
     test_pid=$!
     wait "$test_pid"
     test_pid=""
+    # xcodebuild also exits 0 when nothing was selected to run, and when every test was skipped.
+    if ! grep -Eq "Test Case .* passed" "$output/${label}-tests.log"; then
+        printf 'No test passed on %s: see %s\n' "$label" "$output/${label}-tests.log" >&2; exit 1
+    fi
     xcrun xcresulttool export attachments --path "$output/${label}.xcresult" \
         --output-path "$output/${label}-screenshots" > "$output/${label}-screenshots.log"
     simctl shutdown "$device" >> "$output/cleanup.log" 2>&1 || true
 done
+if [ "$matched_devices" = 0 ]; then
+    printf 'Unknown IFAKERX_TEST_DEVICE "%s": expected iphone, ipad or older-iphone\n' "${IFAKERX_TEST_DEVICE:-}" >&2; exit 2
+fi

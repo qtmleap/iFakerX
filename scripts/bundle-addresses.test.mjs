@@ -34,8 +34,13 @@ test('buildAddressBundle is deterministic and keeps the source intact', () => {
   fs.writeFileSync(metadataPath, JSON.stringify({ source: 's', sourceUrl: 'u', licenseSummary: 'l', licensePage: 'p', processing: 'x', archiveSha256: 'a'.repeat(64) }));
   const before = fs.readFileSync(sourcePath);
   const readOut = (name) => fs.readdirSync(name).sort().map((file) => fs.readFileSync(path.join(name, file), 'utf8'));
+  fs.mkdirSync(path.join(directory, 'one'));
+  for (const name of ['names.json', 'addresses-99.json']) fs.writeFileSync(path.join(directory, 'one', name), '{}');
   const first = buildAddressBundle({ sourcePath, metadataPath, outDir: path.join(directory, 'one') });
   buildAddressBundle({ sourcePath, metadataPath, outDir: path.join(directory, 'two') });
+  assert.equal(fs.readFileSync(path.join(directory, 'one', 'names.json'), 'utf8'), '{}', 'the name data is not an address file');
+  assert.equal(fs.existsSync(path.join(directory, 'one', 'addresses-99.json')), false, 'a stale shard is removed');
+  fs.rmSync(path.join(directory, 'one', 'names.json'));
   assert.deepEqual(readOut(path.join(directory, 'one')), readOut(path.join(directory, 'two')));
   assert.equal(first.total, 47);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(directory, 'one', 'addresses-01.json'), 'utf8')), { prefecture: '県0', rows: [['0000000', '市', '町0']] });

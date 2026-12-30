@@ -105,9 +105,16 @@ extension NativeHostFlowTests {
                 assertAccessibleGuide()
                 XCTAssertTrue(app.buttons["guide-later"].isHittable)
                 capture("accessibility-\(language)-\(page)-portrait")
-                rotate(.landscapeLeft)
-                assertAccessibleGuide()
-                capture("accessibility-\(language)-\(page)-landscape")
+                if isPad {
+                    rotate(.landscapeLeft)
+                    assertAccessibleGuide()
+                    capture("accessibility-\(language)-\(page)-landscape")
+                } else {
+                    XCUIDevice.shared.orientation = .landscapeLeft
+                    assertAccessibleGuide()
+                    let frame = app.windows.firstMatch.frame
+                    XCTAssertGreaterThan(frame.height, frame.width, "iPhone must stay in portrait when the device turns")
+                }
                 rotate(.portrait)
                 if page == 1 { app.buttons["guide-next"].tap() }
             }

@@ -184,14 +184,10 @@ def prepare(source_dir, output, metadata, check=False):
     surnames = parse_csv(sources["surnames.csv"].decode("utf-8-sig"), "family")
     family_json = json.loads(sources["ifakerx_surnames.json"])
     pools, statistics = build_pools(given, surnames, family_json)
-    sections = []
-    for style, rows in pools.items():
-        tuples = ",\n".join("    " + json.dumps(row, ensure_ascii=False, separators=(",", ":")) for row in rows)
-        sections.append("  " + json.dumps(style) + ": [\n" + tuples + "\n  ]")
-    module = ("export const NAME_DATA = {\n" + ",\n".join(sections) + "\n};\n").encode()
+    dataset = (json.dumps(pools, ensure_ascii=False, separators=(",", ":")) + "\n").encode()
     report = {
         "version": 1,
-        "provenance": {"source": "user-supplied", "declaredFictional": True, "license": "not-supplied"},
+        "provenance": {"source": "first-party", "declaredFictional": True, "license": "not-applicable"},
         "sources": {name: {"sha256": hashlib.sha256(data).hexdigest(), "bytes": len(data), "rows": rows}
                     for (name, data), rows in zip(sources.items(), [len(given), len(surnames), len(family_json)])},
         "selection": {"salt": SELECTION_SALT, "countPerBalancedPool": 5000, "neutralLimit": 1000,
@@ -199,16 +195,16 @@ def prepare(source_dir, output, metadata, check=False):
         "normalization": "NFKC writing and katakana reading; all ASCII romanization derived from kana; source character_count ignored",
         "counts": {style: len(rows) for style, rows in pools.items()},
         "statistics": statistics,
-        "output": {"sha256": hashlib.sha256(module).hexdigest(), "bytes": len(module)},
+        "output": {"sha256": hashlib.sha256(dataset).hexdigest(), "bytes": len(dataset)},
     }
     metadata_bytes = (json.dumps(report, ensure_ascii=False, indent=2) + "\n").encode()
     if check:
-        if output.read_bytes() != module or metadata.read_bytes() != metadata_bytes:
+        if output.read_bytes() != dataset or metadata.read_bytes() != metadata_bytes:
             raise ValueError("Name data is not up to date")
     else:
         output.parent.mkdir(parents=True, exist_ok=True)
         metadata.parent.mkdir(parents=True, exist_ok=True)
-        output.write_bytes(module)
+        output.write_bytes(dataset)
         metadata.write_bytes(metadata_bytes)
     return report
 
@@ -216,7 +212,7 @@ def prepare(source_dir, output, metadata, check=False):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--source-dir", type=Path, default=ROOT / "data/names/source")
-    parser.add_argument("--output", type=Path, default=ROOT / "extension/name-data.js")
+    parser.add_argument("--output", type=Path, default=ROOT / "extension/data/names.json")
     parser.add_argument("--metadata", type=Path, default=ROOT / "data/names/metadata.json")
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()

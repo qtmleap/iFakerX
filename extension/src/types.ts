@@ -1,11 +1,9 @@
 // Shared domain types and the messages between the page, the popup, the settings page, the background and the native app.
 // Types only: importing this file runs nothing. Inbound messages arrive as `Untrusted` and only have these shapes once checked.
-import type { NameTuple } from '../name-data.js';
 import type { PhoneData } from '../phone-data.js';
 import type { MessageSenderLike, PortLike, StorageChangesLike, TabChangeLike, Untrusted } from './browser-types.ts';
 import type { ScanResult, FillResult } from './analyzer-types.ts';
 
-export type { NameData, NameTuple } from '../name-data.js';
 export type { PhoneData } from '../phone-data.js';
 
 // Location
@@ -16,6 +14,10 @@ export type LocationLike = Pick<URL, 'href' | 'origin' | 'protocol' | 'hostname'
 // Candidates
 
 export type NameStyle = 'any' | 'male' | 'female' | 'neutral';
+/** One name: its spelling, its reading in katakana, and its reading in lowercase romaji. */
+export type NameTuple = [spelling: string, kana: string, romaji: string];
+/** The content of data/names.json, which scripts/prepare-name-data.py writes. */
+export type NameData = Record<'family' | 'male' | 'female' | 'neutral', NameTuple[]>;
 export type NamePools = Readonly<Record<'family' | NameStyle, readonly (readonly [...NameTuple])[]>>;
 /** The random numbers alone. The phone data also needs a digest, which the platform supplies when `subtle` is missing. */
 export type RandomSource = Pick<Crypto, 'getRandomValues'>;
@@ -192,7 +194,7 @@ export interface NativeSnapshot {
   migrationReceipt?: MigrationReceipt;
 }
 
-export type NativeReadResult = { state: 'ok'; settings: SiteSettings; nativeRevision: string } |
+export type NativeReadResult = { state: 'ok'; settings: SiteSettings; nativeRevision: string; canStageLegacy?: boolean } |
   { state: NativeFailure; settings: null; nativeRevision: null };
 export type NativeStageResult = { state: 'ok'; candidateId: string; candidateHash: string } | { state: NativeFailure };
 
@@ -202,7 +204,7 @@ export interface NativeSettings {
 }
 
 /** The settings as they were last read, from the native app or from the storage of the extension. */
-export type StoredSettings = Readonly<{ state: 'ok' | 'absent'; settings: SiteSettings; legacyPresent: boolean; nativeRevision?: string } |
+export type StoredSettings = Readonly<{ state: 'ok' | 'absent'; settings: SiteSettings; legacyPresent: boolean; nativeRevision?: string; canStageLegacy?: boolean } |
   { state: 'invalid' | 'unreadable' | NativeFailure; settings: null; legacyPresent: boolean; nativeRevision?: null }>;
 
 // Messages of the page port
@@ -219,6 +221,10 @@ export interface Authorization {
   revision: string;
   origin: string;
   documentEpoch: string;
+  /** Counts the addresses that the tab has shown for the document, also those that the page itself was not told of. */
+  routeGeneration: number;
+  /** Whether that count changed while the request was being answered. */
+  routeMoved: boolean;
   policy: Policy;
 }
 export type AuthorizationResult = Authorization | Denied;
@@ -306,7 +312,9 @@ export interface DocumentContext {
   readonly port: PortLike;
   readonly tabId: number;
   readonly origin: string;
-  readonly url: string;
+  /** The address that the tab showed last. */
+  url: string;
+  routeGeneration: number;
   readonly documentEpoch: string;
   readonly documentId: string | null;
   readonly stops: Map<string, { resolve: (outcome: StopOutcome) => void; timer: ReturnType<typeof setTimeout> }>;

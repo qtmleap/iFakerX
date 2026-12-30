@@ -57,7 +57,7 @@ function fixture(context, { page = true, held = [], policy = POLICY, navigation 
   };
   const generateCandidate = options => { counts.generate++; generated.push(options); return { ...VALUES }; };
   const response = value => value && value.origin && !Object.hasOwn(value, 'ok') ?
-    { ok: true, origin: ORIGIN, documentEpoch: 'epoch-1', revision: 'revision-1', policy: value } : value;
+    { ok: true, origin: ORIGIN, documentEpoch: 'epoch-1', revision: 'revision-1', routeGeneration: 0, routeMoved: false, policy: value } : value;
   const browserApi = { runtime: { id: 'unit', getURL: name => `safari-web-extension://unit/${name}`,
     onMessage: { addListener: listener => { manual = listener; }, removeListener: listener => { if (manual === listener) manual = null; } } } };
   const starting = page ? installPage({ document, browserApi, isAllowedLocation: analyzer.isAllowedLocation,

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { KEY, origin, confirmed, override, settle, fixture, defaultsFor } from './helpers/site-permissions.js';
+import { env, okReply, origin as productionOrigin } from './helpers/native-settings-env.js';
 
 test('exclude then remove leaves old contexts invalid, hides their epochs and lets a reloaded document authorize', async () => {
   const current = fixture();
@@ -24,7 +25,7 @@ test('exclude then remove leaves old contexts invalid, hides their epochs and le
   assert.equal((await current.authority.targetFor(1, current.popup)).documentEpoch, fresh.documentEpoch);
 });
 
-test('popup targets need a popup sender, the live document, the active tab and an unchanged URL', async () => {
+test('popup targets need a popup sender, the live document, the active tab and an unchanged origin', async () => {
   const current = fixture();
   const { context } = current.bind();
   assert.equal((await current.authority.targetFor(1, current.ui)).reason, 'invalid-ui-sender');
@@ -35,8 +36,54 @@ test('popup targets need a popup sender, the live document, the active tab and a
   current.tabs.set(1, { id: 1, url: origin + '/signup#section', active: true });
   assert.equal((await current.authority.targetFor(1, current.popup)).ok, true);
   current.tabs.set(1, { id: 1, url: origin + '/changed', active: true });
-  assert.equal((await current.authority.targetFor(1, current.popup)).ok, false);
+  assert.equal((await current.authority.targetFor(1, current.popup)).documentEpoch, context.documentEpoch);
+  assert.equal((await current.authority.authorize(context, 'scan')).ok, true);
+  current.tabs.set(1, { id: 1, url: 'http://127.0.0.1/signup', active: true });
+  assert.equal((await current.authority.targetFor(1, current.popup)).reason, 'stale-document');
+  assert.equal(context.revoked, true);
   assert.equal((await current.authority.authorize(context, 'scan')).ok, false);
+  current.tabs.set(1, { id: 1, url: origin + '/signup', active: true });
+  assert.equal((await current.authority.authorize(context, 'scan')).ok, false, 'a document seen on another origin stays revoked');
+});
+
+for (const operation of ['authorize', 'targetFor']) for (const url of ['about:blank', 'http://example.com/signup', undefined, '', 'https://192.0.2.1/signup',
+  'https://localhost/signup', 'https://printer.local/signup', 'data:text/html,x', `blob:${productionOrigin}/1`]) {
+  test(`${operation} revokes a production document for good once its tab shows ${url}`, async () => {
+    const { authority, browserApi, port } = env({ native: request => okReply(request) });
+    const popup = { id: 'unit', url: browserApi.runtime.getURL('popup.html') };
+    let shown = productionOrigin + '/signup';
+    browserApi.tabs.get = async id => ({ id, url: shown, active: true });
+    const context = authority.bindDocument(port());
+    const ask = () => operation === 'authorize' ? authority.authorize(context, 'fill') : authority.targetFor(1, popup);
+    assert.equal((await ask()).ok, true);
+    shown = url;
+    assert.deepEqual(await ask(), { ok: false, reason: 'stale-document' });
+    assert.equal(context.revoked, true);
+    shown = productionOrigin + '/signup';
+    assert.equal((await authority.authorize(context, 'fill')).ok, false);
+    assert.equal((await authority.targetFor(1, popup)).ok, false);
+    assert.equal(context.revoked, true);
+  });
+}
+
+test('the route of a document counts every address that its tab shows, and tells when that happened during a request', async () => {
+  const current = fixture();
+  const { context, page } = current.bind();
+  const route = async () => { const { ok, routeGeneration, routeMoved } = await current.authority.authorize(context, 'fill'); return [ok, routeGeneration, routeMoved]; };
+  assert.deepEqual(await route(), [true, 0, false]);
+  current.authority.tabChanged(1, { url: origin + '/signup' });
+  current.authority.tabChanged(1, { status: 'complete' });
+  assert.deepEqual(await route(), [true, 0, false], 'the same address is no change');
+  for (const path of ['/other', '/signup']) current.authority.tabChanged(1, { url: origin + path });
+  assert.deepEqual(await route(), [true, 2, false]);
+  let release;
+  current.flags.contains = () => new Promise(resolve => { release = resolve; });
+  const pending = route();
+  for (let index = 0; index < 20 && !release; index += 1) await settle();
+  for (const path of ['/signup#other', '/signup']) current.authority.tabChanged(1, { url: origin + path });
+  release(true);
+  assert.deepEqual(await pending, [true, 4, true]);
+  assert.deepEqual([context.live, context.revoked, current.stopsOf(page).length], [true, false, 0]);
 });
 
 test('a new authority or background restart rejects old epochs, contexts and expected revisions', async () => {
@@ -120,8 +167,19 @@ test('external storage, permission, navigation and tab lifecycle changes invalid
   navigation.authority.tabChanged(1, { status: 'loading' });
   navigation.authority.tabChanged(1, { url: origin + '/signup#hash' });
   assert.equal(navigation.stopsOf(navigating.page).length, 0);
-  navigation.authority.tabChanged(1, { url: origin + '/next' });
-  assert.equal(navigation.stopsOf(navigating.page).length, 1);
+  for (const path of ['/next', '/next?step=2#form']) {
+    navigation.authority.tabChanged(1, { url: origin + path });
+    navigation.tabs.set(1, { id: 1, url: origin + path, active: true });
+    assert.equal(navigation.stopsOf(navigating.page).length, 0, path);
+    assert.equal((await navigation.authority.authorize(navigating.context, 'fill')).ok, true, path);
+  }
+  for (const url of ['http://127.0.0.1/next', 'http://localhost:8080/next', 'https://localhost/next', 'about:blank', 'not a url', '']) {
+    const leaving = fixture(), left = leaving.bind();
+    leaving.authority.tabChanged(1, { url });
+    assert.equal(leaving.stopsOf(left.page).length, 1, url);
+    leaving.authority.tabChanged(1, { url: origin + '/signup' });
+    assert.equal((await leaving.authority.authorize(left.context, 'fill')).ok, false, url);
+  }
   const removal = fixture();
   const closing = removal.bind();
   removal.authority.tabRemoved(1);
@@ -154,6 +212,25 @@ test('an invalidation cannot revive after delayed permission responses', async (
   current.authority.invalidateAll();
   release(true);
   assert.equal((await pending).ok, false);
+});
+
+test('a request in flight cannot outlive a revocation that the popup causes meanwhile', async () => {
+  const current = fixture();
+  const { context } = current.bind();
+  let release;
+  current.flags.contains = () => new Promise(resolve => { release = resolve; });
+  const pending = current.authority.authorize(context, 'fill');
+  for (let index = 0; index < 20 && !release; index += 1) await settle();
+  assert.equal(typeof release, 'function');
+  current.tabs.set(1, { id: 1, url: 'about:blank', active: true });
+  assert.deepEqual(await current.authority.targetFor(1, current.popup), { ok: false, reason: 'stale-document' });
+  assert.equal(context.revoked, true);
+  current.tabs.set(1, { id: 1, url: origin + '/signup', active: true });
+  current.flags.contains = null;
+  release(true);
+  assert.deepEqual(await pending, { ok: false, reason: 'stale' });
+  assert.equal((await current.authority.authorize(context, 'fill')).ok, false);
+  assert.equal((await current.authority.targetFor(1, current.popup)).ok, false);
 });
 
 test('authorization resolves exclusion, site override, saved defaults and deleting an override exposes the defaults', async () => {

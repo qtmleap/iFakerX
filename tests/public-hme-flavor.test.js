@@ -97,15 +97,18 @@ test('forbidden markers and payload validation', () => {
 
 test('the public and debug flavors compile the same HME code apart from their identifier', async () => {
   for (const target of ['app', 'extension']) {
-    const debug = await compiledSource(target, 'debug-hme');
+    const debug = await compiledSource(target, 'debug-hme', 'Release', { debugHooks: false });
     const pub = await compiledSource(target, 'public-hme');
     assert.doesNotMatch(debug + pub, /#(?:if|elseif)[^\n]*(?:IFAKERX|DEBUG)/);
     assert.doesNotMatch(pub, /IFAKERX_HME_EXPERIMENT/);
     assert.doesNotMatch(debug, /IFAKERX_HME_PUBLIC/);
     assert.equal(pub.split('IFAKERX_HME_PUBLIC_V1').length - 1, target === 'app' ? 1 : 0);
     assert.equal(debug.replaceAll('IFAKERX_HME_EXPERIMENT_V1', 'IFAKERX_HME_PUBLIC_V1'), pub);
-    assert.equal(await compiledSource(target, 'public-hme', 'Debug'), pub);
+    assert.equal(await compiledSource(target, 'public-hme', 'Debug', { debugHooks: false }), pub);
+    assert.doesNotMatch(pub, /IFakerXDebug/);
   }
+  for (const [name, configuration] of [['debug-hme', 'Release'], ['public-hme', 'Debug']])
+    assert.match(await compiledSource('app', name, configuration), /"-IFakerXDebugExtensionStatus"/, `${name} compiles the UI test hooks`);
 });
 
 test('prepareHmeRelease exported', () => {

@@ -40,6 +40,7 @@ const FLAVOR_GUARDS = new Map([
   ['IFAKERX_HME_PUBLIC || (DEBUG && IFAKERX_HME_EXPERIMENT)', names => names.has('IFAKERX_HME_PUBLIC') || experiment(names)],
   ['IFAKERX_HME_PUBLIC', names => names.has('IFAKERX_HME_PUBLIC')],
   ['DEBUG && IFAKERX_HME_EXPERIMENT', experiment],
+  ['DEBUG', names => names.has('DEBUG')],
 ]);
 
 /** What the Swift compiler sees of a source under the given conditions. Platform conditions stay as they are. */
@@ -65,7 +66,9 @@ export function activeSource(source, conditions) {
   return kept.join('\n');
 }
 
-/** The source of a target that a flavor really compiles. */
-export async function compiledSource(target, artifactFlavor, configuration = 'Release') {
-  return activeSource(await assembleHostSource({ repositoryRoot, target, artifactFlavor }), flavorConditions(artifactFlavor, configuration).split(' '));
+/** The source of a target that a flavor really compiles. Without `debugHooks`, plain `#if DEBUG` blocks (UI test launch hooks) are left out. */
+export async function compiledSource(target, artifactFlavor, configuration = 'Release', { debugHooks = true } = {}) {
+  const source = await assembleHostSource({ repositoryRoot, target, artifactFlavor });
+  const compared = debugHooks ? source : source.replace(/^ *#if DEBUG\n[\s\S]*?^ *#endif\n/gm, '');
+  return activeSource(compared, flavorConditions(artifactFlavor, configuration).split(' '));
 }

@@ -2,6 +2,7 @@ import Foundation
 
 #if canImport(UIKit)
 import SwiftUI
+import UIKit
 
 struct HostRootView: View {
     @Environment(\.scenePhase) private var scenePhase
@@ -63,7 +64,10 @@ struct HostRootView: View {
             model.reload()
         }
         .onChange(of: scenePhase) { phase in
-            if phase == .active { safari.refresh(); model.reload() }
+            if phase == .active { refreshOnActivation() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            refreshOnActivation()
         }
         .fullScreenCover(isPresented: initialGuidePresented) {
             HostGuideView(navigation: $navigation, safari: safari).tint(HostTheme.accent)
@@ -95,6 +99,15 @@ struct HostRootView: View {
         Binding(get: { navigation.completed && navigation.step != nil }, set: { presented in
             if !presented { safari.showSettingsHelp = false; navigation.closeGuide() }
         })
+    }
+
+    private func refreshOnActivation() {
+        #if DEBUG
+        // The activation that follows a launch would answer the simulated failure before a test sees it.
+        if NativeSettingsModel.failsFirstLoad { return }
+        #endif
+        safari.refresh()
+        model.reload()
     }
 
     private func resetAppSettings() {

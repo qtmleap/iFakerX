@@ -60,9 +60,9 @@ export type TrustCheck = (event: Event) => boolean;
 
 // The inline controller
 
-/** The policy of a page while it is shown. The revision and the address of the page only tell whether it is still the same. */
+/** The policy of a page while it is shown. The revision, the address and the route of the page only tell whether it is still the same. */
 export type InlinePolicy = Omit<Policy, 'excluded' | 'passwordPolicy' | 'nameStyle'> & Partial<Pick<Policy, 'excluded' | 'passwordPolicy' | 'nameStyle'>> &
-  { authorityRevision?: string; pageHref?: string };
+  { authorityRevision?: string; pageHref?: string; routeGeneration?: number; routeMoved?: boolean };
 
 /** What an add-on fills by itself in a form where the analyzer has nothing to write. */
 export interface ExtraFill {
@@ -74,6 +74,8 @@ export interface ExtraFill {
 
 export interface InlineSnapshot {
   form: HTMLFormElement;
+  /** The controls that the form had when the attempt began. The page may replace them and keep the form. */
+  controls: Element[];
   entries: AnalyzedField[];
   /** Set instead of everything below. */
   extra?: ExtraFill;

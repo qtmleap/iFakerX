@@ -69,10 +69,16 @@ test('stage contains only current product resources reviewed assets and all veri
     assert.deepEqual(icon, await fs.readFile(path.join(root, `release/assets/extension-icon-${size}.png`)));
     assert.throws(() => validatePng(icon, size), /Transparent/);
   }
-  assert.equal((await fs.readdir(path.join(outputDir, 'extension/data'))).length, 48);
+  assert.equal((await fs.readdir(path.join(outputDir, 'extension/data'))).length, 49);
   assert.equal(report.addressRows, 47);
   for (const extra of ['build.ts', 'bun-worker.ts', 'build.js', 'src', 'package.json']) await assert.rejects(fs.access(path.join(outputDir, 'extension', extra)));
   await release.validateExtension({ extensionDir: path.join(outputDir, 'extension'), sourceDir: path.join(root, 'extension'), config });
+  // The shipped names are checked themselves, not only the source that they were copied from.
+  const stagedNames = path.join(outputDir, 'extension/data/names.json');
+  const names = await fs.readFile(stagedNames);
+  await write(stagedNames, `${names} `);
+  await assert.rejects(release.validateExtension({ extensionDir: path.join(outputDir, 'extension'), sourceDir: path.join(root, 'extension'), config }), /Name data hash/);
+  await write(stagedNames, names);
   await write(path.join(outputDir, 'extension/build.ts'), 'tooling');
   await assert.rejects(release.validateExtension({ extensionDir: path.join(outputDir, 'extension'), sourceDir: path.join(root, 'extension'), config }), /resource|whitelist|unexpected/i);
   await assert.rejects(release.stageRelease({ repositoryRoot: root, outputDir }), /exist/i);
@@ -105,21 +111,17 @@ test('preflight rejects stale generated code broadened analyzer tooling extras a
   }
 });
 
-test('preflight rejects damaged name pools even when generated bundles match', async (context) => {
+test('preflight rejects damaged name pools', async (context) => {
   for (const mutation of ['count', 'duplicate', 'kana', 'username', 'alignment']) {
     const root = await fixture(context);
-    const filename = path.join(root, 'extension/name-data.js');
-    const source = await fs.readFile(filename, 'utf8');
-    const data = JSON.parse(source.slice('export const NAME_DATA = '.length, -2));
+    const filename = path.join(root, 'extension/data/names.json');
+    const data = JSON.parse(await fs.readFile(filename, 'utf8'));
     if (mutation === 'count') data.male.pop();
     if (mutation === 'duplicate') data.male[1] = [...data.male[0]];
     if (mutation === 'kana') data.male[0][1] = '読み不明';
     if (mutation === 'username') data.male[0][2] = "bad'name";
     if (mutation === 'alignment') data.male[0][1] = 'スズキ';
-    await write(filename, `export const NAME_DATA = ${JSON.stringify(data)};\n`);
-    const builder = await import(pathToFileURL(path.join(root, 'extension/build.ts')).href);
-    await write(path.join(root, 'extension/inline.js'), builder.buildInlineScript());
-    await write(path.join(root, 'extension/background-entry.js'), builder.buildBackgroundScript());
+    await write(filename, `${JSON.stringify(data)}\n`);
     await assert.rejects(release.preflightRelease({ repositoryRoot: root }), /name/i, mutation);
   }
 });

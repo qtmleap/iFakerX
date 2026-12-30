@@ -39,6 +39,25 @@ struct NativeMigrationReceipt: Codable, Equatable {
     }
 }
 
+/// `settings.initialized.v1`. The file existing means that settings were created once and are never invented again.
+struct NativeInitialization: Codable {
+    var initialized = 1
+    /// The revision of defaults that were created without the user. Every edit changes the active revision, so this stops
+    /// matching with the edit itself. Markers from older versions lack it, and their settings count as chosen.
+    var automaticRevision: String?
+}
+
+extension NativeInitialization {
+    init(from decoder: Decoder) throws {
+        let container = try nativeStrictContainer(decoder, required: ["initialized"], optional: ["automaticRevision"])
+        let corrupted = DecodingError.dataCorrupted(DecodingError.Context(codingPath: decoder.codingPath, debugDescription: "marker"))
+        initialized = try nativeWholeNumber(container, "initialized")
+        automaticRevision = container.contains(NativePolicyKey("automaticRevision"))
+            ? try container.decode(String.self, forKey: NativePolicyKey("automaticRevision")) : nil
+        guard initialized == 1, automaticRevision.map(nativeIsUUID) ?? true else { throw corrupted }
+    }
+}
+
 struct NativePolicySnapshot: Codable, Equatable {
     var schemaVersion: Int
     var revision: String
@@ -62,6 +81,19 @@ struct NativePolicySnapshot: Codable, Equatable {
             ? try container.decode(NativeMigrationReceipt.self, forKey: NativePolicyKey("migrationReceipt")) : nil
         guard schemaVersion == 1, nativeIsUUID(revision), (try? policy.validated()) == policy else { throw corrupted }
     }
+}
+
+/// What the app shows for the stored settings and the legacy candidate beside them, read as one consistent pair.
+struct NativeAppState: Equatable {
+    /// `nil` while `pending` is offered for import. Nothing can be edited until that is decided.
+    var snapshot: NativePolicySnapshot?
+    var pending: NativeMigrationCandidate?
+    /// The revision of the settings that adopting `pending` replaces.
+    var legacyRevision: String?
+    /// Why a leftover beside `snapshot` could not be read.
+    var pendingErrorCode: String?
+    /// `pending` can no longer be imported into `snapshot`, only removed.
+    var cleanupNeeded: Bool { snapshot != nil && pending != nil }
 }
 
 struct NativeMigrationCandidate: Codable, Equatable {

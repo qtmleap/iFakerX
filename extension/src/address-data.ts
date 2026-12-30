@@ -2,7 +2,7 @@ import { randomInt } from './generator-core.ts';
 import type { RuntimeLike } from './browser-types.ts';
 import type { AddressFile, AddressIndex, AddressRecord, AddressShard, RandomSource } from './types.ts';
 
-type FetchLike = (url: string) => Promise<Pick<Response, 'ok' | 'json'> | null | undefined>;
+export type FetchLike = (url: string) => Promise<Pick<Response, 'ok' | 'json'> | null | undefined>;
 
 export interface AddressLoadOptions {
   crypto?: RandomSource;

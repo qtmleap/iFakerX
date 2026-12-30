@@ -2,7 +2,7 @@ import { PROFILE } from './location-profile.ts';
 import { createSiteAuthority } from './site-permissions.ts';
 import { loadAddressCandidate } from './address-data.ts';
 import { NAME_STYLES } from './generator-core.ts';
-import { pickName } from './name-candidate.ts';
+import { loadNameCandidate } from './name-candidate.ts';
 import type { BrowserLike, RuntimeLike, Untrusted } from './browser-types.ts';
 import type { AddressRecord, LocationProfile, NameStyle, PageRequest, PageResponseBody, PersonProfile, SiteAuthority } from './types.ts';
 
@@ -23,14 +23,15 @@ export interface BackgroundOptions {
   profile?: LocationProfile | null;
   stopTimeoutMs?: number;
   loadAddressCandidate?(options: { runtime: RuntimeLike }): Promise<AddressRecord>;
-  loadNameCandidate?(options: { nameStyle: NameStyle }): PersonProfile | Promise<PersonProfile>;
+  loadNameCandidate?(options: { nameStyle: NameStyle; runtime: RuntimeLike }): PersonProfile | Promise<PersonProfile>;
 }
 
 export function installBackground({ browserApi = globalThis.browser!, profile = PROFILE, stopTimeoutMs,
-  loadAddressCandidate: addressLoader = loadAddressCandidate, loadNameCandidate = pickName }: BackgroundOptions = {}): SiteAuthority {
+  loadAddressCandidate: addressLoader = loadAddressCandidate, loadNameCandidate: nameLoader = loadNameCandidate }: BackgroundOptions = {}): SiteAuthority {
   const production = profile?.kind === 'permission-scoped-https';
   const authority = createSiteAuthority({ browserApi, profile, stopTimeoutMs,
-    loadAddressCandidate: () => addressLoader({ runtime: browserApi.runtime }), loadNameCandidate });
+    loadAddressCandidate: () => addressLoader({ runtime: browserApi.runtime }),
+    loadNameCandidate: options => nameLoader({ ...options, runtime: browserApi.runtime }) });
   browserApi.runtime.onConnect.addListener((port) => {
     const binding = port.name === PAGE_PORT ? authority.bindDocument(port) : null;
     if (!binding) { try { port.disconnect(); } catch {} return; }

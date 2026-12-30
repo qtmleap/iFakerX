@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { buildInlineScript } from '../../extension/build.ts';
 import { installBackground } from '../../extension/src/background.ts';
+import { loadShippedName } from './name-reply.js';
 
 export const origin = 'http://localhost';
 
@@ -112,7 +113,7 @@ export async function fixture(context, { settings = defaults(), grant = true, re
       registerContentScripts: () => assert.fail('no dynamic enabling'), executeScript: () => assert.fail('no injection') },
     tabs: { get: async () => ({ ...tab }), onUpdated: eventChannel(), onRemoved: eventChannel() },
   };
-  const authority = installBackground({ browserApi, profile, loadAddressCandidate: async () => {
+  const authority = installBackground({ browserApi, profile, loadNameCandidate: loadShippedName, loadAddressCandidate: async () => {
     metrics.broker++;
     addressStartedResolve();
     if (addressGate) await addressGate;

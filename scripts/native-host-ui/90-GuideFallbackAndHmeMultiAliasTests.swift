@@ -33,6 +33,73 @@ extension NativeHostFlowTests {
         }
     }
 
+    #if DEBUG
+    func testStoreErrorBannerAndReloadRecovery() {
+        continueAfterFailure = false
+        defer { app.terminate(); app.launchArguments = [] }
+        launch("en", debugArguments: ["-IFakerXDebugInitialStoreError"])
+        let error = message("native-error", containing: "Shared settings could not be read or saved.")
+        let status = app.staticTexts["extension-status"]
+        XCTAssertTrue(error.waitForExistence(timeout: 10))
+        // Home shows the store error only after Safari has answered.
+        XCTAssertTrue(app.buttons["home-reload-settings"].waitForExistence(timeout: 15))
+        XCTAssertEqual(status.label, "Reload settings to verify", "Home must not claim a Safari state over unread settings")
+        capture("store-error-home")
+
+        tapTab("tab-whitelist", fallback: "Excluded sites")
+        let reload = app.buttons["native-reload"]
+        let add = app.buttons["excluded-add"]
+        XCTAssertTrue(reload.waitForExistence(timeout: 5))
+        XCTAssertTrue(error.exists)
+        XCTAssertFalse(add.exists, "Unread settings must not be editable")
+        capture("store-error-whitelist")
+        reload.tap()
+        XCTAssertTrue(error.waitForNonExistence(timeout: 10), "Reloading must read the real store")
+        XCTAssertTrue(reload.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        XCTAssertTrue(add.isEnabled)
+        add.tap()
+        XCTAssertTrue(app.textFields["excluded-origin"].waitForExistence(timeout: 5), "Recovered settings must be editable")
+        app.buttons["editor-cancel"].tap()
+        capture("store-error-recovered")
+    }
+
+    func testSafariExtensionStatusTransitions() {
+        continueAfterFailure = false
+        defer { app.terminate(); app.launchArguments = [] }
+        launch("en", debugArguments: ["-IFakerXDebugExtensionStatus", "disabled,enabled"])
+        let openSettings = if #available(iOS 26.2, *) { "Open Safari Settings" } else { "View setup steps" }
+        assertHomeExtensionStatus("Extension is off", detail: "Turn it on in Safari", action: openSettings)
+        capture("home-extension-disabled")
+
+        XCUIDevice.shared.press(.home)
+        let left = XCTNSPredicateExpectation(predicate: NSPredicate { [app] _, _ in
+            app.state == .runningBackground || app.state == .runningBackgroundSuspended
+        }, object: nil)
+        wait(for: [left], timeout: 10)
+        app.activate()
+        assertHomeExtensionStatus("Enabled", detail: "Check website access", action: "Check Safari Settings")
+        capture("home-extension-enabled")
+    }
+
+    private func assertHomeExtensionStatus(_ title: String, detail: String, action: String) {
+        let status = app.staticTexts["extension-status"]
+        let shown = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND label == %@", title), object: status)
+        wait(for: [shown], timeout: 15)
+        XCTAssertEqual(app.staticTexts["home-status-detail"].label, detail)
+        let button = app.buttons["home-safari-settings"]
+        XCTAssertTrue(button.waitForExistence(timeout: 5))
+        XCTAssertEqual(button.label, action)
+    }
+
+    private func launch(_ language: String, debugArguments: [String]) {
+        launch(language)
+        app.terminate()
+        app.launchArguments += debugArguments
+        app.launch()
+    }
+    #endif
+
     #if IFAKERX_HME_PUBLIC || (DEBUG && IFAKERX_HME_EXPERIMENT)
     func testHmeMultiAliasAndPerSiteExclusions() {
         continueAfterFailure = false

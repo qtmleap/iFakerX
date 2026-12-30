@@ -113,7 +113,7 @@ export function buildHmeScripts({ profile = { kind: 'permission-scoped-https' },
   const inline = '../experimental/hme/__inline.ts', background = '../experimental/hme/__background.ts';
   return {
     inline: bundle({ entry: inline, files: { [inline]: INLINE, ...PAGE_FEATURES, ...lazyEmailAnalyzer(repositoryRoot) }, format: 'iife', minify: true, profile }, extensionDir),
-    background: bundle({ entry: background, files: { [background]: BACKGROUND }, format: 'iife', minify: true, profile, lazyNames: true }, extensionDir),
+    background: bundle({ entry: background, files: { [background]: BACKGROUND }, format: 'iife', minify: true, profile }, extensionDir),
   };
 }
 

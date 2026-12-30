@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { release, config, write, fixture, nativeRunner, prepare, preparedFixture, archive, archivedFixture } from './helpers/release-fixtures.js';
 import { edit, settingOf } from './helpers/checked-in-project.js';
-import { PACKAGE_RESOLVED, projectFingerprint } from '../scripts/release/checked-in-project.mjs';
+import { PACKAGE_RESOLVED, projectFingerprint, validateRewrittenPackageResolved } from '../scripts/release/checked-in-project.mjs';
 import { execute, failureDetails } from '../scripts/release/release-io.mjs';
 
 test('archive and export use Release physical-device local destinations and preserve pending declarations', async (context) => {
@@ -115,39 +115,111 @@ test('a failed xcodebuild reports the lines that name the cause, and other comma
   await assert.rejects(execute(failing({ stderr: 'error: private' }), 'security', []), (error) => error.message === 'security failed with exit code 65');
 });
 
-test('archive restores a Package.resolved that Xcode rewrote and refuses one whose pins changed', async (context) => {
+/** A native runner whose xcodebuild leaves Package.resolved as `change` makes it. */
+async function resolvedFixture(context) {
   const root = await preparedFixture(context);
   const filename = path.join(root, PACKAGE_RESOLVED);
   const original = await fs.readFile(filename, 'utf8');
   const native = nativeRunner(root, []);
-  const alias = { identity: 'xctest-dynamic-overlay', kind: 'remoteSourceControl', location: 'https://github.com/pointfreeco/xctest-dynamic-overlay', state: { revision: 'a'.repeat(40), version: '1.13.1' } };
+  const pin = (resolved, identity) => resolved.pins.find((entry) => entry.identity === identity);
+  const reporting = pin(JSON.parse(original), 'swift-issue-reporting');
+  const alias = { identity: 'xctest-dynamic-overlay', kind: reporting.kind, location: 'https://github.com/pointfreeco/xctest-dynamic-overlay', state: { ...reporting.state } };
+  const changedText = (change) => { const resolved = JSON.parse(original); change(resolved); return JSON.stringify(resolved); };
   const rewriting = (change, code = 0) => async (command, args, options) => {
     const result = await native(command, args, options);
     if (command !== 'xcodebuild') return result;
-    const resolved = JSON.parse(original);
-    change(resolved);
-    await fs.writeFile(filename, JSON.stringify(resolved));
+    await fs.writeFile(filename, changedText(change));
     return { ...result, code };
   };
-  const pin = (resolved, identity) => resolved.pins.find((entry) => entry.identity === identity);
-  const addAlias = (resolved) => { resolved.originHash = '0'.repeat(64); resolved.pins.push(alias); };
-  const replaceAlias = (resolved) => { resolved.pins = resolved.pins.filter((entry) => entry.identity !== 'swift-issue-reporting'); resolved.pins.push(alias); };
-  assert.equal((await archive(root, rewriting(addAlias), 'alias')).phase, 'archived');
-  assert.equal(await fs.readFile(filename, 'utf8'), original);
-  assert.equal((await archive(root, rewriting(replaceAlias), 'replaced-alias')).phase, 'archived');
-  assert.equal(await fs.readFile(filename, 'utf8'), original);
-  await assert.rejects(archive(root, rewriting(addAlias, 65), 'failed'), /exit code 65/);
-  assert.equal(await fs.readFile(filename, 'utf8'), original, 'restored after a failed build');
-  for (const [name, change, expected] of [
+  const addAlias = (entry = alias) => (resolved) => { resolved.originHash = '0'.repeat(64); resolved.pins.push(entry); };
+  const replaceAlias = (entry = alias) => (resolved) => { resolved.pins = resolved.pins.filter((item) => item.identity !== 'swift-issue-reporting'); resolved.pins.push(entry); };
+  return { root, filename, original, pin, alias, changedText, rewriting, addAlias, replaceAlias };
+}
+
+test('archive restores a Package.resolved that Xcode rewrote with the matching alias, on success and on failure', async (context) => {
+  const { root, filename, original, rewriting, addAlias, replaceAlias } = await resolvedFixture(context);
+  for (const [name, change] of [['alias', addAlias()], ['replaced-alias', replaceAlias()]]) {
+    assert.equal((await archive(root, rewriting(change), name)).phase, 'archived');
+    assert.equal(await fs.readFile(filename, 'utf8'), original, name);
+    await assert.rejects(archive(root, rewriting(change, 65), `${name}-failed`), /^Error: xcodebuild failed with exit code 65/);
+    assert.equal(await fs.readFile(filename, 'utf8'), original, `${name}: restored after a failed build`);
+  }
+});
+
+test('archive keeps an unexpected Package.resolved change on disk and rejects, on success and on failure', async (context) => {
+  const { root, filename, original, pin, alias, changedText, rewriting, addAlias, replaceAlias } = await resolvedFixture(context);
+  const changes = [
     ['quantumleap', (resolved) => { pin(resolved, 'quantumleap').state.revision = '0'.repeat(40); }, /must pin QuantumLeap/],
     ['transitive', (resolved) => { pin(resolved, 'siren').state.revision = '0'.repeat(40); }, /changed the pinned packages in Package\.resolved: siren/],
     ['removed', (resolved) => { resolved.pins = resolved.pins.filter((entry) => entry.identity !== 'siren'); }, /changed the pinned packages.*siren/],
-    ['foreign-alias', (resolved) => { resolved.pins.push({ ...alias, location: 'https://github.com/attacker/xctest-dynamic-overlay' }); }, /changed the pinned packages.*xctest-dynamic-overlay/],
-  ]) {
-    await assert.rejects(archive(root, rewriting(change), name), expected, name);
-    assert.equal(await fs.readFile(filename, 'utf8'), original, name);
-    await assert.rejects(fs.access(path.join(root, name, 'report.json')), undefined, name);
+    ['foreign-alias', addAlias({ ...alias, location: 'https://github.com/attacker/xctest-dynamic-overlay' }), /changed the pinned packages.*xctest-dynamic-overlay/],
+    ['duplicate-pin', (resolved) => { resolved.pins.unshift({ ...pin(resolved, 'siren'), location: 'https://github.com/attacker/Siren.git' }); }, /repeated pinned packages.*siren/],
+  ];
+  for (const [name, change, expected] of changes) {
+    for (const [code, label] of [[0, name], [65, `${name}-failed`]]) {
+      const error = await archive(root, rewriting(change, code), label).then(() => assert.fail(`${label}: archived`), (failure) => failure);
+      assert.equal(await fs.readFile(filename, 'utf8'), changedText(change), `${label}: not overwritten`);
+      assert.match(error.message, /^Package\.resolved conflict, left as it is/, label);
+      assert.match(error.message, expected, label);
+      assert.equal(/build also failed: xcodebuild failed with exit code 65/.test(error.message), code !== 0, label);
+      await assert.rejects(fs.access(path.join(root, label, 'report.json')), undefined, label);
+      await fs.writeFile(filename, original);
+    }
   }
+  const removing = async (command, args, options) => {
+    if (command === 'xcodebuild') await fs.rm(filename);
+    return { code: 65 };
+  };
+  await assert.rejects(archive(root, removing, 'deleted'), /Package\.resolved conflict/);
+  await assert.rejects(fs.access(filename), undefined, 'a deleted file is not recreated');
+});
+
+test('the xctest-dynamic-overlay alias must repeat the checked-in swift-issue-reporting pin exactly', async (context) => {
+  const { original, pin, alias, changedText, addAlias, replaceAlias } = await resolvedFixture(context);
+  const accepts = (change) => validateRewrittenPackageResolved(original, changedText(change));
+  const state = (changes) => ({ ...alias, state: { ...alias.state, ...changes } });
+  for (const change of [addAlias(), replaceAlias(), addAlias({ ...alias, location: `${alias.location}.git` })]) assert.doesNotThrow(() => accepts(change));
+  for (const [name, entry] of [['revision', state({ revision: 'a'.repeat(40) })], ['short revision', state({ revision: 'b23bb44' })],
+    ['version', state({ version: '1.13.1' })], ['no version', state({ version: undefined })], ['no revision', state({ revision: undefined })],
+    ['kind', { ...alias, kind: 'localSourceControl' }], ['missing state', { ...alias, state: undefined }]]) {
+    for (const change of [addAlias(entry), replaceAlias(entry)]) assert.throws(() => accepts(change), /changed the pinned packages.*xctest-dynamic-overlay/, name);
+  }
+  for (const second of [alias, state({ revision: 'a'.repeat(40) })]) {
+    for (const change of [addAlias(second), replaceAlias(second)]) {
+      assert.throws(() => accepts((resolved) => { change(resolved); resolved.pins.push(alias); }), /repeated pinned packages.*xctest-dynamic-overlay/);
+    }
+  }
+  assert.throws(() => accepts((resolved) => { pin(resolved, 'swift-issue-reporting').state.revision = '0'.repeat(40); }), /changed the pinned packages.*swift-issue-reporting/);
+});
+
+test('archive keeps a Package.resolved that changed without the alias, and restores one whose originHash follows the alias', async (context) => {
+  const { root, filename, original, pin, changedText, rewriting, addAlias } = await resolvedFixture(context);
+  const originHash = (resolved) => { resolved.originHash = '0'.repeat(64); };
+  const changes = [
+    ['origin-hash', originHash, /without the xctest-dynamic-overlay alias/],
+    ['formatting', () => {}, /without the xctest-dynamic-overlay alias/],
+    ['lock-version', (resolved) => { resolved.version = 2; }, /changed the version/],
+    ['top-level-key', (resolved) => { resolved.extra = true; }, /unexpected keys.*extra/],
+    ['branch', (resolved) => { pin(resolved, 'siren').state.branch = 'main'; }, /changed the pinned packages.*siren/],
+    ['state-key', (resolved) => { pin(resolved, 'siren').state.extra = true; }, /changed the pinned packages.*siren/],
+  ];
+  for (const [name, change, expected] of changes) {
+    const error = await archive(root, rewriting(change), name).then(() => assert.fail(`${name}: archived`), (failure) => failure);
+    assert.match(error.message, /^Package\.resolved conflict, left as it is/, name);
+    assert.match(error.message, expected, name);
+    assert.equal(await fs.readFile(filename, 'utf8'), changedText(change), `${name}: not overwritten`);
+    await fs.writeFile(filename, original);
+  }
+  // Beside the alias, the same changes are still not the rewrite of Xcode.
+  for (const [name, change, expected] of changes.slice(2)) {
+    assert.throws(() => validateRewrittenPackageResolved(original, changedText((resolved) => { addAlias()(resolved); change(resolved); })), expected, name);
+  }
+  for (const value of ['', 1]) {
+    assert.throws(() => validateRewrittenPackageResolved(original, changedText((resolved) => { addAlias()(resolved); resolved.originHash = value; })), /invalid originHash/);
+  }
+  assert.notEqual(JSON.parse(original).originHash, '0'.repeat(64));
+  assert.equal((await archive(root, rewriting(addAlias()), 'alias-and-hash')).phase, 'archived');
+  assert.equal(await fs.readFile(filename, 'utf8'), original);
 });
 
 test('archive refuses wrong signed identities versions declarations resource hashes and unlisted native resources', async (context) => {

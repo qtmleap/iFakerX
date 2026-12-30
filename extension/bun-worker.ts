@@ -9,7 +9,6 @@ const repoRoot = path.dirname(extensionDir);
 const sourceDir = path.join(extensionDir, 'src');
 const PROFILE_KINDS = ['debug-local', 'debug-lan', 'permission-scoped-https'];
 const LOCATION_PROFILE = /(?:^|\/)location-profile\.ts$/;
-const LAZY_NAMES = path.join(sourceDir, '__lazy-names.ts');
 
 export interface BundleRequest {
   /** Relative to the extension directory, as are the paths of `files`. */
@@ -20,7 +19,6 @@ export interface BundleRequest {
   minify: boolean;
   /** `injected` leaves the location rules to globalThis.testLocationProfile. Null is for scripts that have none. */
   profile: LocationProfile | 'injected' | null;
-  lazyNames?: boolean;
 }
 
 export function checkProfile(profile: LocationProfile | null | undefined): LocationProfile {
@@ -47,21 +45,11 @@ function profileSwapPlugin(profile: LocationProfile | 'injected'): BunPlugin {
   } };
 }
 
-/** A nonpersistent background restarts often, so the name pools are only built by the first request that needs them. */
-function lazyNameDataPlugin(): BunPlugin {
-  return { name: 'lazy-name-data', setup(build) {
-    build.onResolve({ filter: /(?:^|\/)name-candidate\.ts$/ }, ({ importer }) => importer === LAZY_NAMES ? undefined : { path: LAZY_NAMES });
-  } };
-}
-// Bun wraps a module that is only required in a function that runs once, and with it everything that only this module imports.
-const LAZY_NAMES_SOURCE = `export const pickName = options => require('./name-candidate.ts').pickName(options);\n`;
-
-async function bundle({ entry, files = {}, format, minify, profile, lazyNames = false }: BundleRequest): Promise<string> {
+async function bundle({ entry, files = {}, format, minify, profile }: BundleRequest): Promise<string> {
   const virtual = Object.fromEntries(Object.entries(files).map(([name, source]) => [path.join(extensionDir, name), source]));
-  if (lazyNames) virtual[LAZY_NAMES] = LAZY_NAMES_SOURCE;
   const { outputs } = await Bun!.build({ entrypoints: [path.join(extensionDir, entry)], files: virtual, root: repoRoot, target: 'browser', format, minify,
     banner: format === 'iife' ? "'use strict';" : undefined, // Modules are strict, but Bun drops that from an iife.
-    plugins: [...(profile ? [profileSwapPlugin(profile)] : []), ...(lazyNames ? [lazyNameDataPlugin()] : [])] });
+    plugins: profile ? [profileSwapPlugin(profile)] : [] });
   if (outputs.length !== 1) throw new Error(`Expected one script for ${entry}`);
   return outputs[0].text();
 }

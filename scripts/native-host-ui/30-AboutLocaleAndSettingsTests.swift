@@ -16,6 +16,12 @@ extension NativeHostFlowTests {
             let expiry = app.descendants(matching: .any).matching(identifier: "phone-data-expiry").firstMatch
             for _ in 0 ..< 3 where !expiry.exists { app.swipeUp() }
             XCTAssertTrue(expiry.exists, "About names the data sources and when the phone data expires")
+            for identifier in ["privacy-policy-link", "support-link"] {
+                let link = app.descendants(matching: .any).matching(identifier: identifier).firstMatch
+                for _ in 0 ..< 3 where !link.exists || !link.isHittable { app.swipeUp() }
+                XCTAssertTrue(link.exists, identifier)
+                XCTAssertTrue(link.isHittable, identifier)
+            }
             app.buttons["privacy-link"].tap()
             XCTAssertTrue(app.navigationBars[language == "ja" ? "プライバシー" : "Privacy"].waitForExistence(timeout: 5))
             let limit = language == "ja" ? "入力先のサイトは値を読み取れます" : "The website can read filled values"
